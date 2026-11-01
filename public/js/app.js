@@ -1,0 +1,890 @@
+import { api } from './api.js';
+
+const $ = (selector, root = document) => root.querySelector(selector);
+const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+const MAIN = $('#mainContent');
+const sidebar = $('#sidebar');
+const toastRegion = $('#toastRegion');
+const modalBackdrop = $('#modalBackdrop');
+
+// Small synthesized UI sounds: no audio files, tracking, or external requests.
+const SOUND_STORAGE_KEY = 'apex-ui-sounds';
+let soundEnabled = localStorage.getItem(SOUND_STORAGE_KEY) !== 'off';
+let audioContext = null;
+function updateSoundToggle() {
+  const button = $('#soundToggle');
+  if (!button) return;
+  button.setAttribute('aria-pressed', String(soundEnabled));
+  button.setAttribute('aria-label', soundEnabled ? 'Turn interface sounds off' : 'Turn interface sounds on');
+  button.title = soundEnabled ? 'Interface sounds on' : 'Interface sounds off';
+  button.innerHTML = svgIcon(soundEnabled ? 'music' : 'musicoff', 16);
+  button.classList.toggle('is-muted', !soundEnabled);
+}
+function playUiSound(kind = 'click') {
+  if (!soundEnabled) return;
+  try {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return;
+    if (!audioContext) audioContext = new AudioContextClass();
+    if (audioContext.state === 'suspended') audioContext.resume();
+    const notes = kind === 'success' ? [640, 820] : kind === 'error' ? [245] : [560];
+    const now = audioContext.currentTime;
+    notes.forEach((frequency, index) => {
+      const start = now + index * (kind === 'success' ? 0.075 : 0);
+      const oscillator = audioContext.createOscillator();
+      const gain = audioContext.createGain();
+      oscillator.type = 'sine';
+      oscillator.frequency.setValueAtTime(frequency, start);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(kind === 'click' ? 0.022 : 0.03, start + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + (kind === 'error' ? 0.13 : 0.085));
+      oscillator.connect(gain);
+      gain.connect(audioContext.destination);
+      oscillator.start(start);
+      oscillator.stop(start + (kind === 'error' ? 0.14 : 0.095));
+    });
+  } catch { /* audio is optional; never let it interrupt an action */ }
+}
+applyTheme(currentTheme(), false);
+
+const ui = {
+  page: location.hash.replace('#', '') || 'overview',
+  health: null,
+  state: null,
+  chat: [],
+  chatSending: false,
+  taskFilter: 'all',
+  taskSearch: '',
+  noteSearch: '',
+  selectedNoteId: null,
+  noteDirty: false,
+  remindersSnapshot: new Set(),
+  activitySnapshot: new Set(),
+  pendingReminderAlertIds: new Set(),
+};
+
+const pages = {
+  overview: { title: 'Overview', eyebrow: 'YOUR WORKSPACE', subtitle: 'One place to think, plan, and get things done.' },
+  assistant: { title: 'Assistant', eyebrow: 'APEX / CONVERSATION', subtitle: 'Give APEX a task, ask a question, or manage your workspace in plain language.' },
+  tasks: { title: 'Tasks', eyebrow: 'PLAN / EXECUTE', subtitle: 'Break the build into manageable steps. Mark progress as you go.' },
+  reminders: { title: 'Reminders', eyebrow: 'KEEP YOUR WORD', subtitle: 'Schedule a nudge for something you need to come back to.' },
+  notes: { title: 'Memory & notes', eyebrow: 'CAPTURE / RECALL', subtitle: 'Keep project notes together. Saved memory is optional and always visible here.' },
+  connections: { title: 'Connections', eyebrow: 'SYSTEM / INTEGRATIONS', subtitle: 'See what is connected now and what comes next for APEX.' },
+  settings: { title: 'Settings', eyebrow: 'PREFERENCES / SECURITY', subtitle: 'Control the model, memory, and your local workspace.' },
+};
+
+function escapeHtml(value = '') {
+  return String(value).replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
+}
+
+const SVG_PATHS = {
+  arrowup: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+  musicoff: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/><path d="M3 3l18 18"/>',
+  calc: '<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M8.5 8h7M8.5 12.5h2M13.5 12.5h2M8.5 16.5h2M13.5 16.5h2"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  arrowdown: '<path d="M12 5v14M6 13l6 6 6-6"/>',
+  upright: '<path d="M7 17 17 7M8 7h9v9"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  refresh: '<path d="M20 12a8 8 0 0 1-14 5.3M4 12a8 8 0 0 1 14-5.3"/><path d="M18 3v4h-4M6 21v-4h4"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/>',
+  overview: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.4"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.4"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.4"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.4"/>',
+  assistant: '<path d="m12 3 1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3Z"/><path d="m19 15 .8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z"/>',
+  tasks: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 6 .8.8 1.6-1.7M3.5 12l.8.8 1.6-1.7M3.5 18l.8.8 1.6-1.7"/>',
+  reminders: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/>',
+  notes: '<path d="M6 3.5h8.5L19 8v12.5H6z"/><path d="M14.5 3.5V8H19"/><path d="M9.5 12.5h6M9.5 16.5h6"/>',
+  connections: '<rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/><path d="M10 7h3a4 4 0 0 1 4 4v3M14 17h-3a4 4 0 0 1-4-4v-3"/>',
+  settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+  groq: '<path d="M12 3.5a8.5 8.5 0 1 0 8.5 8.5"/><path d="M12 7.5a4.5 4.5 0 1 0 4.5 4.5"/><path d="M16.5 7.5h4v4"/><path d="M16.5 11.5 21 7"/>',
+  device: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9zM9 1.5v2.5M15 1.5v2.5M9 20v2.5M15 20v2.5M1.5 9H4M1.5 15H4M20 9h2.5M20 15h2.5"/>',
+  music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+  database: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  moon: '<path d="M20.5 14A8.5 8.5 0 0 1 10 3.5 8.5 8.5 0 1 0 20.5 14Z"/>',
+  shield: '<path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/><path d="m9 12 2 2 4-4"/>',
+  server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M11 7.5h6M11 16.5h6"/>',
+  external: '<path d="M14 3h7v7M21 3l-10 10"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+  lock: '<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3M12 14v3"/>',
+};
+function svgIcon(name, size = 18) {
+  const path = SVG_PATHS[name] || SVG_PATHS.assistant;
+  return `<svg class="icon-svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+}
+updateSoundToggle();
+function currentTheme() { return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'; }
+function applyTheme(theme, persist = true) {
+  const next = theme === 'dark' ? 'dark' : 'light';
+  document.documentElement.dataset.theme = next;
+  const colorScheme = document.querySelector('meta[name="color-scheme"]');
+  const themeColor = document.querySelector('meta[name="theme-color"]');
+  if (colorScheme) colorScheme.content = next === 'dark' ? 'dark' : 'light';
+  if (themeColor) themeColor.content = next === 'dark' ? '#0b0b0b' : '#f7f7f4';
+  if (persist) { try { localStorage.setItem('apex-theme', next); } catch { /* theme can still apply for this session */ } }
+  return next;
+}
+
+function renderRichText(text = '') {
+  let safe = escapeHtml(text);
+  safe = safe.replace(/`([^`]+)`/g, '<code>$1</code>');
+  safe = safe.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  return safe;
+}
+
+function formatDate(date, options = { dateStyle: 'medium' }) {
+  const value = new Date(date);
+  if (Number.isNaN(value.getTime())) return 'Not set';
+  return new Intl.DateTimeFormat('en-IN', { ...options }).format(value);
+}
+function formatRelative(date) {
+  const value = new Date(date).getTime();
+  if (Number.isNaN(value)) return 'just now';
+  const delta = Math.round((value - Date.now()) / 1000);
+  const abs = Math.abs(delta);
+  if (abs < 60) return delta < 0 ? 'just now' : 'in a moment';
+  if (abs < 3600) return `${Math.round(abs / 60)} min${Math.round(abs / 60) === 1 ? '' : 's'} ${delta < 0 ? 'ago' : 'from now'}`;
+  if (abs < 86400) return `${Math.round(abs / 3600)} hr${Math.round(abs / 3600) === 1 ? '' : 's'} ${delta < 0 ? 'ago' : 'from now'}`;
+  return formatDate(date);
+}
+function dateForInput(date) {
+  const d = new Date(date);
+  if (Number.isNaN(d.getTime())) return '';
+  const local = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
+  return local.toISOString().slice(0, 16);
+}
+function inputDateToIso(value) {
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? '' : d.toISOString();
+}
+function timeGreeting() {
+  const hour = new Date().getHours();
+  return hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+}
+function state() { return ui.state || { tasks: [], reminders: [], notes: [], memories: [], activity: [], settings: { model: 'openai/gpt-oss-120b', reasoningEffort: 'low', memoryEnabled: false } }; }
+function openTasks() { return state().tasks.filter((task) => task.status !== 'done'); }
+function activeReminders() { return state().reminders.filter((item) => item.status !== 'complete'); }
+function dismissToast(toast) {
+  if (!toast || toast.dataset.leaving) return;
+  toast.dataset.leaving = '1';
+  toast.style.height = `${toast.offsetHeight}px`;
+  void toast.offsetHeight;
+  toast.classList.add('leaving');
+  toast.style.height = '0px';
+  window.setTimeout(() => toast.remove(), 460);
+}
+function notifyToast(message, kind = 'success', delay = 3600) {
+  playUiSound(kind === 'error' ? 'error' : 'success');
+  const text = String(message);
+  const limit = window.matchMedia('(max-width: 700px)').matches ? 3 : 5;
+  const live = () => [...toastRegion.children].filter((t) => !t.dataset.leaving);
+  live().filter((t) => t.dataset.msg === text).forEach(dismissToast);
+  while (live().length >= limit) dismissToast(live()[0]);
+  const toast = document.createElement('div');
+  toast.className = `toast ${kind === 'error' ? 'error' : ''}`;
+  toast.dataset.msg = text;
+  toast.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+  toast.innerHTML = `<span class="toast-mark">${kind === 'error' ? '!' : svgIcon('check', 12)}</span><span>${escapeHtml(text)}</span>`;
+  toastRegion.append(toast);
+  const h = toast.offsetHeight;
+  toast.style.height = '0px'; toast.classList.add('entering');
+  void toast.offsetHeight;
+  requestAnimationFrame(() => { toast.classList.remove('entering'); toast.style.height = `${h}px`; });
+  window.setTimeout(() => { if (!toast.dataset.leaving) toast.style.height = ''; }, 480);
+  window.setTimeout(() => dismissToast(toast), delay);
+}
+function markBusy(button, busy, busyText = 'Working…') {
+  if (!button) return;
+  if (busy) {
+    button.dataset.originalText = button.innerHTML;
+    button.disabled = true;
+    button.innerHTML = `<span class="typing-dots"><i></i><i></i><i></i></span> ${escapeHtml(busyText)}`;
+  } else {
+    button.disabled = false;
+    if (button.dataset.originalText) button.innerHTML = button.dataset.originalText;
+    delete button.dataset.originalText;
+  }
+}
+function setHealthLabels() {
+  if (!ui.health) return;
+  const live = ui.health.aiConfigured;
+  $('#systemPill')?.classList.toggle('live', live);
+  $('#systemPillText').textContent = live ? 'AI KEY CONFIGURED' : 'DEMO MODE';
+  $('#sidebarModeLabel').textContent = live ? 'LIVE' : 'DEMO';
+  $('#sidebarStatus').textContent = live ? 'API key configured' : 'All systems local';
+  $('#topbarDate').textContent = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: '2-digit' }).format(new Date()).toUpperCase();
+}
+function setPage(page, { updateHash = true } = {}) {
+  if (!pages[page]) page = 'overview';
+  MAIN.classList.remove('page-enter');
+  void MAIN.offsetWidth;
+  MAIN.classList.add('page-enter');
+  ui.page = page;
+  if (updateHash && location.hash !== `#${page}`) history.replaceState(null, '', `#${page}`);
+  sidebar.classList.remove('open');
+  $$('.nav-item[data-page]').forEach((button) => button.classList.toggle('active', button.dataset.page === page));
+  $('#breadcrumbCurrent').textContent = pages[page].title;
+  document.title = `${pages[page].title} — APEX Studio`;
+  const metaDesc = document.querySelector('meta[name="description"]');
+  if (metaDesc) metaDesc.content = `${pages[page].subtitle} APEX Studio is a local control room for your personal AI assistant.`;
+  renderCurrentPage();
+}
+function pageHead(page, action = '') {
+  const item = pages[page];
+  return `<div class="page-head"><div><span class="eyebrow">${item.eyebrow}</span><h1 class="page-title">${item.title}</h1><p class="page-subtitle">${item.subtitle}</p></div>${action ? `<div class="button-row">${action}</div>` : ''}</div>`;
+}
+function emptyState(icon, title, description, action = '') {
+  return `<div class="empty-state"><div class="empty-mark">${icon}</div><h3>${escapeHtml(title)}</h3><p>${escapeHtml(description)}</p>${action}</div>`;
+}
+function priorityPill(priority) {
+  const value = ['low', 'medium', 'high'].includes(priority) ? priority : 'medium';
+  return `<span class="priority-pill ${value}">${value}</span>`;
+}
+function activityIcon(type) {
+  const names = { task: 'tasks', reminder: 'reminders', note: 'notes', memory: 'shield', chat: 'assistant', settings: 'settings', system: 'connections' };
+  return svgIcon(names[type] || 'connections', 16);
+}
+function renderActivity(items, limit = 5) {
+  const list = items.slice(0, limit);
+  if (!list.length) return '<div class="empty-inline">Your recent actions will appear here.</div>';
+  return `<div class="activity-list">${list.map((item) => `<div class="activity-item"><div class="activity-dot">${activityIcon(item.type)}</div><div><div class="activity-message">${escapeHtml(item.message)}</div><div class="activity-time">${escapeHtml(formatRelative(item.at).toUpperCase())}</div></div></div>`).join('')}</div>`;
+}
+function renderTaskPreview(task) {
+  const done = task.status === 'done';
+  return `<div class="task-preview"><button class="check-button ${done ? 'done' : ''}" data-action="toggle-task" data-id="${task.id}" title="${done ? 'Mark as open' : 'Mark done'}" aria-label="${done ? 'Mark as open' : 'Mark done'}">${done ? svgIcon('check', 12) : ''}</button><div><div class="task-preview-title ${done ? 'is-done' : ''}">${escapeHtml(task.title)}</div>${task.description ? `<div class="task-preview-description">${escapeHtml(task.description)}</div>` : ''}</div>${priorityPill(task.priority)}</div>`;
+}
+function renderOverview() {
+  const tasks = openTasks();
+  const doneCount = state().tasks.filter((task) => task.status === 'done').length;
+  const reminders = activeReminders();
+  const notes = state().notes || [];
+  const memories = state().memories || [];
+  const nextActions = [...tasks].sort((a, b) => ({ high: 0, medium: 1, low: 2 }[a.priority] - ({ high: 0, medium: 1, low: 2 }[b.priority]))).slice(0, 4);
+  const hero = `<section class="overview-hero"><div class="hero-copy"><div class="hero-kicker">${timeGreeting().toUpperCase()} / OPERATOR</div><h2 class="hero-title">Think clearly.<br><span>Make things happen.</span></h2><p class="hero-description">Your APEX workspace is ready. Start with a question, turn an idea into a task, or build the next piece of your assistant.</p><div class="hero-actions"><button class="button primary" data-page="assistant"><span class="button-icon">${svgIcon('assistant', 15)}</span> Talk to APEX ${svgIcon('upright', 14)}</button><button class="button ghost" data-page="tasks">Open task list ${svgIcon('arrow', 15)}</button></div></div><div class="hero-visual"><span class="orbit-label">PERSONAL INTELLIGENCE / 001</span><div class="orbit-mark"><span class="orbit-a">A</span></div><span class="hero-orbit-caption">SYSTEM READY / ${ui.health?.aiConfigured ? 'AI CONNECTED' : 'DEMO READY'}</span></div></section>`;
+  return `${pageHead('overview', `<button class="button" data-action="refresh"><span class="button-icon">${svgIcon('refresh', 15)}</span> Refresh</button><button class="button primary" data-action="quick-add-task"><span class="button-icon">${svgIcon('plus', 15)}</span> New task</button>`)}${hero}
+  <section class="stats-grid" aria-label="Workspace statistics">
+    <article class="stat-card"><div class="stat-top"><span>Open tasks</span><span class="stat-icon">${svgIcon('tasks', 18)}</span></div><div class="stat-number">${String(tasks.length).padStart(2, '0')}</div><div class="stat-caption">${(doneCount) ? (doneCount) + ' completed so far' : 'None completed yet'}</div></article>
+    <article class="stat-card"><div class="stat-top"><span>Reminders</span><span class="stat-icon">${svgIcon('reminders', 18)}</span></div><div class="stat-number">${String(reminders.length).padStart(2, '0')}</div><div class="stat-caption">Upcoming nudges</div></article>
+    <article class="stat-card"><div class="stat-top"><span>Project notes</span><span class="stat-icon">${svgIcon('notes', 18)}</span></div><div class="stat-number">${String(notes.length).padStart(2, '0')}</div><div class="stat-caption">Saved in this workspace</div></article>
+    <article class="stat-card"><div class="stat-top"><span>Saved memories</span><span class="stat-icon">${svgIcon('shield', 18)}</span></div><div class="stat-number">${String(memories.length).padStart(2, '0')}</div><div class="stat-caption">${state().settings.memoryEnabled ? 'Opt-in memory is on' : 'Memory is switched off'}</div></article>
+  </section>
+  <section class="dashboard-grid">
+    <article class="panel"><div class="panel-head"><div><h2 class="panel-title">Next up</h2><span class="panel-meta">TASK QUEUE / ${String(tasks.length).padStart(2, '0')} OPEN</span></div><button class="link-button" data-page="tasks">View all ${svgIcon('arrow', 15)}</button></div><div class="panel-body">${nextActions.length ? `<div class="task-preview-list">${nextActions.map(renderTaskPreview).join('')}</div>` : emptyState(svgIcon('tasks', 22), 'Nothing pending', 'Add your next step to keep the APEX build moving.', '<button class="button small" data-action="quick-add-task">Create a task +</button>')}</div></article>
+    <article class="panel"><div class="panel-head"><div><h2 class="panel-title">Quick actions</h2><span class="panel-meta">SHORTCUTS / 04</span></div><span class="panel-meta kbd-hint">⌘ A</span></div><div class="panel-body"><div class="quick-actions-grid"><button class="quick-action" data-page="assistant"><span class="qa-icon">${svgIcon('assistant', 20)}</span><strong>Ask APEX</strong><small>Think through an idea ${svgIcon('upright', 13)}</small></button><button class="quick-action" data-action="quick-add-task"><span class="qa-icon">${svgIcon('plus', 20)}</span><strong>Add a task</strong><small>Make the next step clear ${svgIcon('upright', 13)}</small></button><button class="quick-action" data-action="quick-add-reminder"><span class="qa-icon">${svgIcon('reminders', 20)}</span><strong>Set a reminder</strong><small>Remember it later ${svgIcon('upright', 13)}</small></button><button class="quick-action" data-action="quick-add-note"><span class="qa-icon">${svgIcon('notes', 20)}</span><strong>Capture a note</strong><small>Keep a useful detail ${svgIcon('upright', 13)}</small></button></div></div></article>
+  </section>
+  <section class="panel" style="margin-top:17px"><div class="panel-head"><div><h2 class="panel-title">Recent activity</h2><span class="panel-meta">LOCAL WORKSPACE / LAST ACTIONS</span></div><button class="link-button" data-page="connections">System status ${svgIcon('arrow', 15)}</button></div><div class="panel-body">${renderActivity(state().activity || [], 4)}</div></section>`;
+}
+
+function renderChatMessage(message) {
+  const isUser = message.role === 'user';
+  const time = message.at ? formatDate(message.at, { hour: '2-digit', minute: '2-digit' }) : '';
+  const text = String(message.content || '');
+  const paragraphs = text.split('\n').map((line) => `<p>${line ? renderRichText(line) : '&nbsp;'}</p>`).join('');
+  const chips = !isUser && Array.isArray(message.toolsUsed) && message.toolsUsed.length ? `<div class="message-tools">${message.toolsUsed.map((tool) => `<span class="message-tool-chip">TOOL / ${escapeHtml(tool.replaceAll('_', ' ').toUpperCase())}</span>`).join('')}</div>` : '';
+  return `<article class="message ${isUser ? 'user' : 'assistant'}"><div class="message-avatar">${isUser ? 'Y' : '<img src="/assets/apex-logo-white.png" alt="APEX" />'}</div><div class="message-body"><div class="message-author">${isUser ? 'YOU' : 'APEX'} ${time ? `<time>${escapeHtml(time)}</time>` : ''}</div><div class="message-content">${paragraphs}</div>${chips}</div></article>`;
+}
+function chatSuggestions() {
+  return `<div class="suggestion-row"><button class="suggestion-chip" data-prompt="Help me plan the next three steps for APEX.">Plan the APEX build</button><button class="suggestion-chip" data-prompt="Add a task to test the ESP32-S3 microphone wiring">Create a task</button><button class="suggestion-chip" data-prompt="Calculate (12 + 8) / 4">Try a calculation</button><button class="suggestion-chip" data-prompt="help">Show demo commands</button></div>`;
+}
+function renderAssistant() {
+  if (!ui.chat.length) {
+    ui.chat = [{ id: 'greeting', role: 'assistant', content: `Hey, I'm APEX. ${ui.health?.aiConfigured ? 'The AI key is configured, so I can use your connected model and local tools.' : 'I’m ready to help. Demo mode is active, so try a small command or connect an AI API key in Settings.'}\n\nI can organise tasks, create reminders, do basic calculations, and keep project notes. Nothing here can purchase items or make calls.` , at: new Date().toISOString() }];
+    saveChat();
+  }
+  const settings = state().settings;
+  const toolCount = 7;
+  return `${pageHead('assistant', `<button class="button" data-action="clear-chat"><span class="button-icon">${svgIcon('refresh', 15)}</span> New conversation</button>`)}
+  <div class="assistant-layout"><section class="chat-panel"><div class="chat-panel-head"><div class="assistant-profile"><div class="assistant-avatar"><img src="/assets/apex-logo-white.png" alt="APEX" /></div><div><div class="assistant-name">APEX ASSISTANT</div><div class="assistant-status ${ui.health?.aiConfigured ? 'is-live' : ''}"><span class="live-indicator"></span>${ui.health?.aiConfigured ? 'AI key configured · tool access enabled' : 'Demo mode · local actions only'}</div></div></div><div class="chat-head-actions"><button class="icon-button tiny" data-action="scroll-chat-bottom" aria-label="Scroll to latest message">${svgIcon('arrowdown', 16)}</button><button class="icon-button tiny" data-action="clear-chat" aria-label="New conversation">${svgIcon('plus', 16)}</button></div></div>
+  <div class="chat-scroll" id="chatScroll"><div class="chat-date-line">SESSION / ${escapeHtml(new Intl.DateTimeFormat('en-US', { month: 'short', day: '2-digit', year: 'numeric' }).format(new Date()).toUpperCase())}</div>${ui.chat.map(renderChatMessage).join('')}${ui.chatSending ? '<div class="typing-row" id="typingRow"><span class="message-avatar"><img src="/assets/apex-logo-white.png" alt="" /></span><span>APEX is working</span><span class="typing-dots"><i></i><i></i><i></i></span></div>' : ''}</div>
+  ${chatSuggestions()}<div class="chat-composer-wrap"><form id="chatForm"><div class="chat-composer"><textarea id="chatInput" rows="1" aria-label="Message APEX" placeholder="Ask anything, or tell APEX what to do…" ${ui.chatSending ? 'disabled' : ''}></textarea><button class="send-button" id="sendButton" type="submit" aria-label="Send message" ${ui.chatSending ? 'disabled' : ''}>${svgIcon('arrowup', 18)}</button></div><div class="composer-foot"><span>ENTER TO SEND <span class="kbd">SHIFT</span> + <span class="kbd">ENTER</span> FOR NEW LINE</span><span><strong>${ui.health?.aiConfigured ? 'LIVE AI' : 'DEMO MODE'}</strong> · YOUR DATA STAYS LOCAL</span></div></form></div></section>
+  <aside class="chat-side"><section class="side-card"><div class="side-card-head"><h3 class="side-card-title">What APEX can do</h3><span class="panel-meta">TOOLS / 07</span></div><div class="side-card-body"><div class="tool-list"><div class="tool-row"><span class="tool-icon">${svgIcon('tasks', 18)}</span><div><strong>Organise tasks</strong><small>Create, list, and update work items.</small></div></div><div class="tool-row"><span class="tool-icon">${svgIcon('reminders', 18)}</span><div><strong>Manage reminders</strong><small>Schedule a future nudge and mark it done.</small></div></div><div class="tool-row"><span class="tool-icon">${svgIcon('calc', 18)}</span><div><strong>Calculate</strong><small>Run safe arithmetic without executing code.</small></div></div><div class="tool-row"><span class="tool-icon">${svgIcon('notes', 18)}</span><div><strong>Save project notes</strong><small>Keep details in your local workspace.</small></div></div><div class="tool-row"><span class="tool-icon">${svgIcon('shield', 18)}</span><div><strong>Opt-in memory</strong><small>Only saves a fact when you ask.</small></div></div></div></div></section>
+  <section class="side-card"><div class="side-card-head"><h3 class="side-card-title">Workspace context</h3><span class="panel-meta">NOW</span></div><div class="side-card-body"><div class="side-stat-row"><span>Open tasks</span><strong>${openTasks().length}</strong></div><div class="side-stat-row"><span>Upcoming reminders</span><strong>${activeReminders().length}</strong></div><div class="side-stat-row"><span>Notes</span><strong>${state().notes.length}</strong></div><div class="side-stat-row"><span>Memory</span><strong>${settings.memoryEnabled ? 'ON' : 'OFF'}</strong></div><div class="side-stat-row"><span>Model</span><strong>${escapeHtml(settings.model || ui.health?.model || 'not set')}</strong></div></div></section>
+  <div class="side-callout"><span class="eyebrow">NEXT MILESTONE</span><p>Get text chat and local tools reliable before moving into microphones, wake word, and audio.</p><button class="button" data-page="tasks">View build tasks ${svgIcon('arrow', 15)}</button></div></aside></div>`;
+}
+
+function renderTaskRow(task) {
+  const statusLabel = { todo: 'To do', in_progress: 'In progress', done: 'Done' }[task.status] || 'To do';
+  return `<div class="task-row"><div class="task-row-main"><button class="check-button ${task.status === 'done' ? 'done' : ''}" data-action="toggle-task" data-id="${task.id}" aria-label="Toggle task complete">${task.status === 'done' ? svgIcon('check', 12) : ''}</button><div class="task-row-text"><div class="task-row-title ${task.status === 'done' ? 'is-done' : ''}">${escapeHtml(task.title)}</div>${task.description ? `<div class="task-row-desc">${escapeHtml(task.description)}</div>` : ''}${task.dueAt ? `<div class="task-row-desc">Due ${escapeHtml(formatDate(task.dueAt, { dateStyle: 'medium' }))}</div>` : ''}</div></div><div>${priorityPill(task.priority)}</div><div class="task-row-status"><select aria-label="Status for ${escapeHtml(task.title)}" data-action="task-status" data-id="${task.id}"><option value="todo" ${task.status === 'todo' ? 'selected' : ''}>To do</option><option value="in_progress" ${task.status === 'in_progress' ? 'selected' : ''}>In progress</option><option value="done" ${task.status === 'done' ? 'selected' : ''}>Done</option></select></div><div class="row-actions"><button class="row-icon-button" data-action="delete-task" data-id="${task.id}" aria-label="Delete ${escapeHtml(task.title)}" title="Delete task">${svgIcon('x', 14)}</button></div></div>`;
+}
+function renderTasks() {
+  const tasks = state().tasks.filter((task) => {
+    const matchesFilter = ui.taskFilter === 'all' || (ui.taskFilter === 'open' ? task.status !== 'done' : task.status === ui.taskFilter);
+    const query = ui.taskSearch.toLowerCase();
+    return matchesFilter && (!query || `${task.title} ${task.description}`.toLowerCase().includes(query));
+  });
+  const completed = state().tasks.filter((task) => task.status === 'done').length;
+  const form = `<section class="panel"><div class="panel-head"><h2 class="panel-title">Add a task</h2><span class="panel-meta">NEW ITEM</span></div><div class="create-task-panel"><form id="taskForm" data-form="task"><div class="field"><label for="taskTitle">Task title</label><input id="taskTitle" name="title" maxlength="160" placeholder="e.g. Test microphone capture" required /></div><div class="field"><label for="taskDescription">Description <span class="muted">(optional)</span></label><textarea id="taskDescription" name="description" maxlength="1000" placeholder="What does done look like?"></textarea></div><div class="field"><label for="taskPriority">Priority</label><select id="taskPriority" name="priority"><option value="medium">Medium</option><option value="high">High</option><option value="low">Low</option></select></div><button class="button primary full-width" type="submit"><span class="button-icon">${svgIcon('plus', 15)}</span> Add to task list</button></form><p class="form-hint">Keep each task small enough to test. You can change its status at any time.</p></div></section><section class="panel"><div class="panel-head"><h2 class="panel-title">Task health</h2><span class="panel-meta">AT A GLANCE</span></div><div class="panel-body"><div class="side-stat-row"><span>All tasks</span><strong>${state().tasks.length}</strong></div><div class="side-stat-row"><span>Open</span><strong>${openTasks().length}</strong></div><div class="side-stat-row"><span>Completed</span><strong>${completed}</strong></div><div class="side-stat-row"><span>High priority</span><strong>${state().tasks.filter((task) => task.priority === 'high' && task.status !== 'done').length}</strong></div></div></section>`;
+  const action = `<button class="button" data-action="export-data">Export workspace JSON ${svgIcon('upright', 13)}</button>`;
+  return `${pageHead('tasks', action)}<div class="section-toolbar"><label class="search-field"><span>${svgIcon('search', 15)}</span><input id="taskSearch" value="${escapeHtml(ui.taskSearch)}" placeholder="Search tasks…" /></label><div class="filter-group" aria-label="Filter tasks">${[['all', 'All'], ['open', 'Open'], ['in_progress', 'In progress'], ['done', 'Done']].map(([key, label]) => `<button class="filter-button ${ui.taskFilter === key ? 'active' : ''}" data-action="task-filter" data-filter="${key}">${label}</button>`).join('')}</div></div><div class="task-page-grid"><section class="task-list-panel"><div class="task-list-head"><span>TASK / DESCRIPTION</span><span>PRIORITY</span><span>STATUS</span><span></span></div>${tasks.length ? tasks.map(renderTaskRow).join('') : emptyState(svgIcon('tasks', 22), ui.taskSearch ? 'No matching tasks' : 'No tasks in this view', ui.taskSearch ? 'Try a different search phrase.' : 'Add a task with the form on the right, or ask APEX to create one.', '<button class="button small" data-action="focus-task-title">Create a task +</button>')}</section><aside class="task-side-panel">${form}</aside></div>`;
+}
+
+function renderReminderCard(item) {
+  const date = new Date(item.dueAt);
+  const month = Number.isNaN(date.getTime()) ? '—' : new Intl.DateTimeFormat('en-US', { month: 'short' }).format(date).toUpperCase();
+  const day = Number.isNaN(date.getTime()) ? '—' : new Intl.DateTimeFormat('en-US', { day: '2-digit' }).format(date);
+  const due = item.status === 'due' || date.getTime() < Date.now();
+  return `<article class="reminder-card"><div class="reminder-datebox"><div class="reminder-month">${month}</div><div class="reminder-day">${day}</div></div><div><h3 class="reminder-title">${escapeHtml(item.title)}</h3>${item.notes ? `<div class="reminder-sub">${escapeHtml(item.notes)}</div>` : ''}<div class="reminder-sub">${escapeHtml(formatDate(item.dueAt, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }))}</div><span class="reminder-time">${due ? 'DUE NOW' : `IN ${formatRelative(item.dueAt).toUpperCase()}`}</span></div><div class="reminder-actions">${item.status !== 'complete' ? `<button class="row-icon-button" data-action="complete-reminder" data-id="${item.id}" aria-label="Complete reminder" title="Mark complete">${svgIcon('check', 14)}</button>` : '<span class="status-pill">DONE</span>'}<button class="row-icon-button" data-action="delete-reminder" data-id="${item.id}" aria-label="Delete reminder" title="Delete reminder">${svgIcon('x', 14)}</button></div></article>`;
+}
+function renderReminders() {
+  const reminders = state().reminders.filter((item) => item.status !== 'complete').sort((a, b) => new Date(a.dueAt) - new Date(b.dueAt));
+  const completed = state().reminders.filter((item) => item.status === 'complete');
+  const body = `<section class="panel"><div class="panel-head"><div><h2 class="panel-title">Create a reminder</h2><span class="panel-meta">LOCAL TIME / YOUR BROWSER</span></div></div><div class="reminder-form-panel"><form id="reminderForm" data-form="reminder"><div class="field"><label for="reminderTitle">What should APEX remind you about?</label><input id="reminderTitle" name="title" maxlength="160" placeholder="e.g. Test the speaker amplifier" required /></div><div class="field"><label for="reminderDueAt">Date and time</label><input id="reminderDueAt" name="dueAt" type="datetime-local" min="${dateForInput(new Date(Date.now() + 60000))}" value="${dateForInput(new Date(Date.now() + 60 * 60 * 1000))}" required /></div><div class="field"><label for="reminderNotes">Extra detail <span class="muted">(optional)</span></label><textarea id="reminderNotes" name="notes" maxlength="1000" placeholder="A short note to help future-you."></textarea></div><button class="button primary full-width" type="submit"><span class="button-icon">${svgIcon('plus', 15)}</span> Save reminder</button></form><div class="divider"></div><div class="notice"><span>${svgIcon('reminders', 16)}</span><div><strong>How alerts work</strong><br>APEX checks due reminders while its server is running. Keep this app open to see the in-app alert. It does not send phone notifications when the browser is closed.</div></div></div></section>`;
+  return `${pageHead('reminders', `<button class="button" data-action="enable-notifications">Enable browser alerts ${svgIcon('upright', 13)}</button>`)}<div class="reminders-grid"><section><div class="section-toolbar"><div><span class="eyebrow">SCHEDULE</span><div class="panel-title">Upcoming reminders <span class="panel-meta">/ ${String(reminders.length).padStart(2, '0')}</span></div></div><span class="panel-meta">SORTED BY TIME</span></div><div class="reminder-list">${reminders.length ? reminders.map(renderReminderCard).join('') : `<div class="reminder-empty">${emptyState(svgIcon('reminders', 22), 'No reminders yet', 'Schedule something you want to remember. You can also ask APEX: “Remind me to test audio in 10 minutes.”')}</div>`}</div>${completed.length ? `<section class="panel" style="margin-top:16px"><div class="panel-head"><h2 class="panel-title">Completed</h2><span class="panel-meta">${completed.length} DONE</span></div><div class="panel-body">${completed.slice(0, 4).map((item) => `<div class="task-preview"><span class="status-pill">DONE</span><div><div class="task-preview-title is-done">${escapeHtml(item.title)}</div><div class="task-preview-description">${escapeHtml(formatDate(item.dueAt))}</div></div><button class="row-icon-button" data-action="delete-reminder" data-id="${item.id}" aria-label="Delete reminder">${svgIcon('x', 14)}</button></div>`).join('')}</div></section>` : ''}</section><aside>${body}</aside></div>`;
+}
+
+function renderNoteListItem(note) {
+  return `<button class="note-list-item ${ui.selectedNoteId === note.id ? 'active' : ''}" data-action="select-note" data-id="${note.id}"><div class="note-list-title">${escapeHtml(note.title)}</div><div class="note-list-preview">${escapeHtml(note.content)}</div><div class="note-list-date">${escapeHtml(formatDate(note.updatedAt || note.createdAt, { month: 'short', day: 'numeric' }).toUpperCase())}</div></button>`;
+}
+function renderNoteEditor() {
+  const note = state().notes.find((item) => item.id === ui.selectedNoteId);
+  if (!note) {
+    return `<section class="note-editor"><div class="note-editor-head"><span class="note-editor-meta">NEW DOCUMENT / UNSAVED</span><div class="note-editor-actions"><button class="button small primary" data-action="save-note" data-id="new">Save note ${svgIcon('upright', 13)}</button></div></div><div class="note-editor-body"><input class="note-title-input" id="noteTitleInput" maxlength="160" placeholder="Untitled note" value="" /><div class="note-tags"><span class="tag-pill">PROJECT NOTE</span><span class="tag-pill">LOCAL ONLY</span></div><textarea id="noteContentInput" maxlength="10000" placeholder="Write down an idea, a decision, or a useful detail…"></textarea><div class="form-hint">Notes are stored in the local APEX Studio data file. Do not put API keys or passwords in notes.</div></div></section>`;
+  }
+  return `<section class="note-editor"><div class="note-editor-head"><span class="note-editor-meta">LAST UPDATED / ${escapeHtml(formatDate(note.updatedAt || note.createdAt, { month: 'short', day: 'numeric', year: 'numeric' }).toUpperCase())}</span><div class="note-editor-actions"><button class="button small" data-action="delete-note" data-id="${note.id}">Delete</button><button class="button small primary" data-action="save-note" data-id="${note.id}">Save changes ${svgIcon('upright', 13)}</button></div></div><div class="note-editor-body"><input class="note-title-input" id="noteTitleInput" maxlength="160" placeholder="Untitled note" value="${escapeHtml(note.title)}" /><div class="note-tags">${(note.tags || []).map((tag) => `<span class="tag-pill">${escapeHtml(tag.toUpperCase())}</span>`).join('') || '<span class="tag-pill">PROJECT NOTE</span>'}</div><textarea id="noteContentInput" maxlength="10000" placeholder="Write down an idea, a decision, or a useful detail…">${escapeHtml(note.content)}</textarea><div class="form-hint">Notes are stored in the local APEX Studio data file. Do not put API keys or passwords in notes.</div></div></section>`;
+}
+function renderMemoryItems() {
+  const memories = state().memories || [];
+  if (!state().settings.memoryEnabled) return `<div class="empty-inline">Memory is off. Turn it on below when you are ready to let APEX save facts you explicitly ask it to remember.</div>`;
+  if (!memories.length) return `<div class="empty-inline">No memories saved. APEX will only add one when you ask it to remember something.</div>`;
+  return memories.map((item) => `<div class="memory-item"><div><p>${escapeHtml(item.content)}</p><time>${escapeHtml(formatDate(item.createdAt, { dateStyle: 'medium', timeStyle: 'short' }))}</time></div><button class="row-icon-button" data-action="delete-memory" data-id="${item.id}" aria-label="Delete memory">${svgIcon('x', 14)}</button></div>`).join('');
+}
+function renderNotes() {
+  if (!ui.selectedNoteId && state().notes.length) ui.selectedNoteId = state().notes[0].id;
+  const visibleNotes = state().notes.filter((note) => `${note.title} ${note.content} ${(note.tags || []).join(' ')}`.toLowerCase().includes(ui.noteSearch.toLowerCase()));
+  return `${pageHead('notes', `<button class="button primary" data-action="new-note"><span class="button-icon">${svgIcon('plus', 15)}</span> New note</button>`)}<div class="notes-layout"><aside class="notes-sidebar"><div class="notes-sidebar-head"><label class="search-field" style="width:100%;height:32px"><span>${svgIcon('search', 15)}</span><input id="noteSearch" value="${escapeHtml(ui.noteSearch)}" placeholder="Search notes…" /></label><div style="display:flex;justify-content:space-between;margin-top:12px"><span class="panel-meta">ALL NOTES</span><span class="panel-meta">${String(state().notes.length).padStart(2, '0')}</span></div></div><div class="notes-list">${visibleNotes.length ? visibleNotes.map(renderNoteListItem).join('') : `<div class="empty-inline">No notes found.</div>`}</div></aside>${renderNoteEditor()}</div>
+  <section class="memory-panel"><div class="memory-banner"><span class="memory-banner-icon">${svgIcon('notes', 18)}</span><div><h3>APEX memory</h3><p>Longer-term memory is off by default. Turn it on to save facts only when you explicitly ask. You can read and delete every saved memory here.</p></div><div class="memory-controls"><label class="small-print" for="memoryToggle" style="color:#ccc;align-self:center">${state().settings.memoryEnabled ? 'ON' : 'OFF'}</label><input class="memory-toggle" id="memoryToggle" type="checkbox" data-action="toggle-memory" ${state().settings.memoryEnabled ? 'checked' : ''} aria-label="Enable APEX memory" /></div></div><section class="panel"><div class="panel-head"><div><h2 class="panel-title">Saved memories</h2><span class="panel-meta">${String(state().memories.length).padStart(2, '0')} FACTS</span></div><div class="button-row"><button class="button small" data-action="add-memory" ${state().settings.memoryEnabled ? '' : 'disabled'}>${svgIcon('plus', 14)} Add memory</button>${state().memories.length ? '<button class="button small" data-action="forget-all">Forget all</button>' : ''}</div></div><div class="panel-body">${renderMemoryItems()}</div></section></section>`;
+}
+
+function renderConnections() {
+  const aiReady = Boolean(ui.health?.aiConfigured);
+  const settings = state().settings;
+  const model = settings.model || ui.health?.model || 'openai/gpt-oss-120b';
+  const aiCard = `<article class="connection-card"><div class="connection-top"><div class="connection-icon">${svgIcon('groq', 21)}</div><span class="connection-state ${aiReady ? 'connected' : ''}">${aiReady ? 'KEY CONFIGURED' : 'NEEDS SETUP'}</span></div><h3>Groq Chat Completions API</h3><p>${aiReady ? 'A Groq API key is available to the backend. Run a connection test to verify credentials and model access.' : 'Connect live AI by adding a Groq API key to the private backend .env file. The browser never receives the secret.'}</p><div class="connection-card-footer"><span class="connection-meta">MODEL / ${escapeHtml(model)}</span><button class="button small ${aiReady ? 'primary' : ''}" data-action="${aiReady ? 'test-ai' : 'show-api-setup'}">${aiReady ? 'Test connection' : 'Setup instructions'} ${svgIcon('external', 13)}</button></div></article>`;
+  return `${pageHead('connections', `<button class="button" data-page="settings">${svgIcon('settings', 15)} Open settings</button>`)}<div class="connections-grid">${aiCard}
+  <article class="connection-card"><div class="connection-top"><div class="connection-icon">${svgIcon('device', 21)}</div><span class="connection-state">NOT CONNECTED</span></div><h3>APEX ESP32-S3</h3><p>The hardware is not yet linked to this workspace. The first step is confirming PSRAM, OLED, microphones, and the amplifier independently.</p><div class="connection-card-footer"><span class="connection-meta">DEVICE / ESP32-S3</span><button class="button small" data-action="device-roadmap">Open device checklist ${svgIcon('external', 13)}</button></div></article>
+  <article class="connection-card"><div class="connection-top"><div class="connection-icon">${svgIcon('music', 21)}</div><span class="connection-state">PLANNED</span></div><h3>Spotify</h3><p>Spotify is not connected yet. Integration needs a Spotify developer app, user-authorised OAuth, and account features supported by Spotify's API.</p><div class="connection-card-footer"><span class="connection-meta">INTEGRATION / STAGE 2</span><button class="button small" data-action="plan-spotify">Plan Spotify integration ${svgIcon('external', 13)}</button></div></article>
+  <article class="connection-card"><div class="connection-top"><div class="connection-icon">${svgIcon('database', 21)}</div><span class="connection-state connected">LOCAL ONLY</span></div><h3>Workspace data</h3><p>Tasks, reminders, notes, settings, and opt-in memory are saved to the local JSON store on this computer. No cloud sync is used.</p><div class="connection-card-footer"><span class="connection-meta">STORE / data/state.json</span><button class="button small" data-action="export-data">Export workspace ${svgIcon('external', 13)}</button></div></article></div>
+  <section class="panel model-settings-panel"><div class="panel-head"><div><h2 class="panel-title">AI runtime settings</h2><span class="panel-meta">EFFECTIVE AFTER SAVE</span></div><span class="panel-meta">GROQ CHAT API</span></div><form id="modelForm" data-form="model"><div class="model-settings-content"><div><div class="field"><label for="modelSelect">Model ID</label><select id="modelSelect" name="model"><option value="openai/gpt-oss-120b" ${model === 'openai/gpt-oss-120b' ? 'selected' : ''}>GPT-OSS 120B — recommended</option><option value="openai/gpt-oss-20b" ${model === 'openai/gpt-oss-20b' ? 'selected' : ''}>GPT-OSS 20B — smaller</option><option value="qwen/qwen3.8-27b" ${model === 'qwen/qwen3.8-27b' ? 'selected' : ''}>Qwen 3.8 27B — alternative</option></select></div><div class="field"><label for="modelReasoning">Reasoning effort</label><select id="modelReasoning" name="reasoningEffort"><option value="low" ${(settings.reasoningEffort || 'low') === 'low' ? 'selected' : ''}>Low — faster replies</option><option value="medium" ${settings.reasoningEffort === 'medium' ? 'selected' : ''}>Medium — balanced</option><option value="high" ${settings.reasoningEffort === 'high' ? 'selected' : ''}>High — deeper reasoning</option></select></div><button class="button primary" type="submit">Save runtime settings ${svgIcon('check', 14)}</button><p class="settings-footnote">Model availability depends on your Groq account. These settings apply on the next assistant turn.</p></div><div><div class="eyebrow">CONNECT THE API</div><div class="api-key-steps"><div class="api-key-step"><div><strong>Create a private backend file</strong><span>Copy <code>.env.example</code> to a new file named <code>.env</code> inside the project folder.</span></div></div><div class="api-key-step"><div><strong>Add your Groq key</strong><span>Set <code>GROQ_API_KEY=your_key</code>. Keep it out of browser code and firmware.</span></div></div><div class="api-key-step"><div><strong>Restart and test</strong><span>Restart APEX Studio, return here, and select “Test connection”. APEX will not store the key in workspace data.</span></div></div><button class="button small" type="button" data-action="show-api-setup">Open setup guide ${svgIcon('external', 13)}</button></div></div></div></form></section>`;
+}
+
+function renderSettings() {
+  const settings = state().settings;
+  const aiReady = Boolean(ui.health?.aiConfigured);
+  const theme = currentTheme();
+  return `${pageHead('settings', `<button class="button" data-action="export-data">Export my data ${svgIcon('upright', 13)}</button>`)}<div class="settings-grid">
+  <section class="settings-card"><span class="eyebrow">01 / APPEARANCE</span><h3>Theme</h3><p>Choose the look for the entire workspace. The sidebar, page content, cards, menus, and dialogs all switch together.</p><div class="theme-options" role="group" aria-label="Color theme"><button class="theme-option ${theme === 'light' ? 'selected' : ''}" data-action="set-theme" data-theme-choice="light" aria-pressed="${theme === 'light'}"><span class="theme-preview theme-preview-light"><i></i><i></i><i></i></span><span class="theme-option-copy"><strong>White mode</strong><small>Bright, clean workspace</small></span><span class="theme-choice-check">${theme === 'light' ? svgIcon('check', 15) : ''}</span></button><button class="theme-option ${theme === 'dark' ? 'selected' : ''}" data-action="set-theme" data-theme-choice="dark" aria-pressed="${theme === 'dark'}"><span class="theme-preview theme-preview-dark"><i></i><i></i><i></i></span><span class="theme-option-copy"><strong>Dark mode</strong><small>Low-light workspace</small></span><span class="theme-choice-check">${theme === 'dark' ? svgIcon('check', 15) : ''}</span></button></div><div class="setting-row appearance-current"><div><div class="setting-row-label">Current theme</div><div class="setting-row-hint">${theme === 'dark' ? 'Dark mode is active across the sidebar and content.' : 'White mode is active across the sidebar and content.'}</div></div><span class="status-pill">${theme === 'dark' ? 'DARK' : 'WHITE'}</span></div></section>
+  <section class="settings-card"><span class="eyebrow">02 / AI BEHAVIOUR</span><h3>Model runtime</h3><p>Choose the Groq model and reasoning effort. Saved settings apply on your next assistant message.</p><div class="field"><label for="settingsModel">Model ID</label><select id="settingsModel"><option value="openai/gpt-oss-120b" ${settings.model === 'openai/gpt-oss-120b' ? 'selected' : ''}>GPT-OSS 120B — recommended</option><option value="openai/gpt-oss-20b" ${settings.model === 'openai/gpt-oss-20b' ? 'selected' : ''}>GPT-OSS 20B — smaller</option><option value="qwen/qwen3.8-27b" ${settings.model === 'qwen/qwen3.8-27b' ? 'selected' : ''}>Qwen 3.8 27B — alternative</option></select></div><div class="field"><label for="settingsReasoning">Reasoning effort</label><select id="settingsReasoning"><option value="low" ${(settings.reasoningEffort || 'low') === 'low' ? 'selected' : ''}>Low — faster replies</option><option value="medium" ${settings.reasoningEffort === 'medium' ? 'selected' : ''}>Medium — balanced</option><option value="high" ${settings.reasoningEffort === 'high' ? 'selected' : ''}>High — deeper reasoning</option></select></div><button class="button primary" data-action="save-settings">Save AI settings ${svgIcon('check', 14)}</button><p class="settings-footnote">Live replies require a working Groq key on the backend.</p></section>
+  <section class="settings-card"><span class="eyebrow">03 / PRIVACY</span><h3>Memory controls</h3><p>Memory is off by default. When enabled, APEX may save facts only when you explicitly tell it to remember them.</p><div class="setting-row"><div><div class="setting-row-label">Long-term memory</div><div class="setting-row-hint">${settings.memoryEnabled ? `${state().memories.length} saved facts are visible in Memory & notes.` : 'No facts are saved by assistant memory while this is off.'}</div></div><input class="memory-toggle" type="checkbox" data-action="toggle-memory" ${settings.memoryEnabled ? 'checked' : ''} aria-label="Enable long-term memory" /></div><div class="setting-row"><div><div class="setting-row-label">Conversation history</div><div class="setting-row-hint">The chat in this browser is stored in browser local storage.</div></div><button class="button small" data-action="clear-chat">Clear chat</button></div><div class="setting-row"><div><div class="setting-row-label">Saved memories</div><div class="setting-row-hint">Delete saved facts at any time.</div></div><button class="button small danger" data-action="forget-all" ${state().memories.length ? '' : 'disabled'}>Forget all</button></div></section>
+  <section class="settings-card"><span class="eyebrow">04 / SYSTEM</span><h3>Runtime status</h3><p>This instance runs on your own computer and is bound to the local address by default.</p><div class="side-stat-row"><span>Web server</span><strong>ONLINE</strong></div><div class="side-stat-row"><span>AI key</span><strong>${aiReady ? 'CONFIGURED' : 'MISSING'}</strong></div><div class="side-stat-row"><span>Mode</span><strong>${aiReady ? 'LIVE API' : 'DEMO'}</strong></div><div class="side-stat-row"><span>Data storage</span><strong>LOCAL JSON</strong></div><button class="button full-width" style="margin-top:16px" data-page="connections">View all connections ${svgIcon('external', 14)}</button></section>
+  <section class="settings-card"><span class="eyebrow">05 / SAFETY</span><h3>Actions APEX can take</h3><p>Available actions are intentionally limited in this first version.</p><div class="setting-row"><div><div class="setting-row-label">Local tasks, notes, reminders</div><div class="setting-row-hint">Can be created or changed in this workspace.</div></div><span class="status-pill">ENABLED</span></div><div class="setting-row"><div><div class="setting-row-label">Orders, purchases, transfers, phone calls</div><div class="setting-row-hint">No connected tools exist for these actions. APEX should never pretend they succeeded.</div></div><span class="status-pill">NOT BUILT</span></div><div class="setting-row"><div><div class="setting-row-label">API key in firmware</div><div class="setting-row-hint">Keep the secret on the Node.js backend, not in the browser or ESP32.</div></div><span class="status-pill">BLOCKED</span></div></section>
+  <section class="settings-card"><span class="eyebrow">06 / INTERFACE</span><h3>Motion and sound</h3><p>Small animations and synthesised interface sounds can be switched on or off from the sidebar. The preference is remembered in this browser.</p><div class="setting-row"><div><div class="setting-row-label">Interface sounds</div><div class="setting-row-hint">Use the music-note toggle at the bottom of the sidebar.</div></div><button class="button small" data-action="toggle-sounds-from-settings">${soundEnabled ? 'Mute sounds' : 'Enable sounds'}</button></div><div class="setting-row"><div><div class="setting-row-label">Reduce motion</div><div class="setting-row-hint">Turn off animations and transitions. Remembered in this browser.</div></div><button class="switch-btn" role="switch" aria-checked="${motionReduced()}" aria-label="Reduce motion" data-action="toggle-motion"></button></div></section>
+  </div>`;
+}
+
+function renderCurrentPage() {
+  const renderer = ({ overview: renderOverview, assistant: renderAssistant, tasks: renderTasks, reminders: renderReminders, notes: renderNotes, connections: renderConnections, settings: renderSettings })[ui.page] || renderOverview;
+  MAIN.innerHTML = renderer();
+  $('#breadcrumbCurrent').textContent = pages[ui.page]?.title || 'Overview';
+  $$('.nav-item[data-page]').forEach((button) => button.classList.toggle('active', button.dataset.page === ui.page));
+  $('#sidebarTaskCount').textContent = String(openTasks().length);
+  if (ui.page === 'assistant') scrollChatToBottom(false);
+  placeFilterIndicator();
+}
+
+function saveChat() {
+  try { localStorage.setItem('apex.studio.chat', JSON.stringify(ui.chat.slice(-40))); } catch { /* storage is optional */ }
+}
+function loadChat() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem('apex.studio.chat') || '[]');
+    ui.chat = Array.isArray(parsed) ? parsed.filter((item) => ['user', 'assistant'].includes(item.role) && typeof item.content === 'string').slice(-40) : [];
+  } catch { ui.chat = []; }
+}
+function scrollChatToBottom(smooth = true) {
+  const element = $('#chatScroll');
+  if (element) element.scrollTo({ top: element.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+}
+async function refreshWorkspace({ quiet = true, preserveFocus = false } = {}) {
+  const [health, workspace] = await Promise.all([api.health(), api.state()]);
+  ui.health = health;
+  const previousDue = new Set((ui.state?.reminders || []).filter((item) => item.status === 'due').map((item) => item.id));
+  ui.state = workspace;
+  setHealthLabels();
+  const newDue = workspace.reminders.filter((item) => item.status === 'due' && !previousDue.has(item.id) && !ui.pendingReminderAlertIds.has(item.id));
+  for (const reminder of newDue) {
+    ui.pendingReminderAlertIds.add(reminder.id);
+    notifyToast(`Reminder due: ${reminder.title}`, 'success', 7000);
+    if ('Notification' in window && Notification.permission === 'granted') {
+      try { new Notification('APEX reminder', { body: reminder.title, icon: '/assets/apex-mark.svg', tag: reminder.id }); } catch { /* system notification may be blocked */ }
+    }
+  }
+  if (!quiet) notifyToast('Workspace refreshed.');
+  const editorFocused = MAIN.contains(document.activeElement);
+  if (!preserveFocus || (!editorFocused && ui.page !== 'assistant')) {
+    if (ui.page !== 'assistant' || !ui.chatSending) renderCurrentPage();
+  }
+}
+
+async function sendChat(text) {
+  const content = String(text ?? $('#chatInput')?.value ?? '').trim();
+  if (!content || ui.chatSending) return;
+  if (!ui.chat.length) ui.chat.push({ id: 'greeting', role: 'assistant', content: 'Hey, I’m APEX. Ask me a question or tell me what you would like to organise.', at: new Date().toISOString() });
+  ui.chat.push({ id: crypto.randomUUID(), role: 'user', content, at: new Date().toISOString() });
+  ui.chatSending = true;
+  saveChat();
+  renderCurrentPage();
+  try {
+    const response = await api.chat(ui.chat.slice(-16).map(({ role, content: message }) => ({ role, content: message })));
+    ui.chat.push({ id: crypto.randomUUID(), role: 'assistant', content: response.text, at: new Date().toISOString(), mode: response.mode, toolsUsed: response.toolsUsed || [] });
+    saveChat();
+    await refreshWorkspace({ quiet: true });
+    renderCurrentPage();
+  } catch (error) {
+    ui.chat.push({ id: crypto.randomUUID(), role: 'assistant', content: `I couldn't complete that request.\n\n${error.message}\n\nYour message is still here. Check the system status and try again.`, at: new Date().toISOString(), error: true });
+    saveChat();
+    renderCurrentPage();
+    notifyToast(error.message, 'error', 5500);
+  } finally {
+    ui.chatSending = false;
+    if (ui.page === 'assistant') renderCurrentPage();
+    $('#chatInput')?.focus();
+  }
+}
+
+function showModal(title, content, eyebrow = 'QUICK ACTION') {
+  $('#modalTitle').textContent = title;
+  $('#modalEyebrow').textContent = eyebrow;
+  $('#modalBody').innerHTML = content;
+  modalBackdrop.hidden = false;
+  document.body.style.overflow = 'hidden';
+  window.setTimeout(() => $('#modalBody input, #modalBody textarea')?.focus(), 25);
+}
+function closeModal() {
+  modalBackdrop.hidden = true;
+  document.body.style.overflow = '';
+}
+function newTaskModal() {
+  showModal('Create a task', `<form id="modalTaskForm" data-form="task"><div class="field"><label for="modalTaskTitle">Task title</label><input id="modalTaskTitle" name="title" maxlength="160" placeholder="What needs to be done?" required /></div><div class="field"><label for="modalTaskDescription">Description (optional)</label><textarea id="modalTaskDescription" name="description" maxlength="1000" placeholder="Add some context"></textarea></div><div class="field"><label for="modalTaskPriority">Priority</label><select id="modalTaskPriority" name="priority"><option value="medium">Medium</option><option value="high">High</option><option value="low">Low</option></select></div><div class="modal-form-actions"><button class="button" type="button" data-action="close-modal">Cancel</button><button class="button primary" type="submit">Create task ${svgIcon('upright', 13)}</button></div></form>`);
+}
+function newReminderModal() {
+  showModal('Set a reminder', `<form id="modalReminderForm" data-form="reminder"><div class="field"><label for="modalReminderTitle">Reminder</label><input id="modalReminderTitle" name="title" maxlength="160" placeholder="What should you remember?" required /></div><div class="field"><label for="modalReminderDueAt">Date and time</label><input id="modalReminderDueAt" name="dueAt" type="datetime-local" value="${dateForInput(new Date(Date.now() + 60 * 60 * 1000))}" min="${dateForInput(new Date(Date.now() + 60000))}" required /></div><div class="field"><label for="modalReminderNotes">Notes (optional)</label><textarea id="modalReminderNotes" name="notes" placeholder="Any extra detail"></textarea></div><div class="modal-form-actions"><button class="button" type="button" data-action="close-modal">Cancel</button><button class="button primary" type="submit">Save reminder ${svgIcon('upright', 13)}</button></div></form>`);
+}
+function newMemoryModal() {
+  if (!state().settings.memoryEnabled) return notifyToast('Turn on memory before saving a fact.', 'error');
+  showModal('Save a memory', `<form id="memoryForm" data-form="memory"><div class="field"><label for="memoryContent">What should APEX remember?</label><textarea id="memoryContent" name="content" maxlength="500" required placeholder="A preference or fact you want APEX to remember…"></textarea></div><div class="notice"><span>◎</span><div>This memory will be saved to the local workspace and will remain visible under Memory & notes. Do not save a password or API key.</div></div><div class="modal-form-actions"><button class="button" type="button" data-action="close-modal">Cancel</button><button class="button primary" type="submit">Save memory ${svgIcon('upright', 13)}</button></div></form>`);
+}
+function profileModal() {
+  showModal('Workspace profile', `<div class="notice"><span>◉</span><div><strong>APEX Studio / Local instance</strong><br>Version 1.0.0. Data is stored on this computer. Current mode: <strong>${ui.health?.aiConfigured ? 'Live AI key configured' : 'Demo mode'}</strong>.</div></div><div class="divider"></div><div class="button-row" style="justify-content:stretch"><button class="button full-width" data-page="connections" data-action="close-modal">Connections</button><button class="button primary full-width" data-page="settings" data-action="close-modal">Settings ${svgIcon('upright', 13)}</button></div>`);
+}
+
+async function handleSubmit(event) {
+  const form = event.target.closest('form[data-form]');
+  if (!form) return;
+  event.preventDefault();
+  const data = new FormData(form);
+  const button = $('button[type="submit"]', form);
+  try {
+    if (form.dataset.form === 'task') {
+      const title = String(data.get('title') || '').trim();
+      const description = String(data.get('description') || '').trim();
+      const priority = String(data.get('priority') || 'medium');
+      if (!title) return notifyToast('Enter a task title first.', 'error');
+      await api.createTask({ title, description, priority });
+      closeModal();
+      await refreshWorkspace({ quiet: true });
+      notifyToast(`Task added: ${title}`);
+    } else if (form.dataset.form === 'reminder') {
+      const title = String(data.get('title') || '').trim();
+      const dueAt = inputDateToIso(String(data.get('dueAt') || ''));
+      const notes = String(data.get('notes') || '').trim();
+      if (!title || !dueAt) return notifyToast('Add a title and valid date/time.', 'error');
+      if (new Date(dueAt).getTime() <= Date.now()) return notifyToast('Choose a time in the future.', 'error');
+      await api.createReminder({ title, dueAt, notes });
+      closeModal();
+      await refreshWorkspace({ quiet: true });
+      notifyToast('Reminder saved.');
+    } else if (form.dataset.form === 'note') {
+      // Notes are saved through the editor's explicit Save action.
+    } else if (form.dataset.form === 'model') {
+      await api.settings({ model: String(data.get('model')), reasoningEffort: String(data.get('reasoningEffort') || 'low') });
+      await refreshWorkspace({ quiet: true });
+      notifyToast('AI runtime settings saved.');
+    } else if (form.dataset.form === 'memory') {
+      await api.createMemory(String(data.get('content') || '').trim());
+      closeModal();
+      await refreshWorkspace({ quiet: true });
+      notifyToast('Memory saved.');
+    }
+  } catch (error) {
+    notifyToast(error.message, 'error', 5500);
+  } finally {
+    if (button) markBusy(button, false);
+  }
+}
+
+async function saveNote(id) {
+  const title = $('#noteTitleInput')?.value.trim() || '';
+  const content = $('#noteContentInput')?.value.trim() || '';
+  if (!title || !content) return notifyToast('Add a title and some content before saving.', 'error');
+  try {
+    let saved;
+    if (!id || id === 'new') {
+      const result = await api.createNote({ title, content, tags: ['project'] });
+      saved = result.item;
+      ui.selectedNoteId = saved.id;
+    } else {
+      const result = await api.updateNote(id, { title, content });
+      saved = result.item;
+    }
+    ui.noteDirty = false;
+    await refreshWorkspace({ quiet: true });
+    notifyToast('Note saved.');
+  } catch (error) { notifyToast(error.message, 'error'); }
+}
+
+async function handleClick(event) {
+  const target = event.target.closest('[data-page], [data-action], [data-prompt], [data-filter], [data-id]');
+  if (!target) return;
+  if (target.dataset.page && pages[target.dataset.page]) {
+    if (ui.noteDirty && !await askConfirm('You have unsaved note changes. Leave this page and discard them?')) return;
+    if (target.dataset.action === 'close-modal') closeModal();
+    setPage(target.dataset.page);
+    return;
+  }
+  if (target.dataset.prompt) { await sendChat(target.dataset.prompt); return; }
+  const action = target.dataset.action;
+  const id = target.dataset.id;
+  try {
+    switch (action) {
+      case 'quick-add-task': newTaskModal(); break;
+      case 'quick-add-reminder': newReminderModal(); break;
+      case 'quick-add-note': ui.selectedNoteId = 'new'; setPage('notes'); window.setTimeout(() => $('#noteTitleInput')?.focus(), 30); break;
+      case 'new-note':
+        if (ui.noteDirty && !await askConfirm('Discard unsaved note changes?')) return;
+        ui.selectedNoteId = 'new'; ui.noteDirty = false; renderCurrentPage(); $('#noteTitleInput')?.focus(); break;
+      case 'close-modal': closeModal(); break;
+      case 'refresh': await refreshWorkspace({ quiet: false }); break;
+      case 'toggle-task': {
+        const task = state().tasks.find((item) => item.id === id);
+        if (task) { await api.updateTask(id, { status: task.status === 'done' ? 'todo' : 'done' }); await refreshWorkspace({ quiet: true }); notifyToast(task.status === 'done' ? 'Task reopened.' : 'Task completed.'); }
+        break;
+      }
+      case 'delete-task':
+        if (await askConfirm('Delete this task? This cannot be undone.')) { await api.deleteTask(id); await refreshWorkspace({ quiet: true }); notifyToast('Task deleted.'); }
+        break;
+      case 'task-filter': { const g = $('.filter-group'), a = g && $('.filter-button.active', g); if (a) ui.filterPrev = { x: a.offsetLeft, w: a.offsetWidth }; } ui.taskFilter = target.dataset.filter || 'all'; renderCurrentPage(); break;
+      case 'focus-task-title': $('#taskTitle')?.focus(); break;
+      case 'complete-reminder': await api.updateReminder(id, { status: 'complete' }); await refreshWorkspace({ quiet: true }); notifyToast('Reminder completed.'); break;
+      case 'delete-reminder':
+        if (await askConfirm('Delete this reminder?')) { await api.deleteReminder(id); await refreshWorkspace({ quiet: true }); notifyToast('Reminder deleted.'); }
+        break;
+      case 'select-note':
+        if (ui.noteDirty && !await askConfirm('Discard unsaved note changes?')) return;
+        ui.selectedNoteId = id; ui.noteDirty = false; renderCurrentPage(); break;
+      case 'save-note': await saveNote(id); break;
+      case 'delete-note':
+        if (await askConfirm('Delete this note?')) { await api.deleteNote(id); ui.selectedNoteId = null; ui.noteDirty = false; await refreshWorkspace({ quiet: true }); notifyToast('Note deleted.'); }
+        break;
+      case 'add-memory': newMemoryModal(); break;
+      case 'delete-memory':
+        if (await askConfirm('Delete this saved memory?')) { await api.deleteMemory(id); await refreshWorkspace({ quiet: true }); notifyToast('Memory deleted.'); }
+        break;
+      case 'forget-all':
+        if (state().memories.length && await askConfirm('Delete every saved memory? This cannot be undone.')) { await api.deleteAllMemories(); await refreshWorkspace({ quiet: true }); notifyToast('All saved memories deleted.'); }
+        break;
+      case 'clear-chat':
+        if (await askConfirm('Start a new conversation? The saved chat history in this browser will be cleared.')) { ui.chat = []; ui.chatSending = false; saveChat(); closeModal(); renderCurrentPage(); }
+        break;
+      case 'scroll-chat-bottom': scrollChatToBottom(); break;
+      case 'test-ai': {
+        markBusy(target, true, 'Testing…');
+        try { const result = await api.testAI(); notifyToast(`Connected successfully: ${result.model}`); await refreshWorkspace({ quiet: true }); }
+        catch (error) { notifyToast(error.message, 'error', 6500); }
+        finally { markBusy(target, false); }
+        break;
+      }
+      case 'device-roadmap': {
+        const checklist = [
+          { title: 'Test ESP32-S3 PSRAM', description: 'Confirm the exact module and log the detected PSRAM size before enabling on-device wake-word processing.', priority: 'high' },
+          { title: 'Test OLED display', description: 'Find the display controller, then confirm text and state screens render clearly with U8g2.', priority: 'medium' },
+          { title: 'Test both INMP441 microphones', description: 'Verify left/right I2S channels independently and compare levels at 0.5 m, 1 m, and 2 m.', priority: 'medium' },
+          { title: 'Test MAX98357A and speakers', description: 'Verify the speaker impedance/wiring and play a short test tone at a safe volume.', priority: 'medium' },
+        ];
+        const titles = new Set(state().tasks.map((task) => task.title.toLowerCase()));
+        let added = 0;
+        for (const item of checklist) if (!titles.has(item.title.toLowerCase())) { await api.createTask(item); added += 1; }
+        await refreshWorkspace({ quiet: true });
+        setPage('tasks');
+        notifyToast(added ? `Added ${added} hardware checks to your tasks.` : 'Your hardware checklist is already up to date.');
+        break;
+      }
+      case 'plan-spotify': {
+        const existing = state().tasks.some((task) => task.title.toLowerCase().includes('spotify integration'));
+        if (!existing) {
+          await api.createTask({ title: 'Plan Spotify integration', description: 'Create a Spotify developer app, configure user-authorised OAuth on the backend, and verify current playback permissions before enabling controls.', priority: 'medium' });
+          await refreshWorkspace({ quiet: true });
+          notifyToast('Spotify integration was added to the task list.');
+        } else { notifyToast('A Spotify integration task already exists.'); }
+        setPage('tasks');
+        break;
+      }
+      case 'show-api-setup': {
+        const example = 'GROQ_API_KEY=your_key_here\nGROQ_MODEL=openai/gpt-oss-120b\nGROQ_BASE_URL=https://api.groq.com/openai/v1\nAPEX_DEMO_MODE=true';
+        showModal('Connect Groq API', `<div class="api-setup-modal"><p>APEX keeps the Groq key on the backend. Do not paste it into this website, a task, a note, or the ESP32 firmware.</p><ol><li>Open the extracted <strong>apex-studio</strong> folder.</li><li>Copy <code>.env.example</code> to <code>.env</code>.</li><li>Replace <code>your_key_here</code> with your key, save, and restart APEX Studio.</li></ol><label class="field"><span class="field-label">Example environment settings</span><textarea readonly id="envExampleText" rows="4">${example}</textarea></label><div class="modal-form-actions"><button class="button" data-action="copy-env-template">Copy example</button><button class="button primary" data-action="close-modal">Got it</button></div></div>`, 'CONNECTION / PRIVATE SETUP');
+        break;
+      }
+      case 'copy-env-template': {
+        const text = $('#envExampleText')?.value || 'GROQ_API_KEY=your_key_here\nGROQ_MODEL=openai/gpt-oss-120b\nGROQ_BASE_URL=https://api.groq.com/openai/v1\nAPEX_DEMO_MODE=true';
+        try { await navigator.clipboard.writeText(text); notifyToast('Example copied. Replace the placeholder with your private key.'); }
+        catch { $('#envExampleText')?.focus(); $('#envExampleText')?.select(); notifyToast('Clipboard blocked. The example is selected so you can copy it manually.', 'error'); }
+        break;
+      }
+      case 'set-theme': {
+        const theme = applyTheme(target.dataset.themeChoice);
+        renderCurrentPage();
+        notifyToast(`${theme === 'dark' ? 'Dark' : 'White'} mode enabled.`);
+        break;
+      }
+      case 'toggle-sounds-from-settings': {
+        soundEnabled = !soundEnabled;
+        localStorage.setItem(SOUND_STORAGE_KEY, soundEnabled ? 'on' : 'off');
+        updateSoundToggle();
+        renderCurrentPage();
+        notifyToast(soundEnabled ? 'Interface sounds enabled.' : 'Interface sounds muted.');
+        break;
+      }
+      case 'toggle-motion': {
+        const on = !motionReduced();
+        setMotion(on); renderCurrentPage(); notifyToast(on ? 'Motion reduced.' : 'Motion restored.'); break;
+      }
+      case 'export-data': downloadWorkspace(); break;
+      case 'enable-notifications': await requestNotifications(); break;
+      case 'save-settings': {
+        markBusy(target, true, 'Saving…');
+        try { await api.settings({ model: $('#settingsModel')?.value, reasoningEffort: $('#settingsReasoning')?.value || 'low' });
+        await refreshWorkspace({ quiet: true }); notifyToast('AI settings saved.'); } finally { markBusy(target, false); } break;
+      }
+      default: break;
+    }
+  } catch (error) { notifyToast(error.message, 'error'); }
+}
+
+async function handleChange(event) {
+  const target = event.target;
+  if (target.matches('[data-action="task-status"]')) {
+    try { await api.updateTask(target.dataset.id, { status: target.value }); await refreshWorkspace({ quiet: true }); notifyToast('Task status updated.'); }
+    catch (error) { notifyToast(error.message, 'error'); }
+  } else if (target.matches('[data-action="toggle-memory"]')) {
+    try { await api.settings({ memoryEnabled: target.checked }); await refreshWorkspace({ quiet: true }); notifyToast(target.checked ? 'Memory enabled. You control what gets saved.' : 'Memory disabled. Saved facts remain visible until deleted.'); }
+    catch (error) { target.checked = !target.checked; notifyToast(error.message, 'error'); }
+  }
+}
+
+async function requestNotifications() {
+  if (!('Notification' in window)) return notifyToast('This browser does not support desktop notifications.', 'error');
+  const permission = await Notification.requestPermission();
+  if (permission === 'granted') notifyToast('Browser notifications enabled for due reminders.');
+  else notifyToast('Notifications were not enabled. In-app alerts will still work while this tab is open.', 'error');
+}
+
+function downloadWorkspace() {
+  const payload = { exportedAt: new Date().toISOString(), app: 'APEX Studio', data: state() };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `apex-workspace-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.append(link); link.click(); link.remove(); URL.revokeObjectURL(url);
+  notifyToast('Workspace JSON exported.');
+}
+
+let searchDebounce;
+MAIN.addEventListener('input', (event) => {
+  if (event.target.id === 'taskSearch') {
+    ui.taskSearch = event.target.value;
+    clearTimeout(searchDebounce);
+    searchDebounce = setTimeout(() => renderCurrentPage(), 140);
+  }
+  if (event.target.id === 'noteSearch') {
+    ui.noteSearch = event.target.value;
+    const position = event.target.selectionStart;
+    clearTimeout(searchDebounce);
+    searchDebounce = setTimeout(() => { renderCurrentPage(); const input = $('#noteSearch'); input?.focus(); input?.setSelectionRange(position, position); }, 140);
+  }
+  if (event.target.id === 'noteTitleInput' || event.target.id === 'noteContentInput') ui.noteDirty = true;
+  if (event.target.id === 'chatInput') {
+    const textarea = event.target;
+    textarea.style.height = 'auto';
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 130)}px`;
+  }
+});
+MAIN.addEventListener('submit', handleSubmit);
+MAIN.addEventListener('click', handleClick);
+MAIN.addEventListener('change', handleChange);
+$('#modalBody').addEventListener('submit', handleSubmit);
+$('#modalBody').addEventListener('click', handleClick);
+$('#modalBody').addEventListener('change', handleChange);
+// One delegated listener covers both WORKSPACE and SYSTEM nav groups, plus sidebar shortcuts.
+sidebar.addEventListener('click', handleClick);
+$('#mainContent').addEventListener('keydown', async (event) => {
+  if (event.target.id === 'chatInput' && event.key === 'Enter' && !event.shiftKey) {
+    event.preventDefault();
+    await sendChat(event.target.value);
+  }
+});
+// Sound stays subtle and can be switched off from the sidebar at any time.
+document.addEventListener('click', (event) => {
+  if (event.target.closest('#soundToggle')) return;
+  const control = event.target.closest('button, a, [role="button"]');
+  if (control && !control.disabled) playUiSound('click');
+}, { capture: true });
+$('#soundToggle').addEventListener('click', () => {
+  soundEnabled = !soundEnabled;
+  localStorage.setItem(SOUND_STORAGE_KEY, soundEnabled ? 'on' : 'off');
+  updateSoundToggle();
+  notifyToast(soundEnabled ? 'Interface sounds enabled.' : 'Interface sounds muted.');
+});
+$('#mobileMenu').addEventListener('click', () => sidebar.classList.toggle('open'));
+$('#modalClose').addEventListener('click', closeModal);
+modalBackdrop.addEventListener('click', (event) => { if (event.target === modalBackdrop) closeModal(); });
+$('#profileButton').addEventListener('click', profileModal);
+window.addEventListener('hashchange', () => setPage(location.hash.slice(1), { updateHash: false }));
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !modalBackdrop.hidden) closeModal();
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault();
+    setPage('assistant');
+    window.setTimeout(() => $('#chatInput')?.focus(), 25);
+  }
+});
+
+async function boot() {
+  loadChat();
+  if (ui.page === 'assistant' && !ui.chat.length) ui.chat = [];
+  try {
+    const [health, workspace] = await Promise.all([api.health(), api.state()]);
+    ui.health = health;
+    ui.state = workspace;
+    setHealthLabels();
+    setPage(ui.page, { updateHash: false });
+  } catch (error) {
+    MAIN.innerHTML = `<section class="panel" style="padding:28px;max-width:700px;margin:10vh auto"><span class="eyebrow">APEX / STARTUP ERROR</span><h1 class="page-title">Cannot reach the backend.</h1><p class="page-subtitle">${escapeHtml(error.message)} Make sure you started APEX Studio with Node.js and opened the local URL printed in the terminal.</p><button class="button primary" id="retryStartup">Try again ${svgIcon('upright', 13)}</button></section>`;
+    $('#retryStartup')?.addEventListener('click', boot);
+  }
+}
+
+boot();
+setInterval(async () => {
+  try {
+    await refreshWorkspace({ quiet: true, preserveFocus: true });
+  } catch { /* a brief network hiccup should not stop the interface */ }
+}, 15000);
+
+
+/* ===== v11: motion preference + custom dropdowns ===== */
+function motionReduced() { try { return localStorage.getItem('apex-motion') === 'reduce'; } catch { return false; } }
+function setMotion(on) {
+  if (on) document.documentElement.dataset.motion = 'reduce'; else delete document.documentElement.dataset.motion;
+  try { localStorage.setItem('apex-motion', on ? 'reduce' : 'full'); } catch { /* ignore */ }
+}
+if (motionReduced()) document.documentElement.dataset.motion = 'reduce';
+
+function enhanceSelects(root = document) {
+  root.querySelectorAll('select:not([data-enhanced])').forEach((sel) => {
+    sel.dataset.enhanced = '1';
+    const wrap = document.createElement('div'); wrap.className = 'ap-select';
+    sel.parentNode.insertBefore(wrap, sel); wrap.append(sel);
+    sel.tabIndex = -1;
+    const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'ap-select-btn';
+    btn.setAttribute('aria-haspopup', 'listbox'); btn.setAttribute('aria-expanded', 'false');
+    if (sel.getAttribute('aria-label')) btn.setAttribute('aria-label', sel.getAttribute('aria-label'));
+    btn.innerHTML = '<span class="ap-select-label"></span><svg class="ap-select-caret" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg>';
+    const list = document.createElement('ul'); list.className = 'ap-select-list'; list.setAttribute('role', 'listbox');
+    wrap.append(btn, list);
+    const label = btn.querySelector('.ap-select-label');
+    let active = -1;
+    const items = () => [...list.children];
+    const build = () => {
+      list.innerHTML = '';
+      [...sel.options].forEach((o, i) => {
+        const li = document.createElement('li'); li.className = 'ap-select-opt'; li.setAttribute('role', 'option');
+        li.dataset.i = i; li.textContent = o.textContent; li.setAttribute('aria-selected', String(o.selected));
+        list.append(li);
+      });
+      label.textContent = sel.options[sel.selectedIndex]?.textContent || '';
+    };
+    const setActive = (i) => { active = Math.max(0, Math.min(items().length - 1, i)); items().forEach((li, n) => li.classList.toggle('active', n === active)); items()[active]?.scrollIntoView({ block: 'nearest' }); };
+    const close = () => { wrap.classList.remove('open'); btn.setAttribute('aria-expanded', 'false'); };
+    const open = () => {
+      document.querySelectorAll('.ap-select.open').forEach((w) => w !== wrap && w.classList.remove('open'));
+      build(); wrap.classList.add('open'); btn.setAttribute('aria-expanded', 'true');
+      const r = btn.getBoundingClientRect(); wrap.classList.toggle('up', innerHeight - r.bottom < 240 && r.top > 240);
+      setActive(sel.selectedIndex);
+    };
+    const choose = (i) => {
+      if (sel.selectedIndex !== i) { sel.selectedIndex = i; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+      build(); close(); btn.focus();
+    };
+    btn.addEventListener('click', () => (wrap.classList.contains('open') ? close() : open()));
+    list.addEventListener('mousedown', (e) => e.preventDefault());
+    list.addEventListener('click', (e) => { const li = e.target.closest('.ap-select-opt'); if (li) choose(Number(li.dataset.i)); });
+    btn.addEventListener('keydown', (e) => {
+      const isOpen = wrap.classList.contains('open');
+      if (['ArrowDown', 'ArrowUp'].includes(e.key)) { e.preventDefault(); if (!isOpen) open(); else setActive(active + (e.key === 'ArrowDown' ? 1 : -1)); }
+      else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (!isOpen) open(); else choose(active); }
+      else if (e.key === 'Escape' && isOpen) { e.preventDefault(); e.stopPropagation(); close(); }
+      else if (e.key === 'Tab') close();
+    });
+    btn.addEventListener('blur', () => setTimeout(() => { if (!wrap.contains(document.activeElement)) close(); }, 120));
+    build();
+  });
+}
+document.addEventListener('click', (e) => { if (!e.target.closest('.ap-select')) document.querySelectorAll('.ap-select.open').forEach((w) => w.classList.remove('open')); });
+new MutationObserver(() => enhanceSelects()).observe(document.body, { childList: true, subtree: true });
+enhanceSelects();
+
+
+/* ===== v12: in-app dialogs (replace native confirm/alert) ===== */
+function appDialog({ title = 'Please confirm', message = '', okText = 'OK', cancelText = 'Cancel', danger = false, alertOnly = false } = {}) {
+  return new Promise((resolve) => {
+    const prev = document.activeElement;
+    const overlay = document.createElement('div');
+    overlay.className = 'ap-dialog-overlay';
+    overlay.innerHTML = `<div class="ap-dialog" role="alertdialog" aria-modal="true" aria-labelledby="apDlgTitle" aria-describedby="apDlgMsg"><div class="ap-dialog-icon ${danger ? 'danger' : ''}" aria-hidden="true">${danger ? '!' : 'i'}</div><div class="ap-dialog-copy"><h2 id="apDlgTitle"></h2><p id="apDlgMsg"></p></div><div class="ap-dialog-actions">${alertOnly ? '' : '<button type="button" class="button" data-r="0"></button>'}<button type="button" class="button primary ${danger ? 'danger' : ''}" data-r="1"></button></div></div>`;
+    overlay.querySelector('#apDlgTitle').textContent = title;
+    overlay.querySelector('#apDlgMsg').textContent = message;
+    const [cancelBtn, okBtn] = alertOnly ? [null, overlay.querySelector('[data-r="1"]')] : [overlay.querySelector('[data-r="0"]'), overlay.querySelector('[data-r="1"]')];
+    if (cancelBtn) cancelBtn.textContent = cancelText;
+    okBtn.textContent = okText;
+    const done = (value) => { document.removeEventListener('keydown', onKey, true); overlay.classList.add('closing'); setTimeout(() => overlay.remove(), 140); try { prev?.focus?.(); } catch { /* ignore */ } resolve(value); };
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(alertOnly); }
+      else if (e.key === 'Tab') { const f = [...overlay.querySelectorAll('button')]; const i = f.indexOf(document.activeElement); e.preventDefault(); f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus(); }
+    };
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) done(alertOnly); const b = e.target.closest('[data-r]'); if (b) done(b.dataset.r === '1'); });
+    document.addEventListener('keydown', onKey, true);
+    document.body.append(overlay);
+    (danger && cancelBtn ? cancelBtn : okBtn).focus();
+  });
+}
+function askConfirm(message) {
+  const text = String(message);
+  const danger = /delete|clear|discard|cannot be undone/i.test(text);
+  const title = /unsaved|discard/i.test(text) ? 'Unsaved changes' : /delete/i.test(text) ? 'Delete item?' : /conversation/i.test(text) ? 'Start over?' : 'Please confirm';
+  const okText = /delete/i.test(text) ? 'Delete' : /discard|leave/i.test(text) ? 'Discard' : /conversation/i.test(text) ? 'Start new' : 'OK';
+  return appDialog({ title, message: text, okText, cancelText: 'Cancel', danger });
+}
+window.alert = (message) => { appDialog({ title: 'APEX Studio', message: String(message), okText: 'Got it', alertOnly: true }); };
+window.confirm = (message) => { console.warn('Use askConfirm() for in-app dialogs.'); return false; };
+
+
+function placeFilterIndicator() {
+  const group = $('.filter-group'); const active = group && $('.filter-button.active', group);
+  if (!group || !active) { ui.filterPrev = null; return; }
+  const ind = document.createElement('span'); ind.className = 'filter-indicator'; ind.setAttribute('aria-hidden', 'true');
+  group.prepend(ind);
+  const set = (x, w) => { ind.style.transform = `translateX(${x}px)`; ind.style.width = `${w}px`; };
+  const prev = ui.filterPrev; ui.filterPrev = null;
+  if (prev) { set(prev.x, prev.w); void ind.offsetWidth; requestAnimationFrame(() => { ind.classList.add('animate'); set(active.offsetLeft, active.offsetWidth); }); }
+  else set(active.offsetLeft, active.offsetWidth);
+}

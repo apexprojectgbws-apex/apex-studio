@@ -1,0 +1,26 @@
+# Render "Blueprint": lets you deploy with one click from a GitHub repo.
+services:
+  - type: web
+    name: apex-studio
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: node server.js
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: GROQ_API_KEY
+        sync: false          # Render asks you to paste it in the dashboard
+      - key: APEX_ACCESS_PASSWORD
+        sync: false          # choose a long password; this is the app's login
+      - key: APEX_ALLOWED_ORIGINS
+        sync: false          # Firebase site address(es), see docs/FIREBASE_DEPLOYMENT.md (leave blank if not using Firebase)
+      - key: APEX_ACCESS_USER
+        value: apex
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-120b
+      - key: GROQ_REASONING_EFFORT
+        value: low
+      - key: APEX_DEMO_MODE
+        value: "false"

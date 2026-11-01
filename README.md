@@ -1,0 +1,164 @@
+# APEX Studio
+
+**A fresh JavaScript web app for building the APEX assistant.** It uses a minimal black-and-white interface, the fonts and APEX logo you supplied, a local Node.js backend, and small modules that are easy to understand and replace.
+
+This is a working **first software milestone**, not a claim that the ESP32 voice assistant is finished. It gives the team a place to test the assistant workflow before connecting the microphones, OLED, amplifier, wake word, and speaker hardware.
+
+## What works in this version
+
+- A responsive overview, assistant chat, task list, reminders, notes, memory controls, connections, and settings.
+- Local tasks: create, search, set priority, change status, and delete.
+- Local reminders: create, complete, and delete. When the Node.js server is running, due reminders create in-app alerts. Optional browser notifications work while the browser allows them.
+- Notes and JSON export for the local workspace.
+- Opt-in memory that is off by default, with visible delete controls.
+- A safe arithmetic calculator and AI tool-calling path for tasks, notes, reminders, time, and memory.
+- Demo mode so the UI and a few starter commands work **without an API key**.
+- Optional live AI through the Groq Chat Completions API. The API key is read by the backend only; browser code and future ESP32 firmware do not receive it.
+- Your supplied typefaces: Bebas Neue, Bitcount Prop Single, Syne, Aquatico, Anurati, and Quicksand.
+- Refined sidebar spacing that adapts to shorter screens, clear inline SVG icons, translucent thin scrollbars, consistent dropdown styling, and subtle hover/page transitions.
+- White and dark workspace themes in Settings. Both the sidebar and the main content switch together, and the selected theme is remembered in the browser.
+- Functional Connections setup guidance for Groq, a live API connection test when a backend key is configured, model/reasoning controls, a device checklist action, and a Spotify planning shortcut that adds a real task.
+- **Navigation fix (v1.2.0):** Connections and Settings now respond to clicks. Their buttons live in a separate SYSTEM nav group; the previous version only attached its click handler to the WORKSPACE nav group. The sidebar now handles clicks for both groups and its status shortcut.
+- Optional synthesized interface sounds for clicks and success/error feedback. Use the **♪ / ♩** toggle at the bottom of the sidebar to mute or enable them; the preference is saved in this browser. Sounds are generated locally and no audio files are downloaded.
+
+## What is not connected yet
+
+The web app does **not** yet capture microphone audio, run an ESP32 wake word, draw to the OLED, play through the MAX98357A, control a phone, make calls, place orders, move money, or control Spotify. Those need separate integrations and real hardware tests. The Connections page labels these honestly.
+
+## Quick setup (Windows, without PowerShell)
+
+You only need Node.js 20 or newer. The app has no npm package dependencies, so there is no `npm install` step.
+
+1. Extract the ZIP into a new folder, for example `Documents\APEX-Studio`.
+2. Install Node.js LTS from [nodejs.org](https://nodejs.org/) if `node` is not already installed.
+3. For the easiest launch, double-click `START_APEX.bat`. It opens a Command Prompt window for the server and opens the app in your browser. Do not close the server window while using APEX Studio.
+4. To run it manually, open the folder in VS Code. Choose **Terminal → New Terminal**, then select **Command Prompt** as the terminal profile (not PowerShell). You may also open Command Prompt from the Start menu and change into the project folder.
+5. In that terminal, start the app with:
+
+   ```text
+   node server.js
+   ```
+
+   Or, if you prefer npm scripts:
+
+   ```text
+   npm start
+   ```
+
+6. Open the exact local address printed by the app, normally `http://127.0.0.1:4173`.
+
+Leave the terminal open while using the app. To stop the server, press `Ctrl+C` in that terminal.
+
+## Connect the AI (optional)
+
+This configured bundle includes a private `.env` file as requested. The current key was shared in chat; after confirming the connection, revoke it in Groq and replace it with a fresh key in `.env` before sharing the folder or archive with anyone. It starts on port 4374 to avoid colliding with an older APEX Studio server on port 4173. Do not upload this bundle publicly or commit `.env`; rotate the key if it has been exposed. To use a live Groq model in another copy:
+
+1. Make a copy of `.env.example` in the project folder and name it `.env`.
+2. Open `.env` in a text editor. Put your API key after `GROQ_API_KEY=`. Do not share the key or commit the `.env` file.
+3. Keep `GROQ_MODEL=openai/gpt-oss-120b` as the default, or change it in Settings. The web interface also offers `openai/gpt-oss-20b` and `qwen/qwen3.8-27b`; model availability can depend on your Groq account.
+4. Stop and restart the server. Open **Connections → Test connection**.
+5. Set an API usage limit and review usage before using the app frequently. Model calls can cost money. If the team is school-aged, have a responsible adult manage the API account and billing.
+
+Example environment file:
+
+```text
+GROQ_API_KEY=put_your_real_key_here
+GROQ_MODEL=openai/gpt-oss-120b
+GROQ_REASONING_EFFORT=low
+APEX_PORT=4173
+APEX_HOST=127.0.0.1
+APEX_DEMO_MODE=true
+```
+
+The app runs in demo mode when no API key is present. When you do add a key, `APEX_DEMO_MODE` is not required for normal live requests; set it to `false` if you want the app to show a clear error instead of falling back to demo commands when a key is missing.
+
+## Try it
+
+In demo mode, open **Assistant** and try:
+
+- `help`
+- `Add a task to test the microphone`
+- `Show my tasks`
+- `Calculate (12 + 8) / 4`
+- `Remind me to test audio in 10 minutes`
+- `Save a note called Wiring with content: check I2S pins`
+- `What time is it?`
+
+The demo command list is intentionally small. Live AI mode uses tool calling to understand natural-language requests more flexibly.
+
+## Project map
+
+```text
+apex-studio/
+  server.js                  Node.js HTTP server and JSON API routes
+  package.json               start and syntax-check commands
+  START_APEX.bat             Windows double-click launcher (Command Prompt, not PowerShell)
+  Dockerfile, render.yaml    backend deployment files (see docs/DEPLOYMENT.md)
+  firebase.json              Firebase Hosting config (publishes the public folder)
+  .env.example               safe template for local environment settings
+  src/
+    config.js                loads settings and private environment variables
+    store.js                 local workspace data and persistence
+    tools.js                 task/reminder/note/memory tools and safe calculator
+    assistant.js             demo mode and Groq Chat Completions API integration
+  public/
+    index.html               application shell
+    css/app.css              black-and-white responsive design
+    js/app.js                screens and user interactions
+    js/api.js                browser-to-backend requests
+    assets/fonts/            supplied fonts and their available OFL files
+  data/
+    state.json               created automatically; local workspace data
+  docs/
+    BEGINNER_GUIDE.md        simple build order and how to recover
+    ARCHITECTURE.md          how the pieces talk to each other
+    DEPLOYMENT.md            step-by-step online deployment (Render)
+    FIREBASE_DEPLOYMENT.md   website on Firebase Hosting + backend on Render
+```
+
+## Deploying online
+
+See **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)** for a step-by-step GitHub + Render guide, and **[docs/FIREBASE_DEPLOYMENT.md](docs/FIREBASE_DEPLOYMENT.md)** to serve the website from Firebase Hosting (`.web.app`) with the Render backend. Hosting platforms set `PORT` and the app then listens publicly, so you must set `APEX_ACCESS_PASSWORD` (the server refuses to start without it). The browser asks for user `apex` and that password.
+
+## Your data and security
+
+- Locally the server binds to `127.0.0.1`, so it is for the computer running it. When deployed, it is protected by the `APEX_ACCESS_PASSWORD` login.
+- Tasks, reminders, notes, saved memories, settings, and activity are stored in `data/state.json`.
+- The browser conversation history is stored in that browser's local storage. Clear it through **Settings → Clear chat**.
+- Export the workspace through **Tasks → Export workspace JSON** or **Connections → Export JSON**.
+- Do not put API keys, passwords, or other secrets in notes or memories.
+- The API key is loaded by Node.js from `.env`; it is never sent to the browser or placed in firmware.
+- Without `APEX_ACCESS_PASSWORD` the API has no login, which is fine only on a local machine. Keep `APEX_HOST=127.0.0.1` there. Device (ESP32) authentication is a separate future step.
+
+## Useful commands
+
+Run these in **Command Prompt** or another JavaScript-friendly terminal, not PowerShell:
+
+```text
+node --version
+node server.js
+npm run check
+npm run verify
+```
+
+`npm run check` checks JavaScript syntax. `npm run verify` checks the local API, UI assets, fonts and the demo calculator; keep the server running in another terminal first. Neither command replaces testing with a real API key or physical hardware.
+
+## Next build milestones
+
+1. Confirm API connectivity and task/tool behavior on the computer.
+2. Add tests for model tool calls and unhappy paths.
+3. Test ESP32-S3 PSRAM, OLED, microphones, and speaker amplifier individually.
+4. Write and agree on the WebSocket protocol before firmware and server audio code are built.
+5. Add speech-to-text and text-to-speech to the backend.
+6. Build the ESP32 client and integrate wake word, audio streaming, playback, and OLED state.
+7. Only after the voice MVP is stable, add Spotify, device control, and more plugins.
+
+## API reference note
+
+APEX uses Groq's OpenAI-compatible Chat Completions endpoint and function calling. The default `openai/gpt-oss-120b` model is listed by Groq as a production model with tool-use support. Check these pages for current model access and limits:
+
+- [Groq supported models](https://console.groq.com/docs/models)
+- [Groq Chat Completions API reference](https://console.groq.com/docs/api-reference)
+- [Groq tool use overview](https://console.groq.com/docs/tool-use/overview)
+
+Model names, access, pricing, and account limits can change. Confirm current details in the Groq console before using the app frequently.

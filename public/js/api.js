@@ -1,54 +1,65 @@
 const API_BASE = String(window.APEX_API_BASE || '').replace(/\/$/, '');
 const TOKEN_KEY = 'apex-access-token';
+const DEVICE_KEY = 'apex-device-id';
 const readToken = () => { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; } };
 const saveToken = (value) => { try { value ? localStorage.setItem(TOKEN_KEY, value) : localStorage.removeItem(TOKEN_KEY); } catch { /* storage unavailable */ } };
-
-// Only used when the backend is on a different address (Firebase Hosting + Render).
-// When the site and backend share an address, the browser's own sign-in box is used instead.
+function deviceId() {
+  try { let id = localStorage.getItem(DEVICE_KEY); if (!id) { id = `apex_${(crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}_${Math.random().toString(36).slice(2)}`).replaceAll('-', '')}`; localStorage.setItem(DEVICE_KEY, id); } return id; }
+  catch { return `apex_${Math.random().toString(36).slice(2)}_${Date.now()}`; }
+}
+function deviceInfo() {
+  const ua = navigator.userAgent || '';
+  const type = /ipad|tablet/i.test(ua) ? 'tablet' : /mobile|android|iphone/i.test(ua) ? 'mobile' : 'desktop';
+  const browser = /Edg\//.test(ua) ? 'Microsoft Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Browser';
+  const platform = navigator.userAgentData?.platform || navigator.platform || 'Unknown platform';
+  let deviceName = `${platform} · ${browser}`;
+  if (type === 'mobile') deviceName = `${/iphone/i.test(ua) ? 'iPhone' : /android/i.test(ua) ? 'Android phone' : 'Mobile device'} · ${browser}`;
+  if (type === 'tablet') deviceName = `Tablet · ${browser}`;
+  return { deviceId: deviceId(), deviceName, deviceType: type, browser, platform };
+}
 let pendingLogin = null;
 function askForPassword(message) {
   if (pendingLogin) return pendingLogin;
-  pendingLogin = new Promise((resolve) => {
+  pendingLogin = new Promise((resolve, reject) => {
     const overlay = document.createElement('div');
-    overlay.style.cssText = 'position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:rgba(0,0,0,.72);font-family:inherit';
-    overlay.innerHTML = '<form style="background:#fff;color:#111;padding:28px;max-width:340px;width:90%;border-radius:12px;display:grid;gap:12px"><strong style="font-size:18px">APEX Studio sign in</strong><span class="apex-login-msg" style="font-size:13px;color:#555"></span><input type="password" autocomplete="current-password" placeholder="Access password" style="padding:10px;font-size:15px;border:1px solid #bbb;border-radius:8px" required /><button type="submit" style="padding:10px;font-size:15px;border:0;border-radius:8px;background:#111;color:#fff;cursor:pointer">Sign in</button></form>';
-    overlay.querySelector('.apex-login-msg').textContent = message;
-    overlay.querySelector('form').addEventListener('submit', (event) => {
-      event.preventDefault();
-      const value = overlay.querySelector('input').value;
-      overlay.remove();
-      pendingLogin = null;
-      resolve(value);
+    overlay.className = 'apex-auth-overlay';
+    overlay.innerHTML = `<form class="apex-auth-card"><div class="apex-auth-mark">A</div><span class="eyebrow">APEX STUDIO / SECURE ACCESS</span><h2>Welcome back.</h2><p class="apex-auth-message"></p><label for="apexAccessPassword">Access password</label><input id="apexAccessPassword" type="password" autocomplete="current-password" placeholder="Enter your password" required /><div class="apex-auth-error" role="alert"></div><button class="button primary" type="submit">Sign in <span aria-hidden="true">↗</span></button></form>`;
+    overlay.querySelector('.apex-auth-message').textContent = message;
+    overlay.querySelector('form').addEventListener('submit', async (event) => {
+      event.preventDefault(); const form = event.currentTarget; const input = form.querySelector('input'); const button = form.querySelector('button');
+      button.disabled = true; button.textContent = 'Checking…'; form.querySelector('.apex-auth-error').textContent = '';
+      try {
+        const response = await fetch(`${API_BASE}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: input.value, ...deviceInfo() }) });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error || 'Sign in failed.');
+        saveToken(payload.token); overlay.remove(); pendingLogin = null; resolve(payload);
+      } catch (error) { form.querySelector('.apex-auth-error').textContent = error.message; button.disabled = false; button.textContent = 'Sign in ↗'; input.focus(); }
     });
-    document.body.appendChild(overlay);
-    overlay.querySelector('input').focus();
+    document.body.appendChild(overlay); overlay.querySelector('input').focus();
   });
   return pendingLogin;
 }
-
 async function request(path, options = {}, attempt = 0) {
   const headers = { ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...(options.headers || {}) };
-  const token = readToken();
-  if (API_BASE && token) headers.Authorization = `Bearer ${token}`;
+  const token = readToken(); if (token) headers.Authorization = `Bearer ${token}`;
   let response;
   try { response = await fetch(`${API_BASE}${path}`, { ...options, headers }); }
   catch { throw new Error(API_BASE ? 'Cannot reach the APEX backend. If it was asleep, wait a minute and try again.' : 'Cannot reach the APEX server.'); }
-  if (response.status === 401 && API_BASE && attempt < 3) {
-    const password = await askForPassword(attempt > 0 ? 'That password was not accepted. Try again.' : 'Enter the access password to continue.');
-    saveToken(password);
+  if (response.status === 401 && !path.startsWith('/api/auth/') && attempt < 2) {
+    saveToken(''); await askForPassword(attempt ? 'That password was not accepted. Try again.' : 'Sign in to register this device with APEX Studio.');
     return request(path, options, attempt + 1);
   }
-  if (response.status === 401 && API_BASE) saveToken('');
-  const text = await response.text();
-  let payload = {};
+  const text = await response.text(); let payload = {};
   try { payload = text ? JSON.parse(text) : {}; } catch { payload = { error: text || 'The server returned an invalid response.' }; }
   if (!response.ok) throw new Error(payload.error || `Request failed (${response.status}).`);
   return payload;
 }
-
 const json = (method, body) => ({ method, body: JSON.stringify(body) });
 
 export const api = {
+  devices: () => request('/api/devices'),
+  revokeDevice: (id) => request(`/api/devices/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  logout: async () => { try { await request('/api/auth/logout', { method: 'POST', body: '{}' }); } finally { saveToken(''); } },
   health: () => request('/api/health'),
   state: () => request('/api/state'),
   chat: (messages) => request('/api/chat', json('POST', { messages })),

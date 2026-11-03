@@ -34,9 +34,9 @@ async function main() {
   console.log('✓ Missing static assets return 404 instead of the app shell');
 
   const css = await (await get('/css/app.css')).text();
-  if (!css.includes('@font-face') || !css.includes('Bebas Neue') || !css.includes('Anurati') || !css.includes('font-size:14px') || !css.includes('side-card-title{font-size:14px') || !css.includes('max-width:28px')) throw new Error('Logo bounds, readable side-panel typography, or local fonts are missing.');
+  if (!css.includes('@font-face') || !css.includes('Bebas Neue') || !css.includes('Anurati') || !css.includes('font-size: 14px') || !/\.side-card-title\s*\{\s*font-size:\s*14px/.test(css) || !css.includes('max-width: 28px')) throw new Error('Logo bounds, readable side-panel typography, or local fonts are missing.');
   if (!css.includes('.side-card-head .panel-meta') || !css.includes('.nav-item::before') || !css.includes('prefers-reduced-motion')) throw new Error('Sidebar alignment or accessible motion styling is missing.');
-  if (!css.includes('html[data-theme=\"dark\"]') || !css.includes('scrollbar-color:rgba') || !css.includes('.theme-options') || !css.includes('appearance:none')) throw new Error('Theme switching, refined dropdowns, or translucent scrollbars are missing.');
+  if (!css.includes('html[data-theme=\"dark\"]') || !/scrollbar-color:\s*rgba/.test(css) || !css.includes('.theme-options') || !/appearance:\s*none/.test(css)) throw new Error('Theme switching, refined dropdowns, or translucent scrollbars are missing.');
   console.log('✓ Styles, readable typography, theme palettes, dropdowns, and supplied fonts');
 
   for (const assetPath of ['/assets/apex-logo-black.png', '/assets/apex-logo-white.png']) {
@@ -51,10 +51,13 @@ async function main() {
   if (!js.includes('soundToggle')) throw new Error('The interface sound control is missing from the frontend.');
   if (!js.includes("function svgIcon") || !js.includes("case 'set-theme'") || !js.includes("case 'show-api-setup'") || !js.includes("Plan Spotify integration")) throw new Error('SVG icons or Connections/Settings interactions are missing.');
   if (!js.includes("sidebar.addEventListener('click', handleClick)")) throw new Error('Sidebar event delegation is missing; Connections and Settings may not respond to clicks.');
-  if (!html.includes('data-page="connections"') || !html.includes('data-page="settings"') || !js.includes('connections: renderConnections') || !js.includes('settings: renderSettings')) throw new Error('Connections/Settings navigation or page renderer is missing.');
+  if (!html.includes('data-page="connections"') || !html.includes('data-page="devices"') || !html.includes('data-page="settings"') || !js.includes('connections: renderConnections') || !js.includes('settings: renderSettings') || !js.includes('async function renderDevices')) throw new Error('Connections/Settings navigation or page renderer is missing.');
   if (js.includes("$('#primaryNav').addEventListener('click', handleClick)")) throw new Error('Only the workspace nav has a click listener; the system navigation would not respond.');
   if (!/app\.js\?v=[\w-]+/.test(html) || !/app\.css\?v=[\w-]+/.test(html)) throw new Error('Navigation fix cache-busting version is missing.');
-  console.log('✓ Frontend JavaScript, SVG icon system, Connections and Settings interactions');
+  const apiJs = await (await get('/js/api.js')).text();
+  if (!apiJs.includes('/api/auth/login') || !apiJs.includes('apex-device-id')) throw new Error('Device sign-in and browser identification are missing.');
+  if (!js.includes('revoke-device') || !js.includes('logout-others')) throw new Error('Device session management actions are missing.');
+  console.log('✓ Frontend JavaScript, SVG icon system, Devices, Connections and Settings interactions');
 
   const mark = await (await get('/assets/fonts/BebasNeue-Regular.ttf')).arrayBuffer();
   if (mark.byteLength < 1000) throw new Error('The Bebas Neue font file did not load.');

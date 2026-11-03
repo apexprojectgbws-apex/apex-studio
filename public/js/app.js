@@ -69,6 +69,7 @@ const pages = {
   tasks: { title: 'Tasks', eyebrow: 'PLAN / EXECUTE', subtitle: 'Break the build into manageable steps. Mark progress as you go.' },
   reminders: { title: 'Reminders', eyebrow: 'KEEP YOUR WORD', subtitle: 'Schedule a nudge for something you need to come back to.' },
   notes: { title: 'Memory & notes', eyebrow: 'CAPTURE / RECALL', subtitle: 'Keep project notes together. Saved memory is optional and always visible here.' },
+  devices: { title: 'Devices', eyebrow: 'ACCOUNT / ACTIVE SESSIONS', subtitle: 'See every device signed in to APEX Studio and manage access.' },
   connections: { title: 'Connections', eyebrow: 'SYSTEM / INTEGRATIONS', subtitle: 'See what is connected now and what comes next for APEX.' },
   settings: { title: 'Settings', eyebrow: 'PREFERENCES / SECURITY', subtitle: 'Control the model, memory, and your local workspace.' },
 };
@@ -355,6 +356,19 @@ function renderNotes() {
   <section class="memory-panel"><div class="memory-banner"><span class="memory-banner-icon">${svgIcon('notes', 18)}</span><div><h3>APEX memory</h3><p>Longer-term memory is off by default. Turn it on to save facts only when you explicitly ask. You can read and delete every saved memory here.</p></div><div class="memory-controls"><label class="small-print" for="memoryToggle" style="color:#ccc;align-self:center">${state().settings.memoryEnabled ? 'ON' : 'OFF'}</label><input class="memory-toggle" id="memoryToggle" type="checkbox" data-action="toggle-memory" ${state().settings.memoryEnabled ? 'checked' : ''} aria-label="Enable APEX memory" /></div></div><section class="panel"><div class="panel-head"><div><h2 class="panel-title">Saved memories</h2><span class="panel-meta">${String(state().memories.length).padStart(2, '0')} FACTS</span></div><div class="button-row"><button class="button small" data-action="add-memory" ${state().settings.memoryEnabled ? '' : 'disabled'}>${svgIcon('plus', 14)} Add memory</button>${state().memories.length ? '<button class="button small" data-action="forget-all">Forget all</button>' : ''}</div></div><div class="panel-body">${renderMemoryItems()}</div></section></section>`;
 }
 
+async function renderDevices() {
+  const main = $('#mainContent');
+  main.innerHTML = `<section class="devices-loading"><span class="loading-orbit"></span><p>Loading registered devices…</p></section>`;
+  try {
+    const result = await api.devices();
+    const devices = result.devices || [];
+    const icon = (type) => type === 'mobile' ? '<svg viewBox="0 0 48 48"><rect x="14" y="4" width="20" height="40" rx="4"/><path d="M21 9h6M22 38h4"/></svg>' : type === 'tablet' ? '<svg viewBox="0 0 48 48"><rect x="8" y="4" width="32" height="40" rx="4"/><circle cx="24" cy="38" r="1"/></svg>' : '<svg viewBox="0 0 48 48"><rect x="5" y="7" width="38" height="27" rx="3"/><path d="M18 41h12M24 34v7"/></svg>';
+    const date = (value) => value ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value)) : 'Unknown';
+    const rows = devices.map((device) => `<article class="registered-device ${device.current ? 'is-current' : ''}"><div class="registered-device-icon">${icon(device.type)}</div><div class="registered-device-main"><div class="registered-device-title"><h3>${escapeHtml(device.name || 'Unnamed device')}</h3>${device.current ? '<span class="current-device-pill"><i></i> THIS DEVICE</span>' : ''}</div><p>${escapeHtml(device.platform || 'Unknown platform')} <span>·</span> ${escapeHtml(device.browser || 'Browser')}</p><div class="registered-device-meta"><span><small>SIGNED IN</small>${date(device.loggedInAt)}</span><span><small>LAST ACTIVE</small>${date(device.lastSeenAt)}</span></div></div><div class="registered-device-actions"><span class="device-session-state"><i></i> ACTIVE SESSION</span>${device.current ? '<button class="button small danger" data-action="logout-current">Log out</button>' : `<button class="button small danger" data-action="revoke-device" data-id="${escapeHtml(device.id)}">Log out</button>`}</div></article>`).join('');
+    main.innerHTML = `<div class="page-heading-row"><div><span class="eyebrow">ACCOUNT SECURITY / DEVICE MANAGEMENT</span><h2 class="page-title">Your devices</h2><p class="page-subtitle">Review where your APEX Studio account is signed in. Signing out removes that device's access token.</p></div><button class="button" data-action="refresh-devices">${svgIcon('refresh', 14)} Refresh</button></div><section class="device-summary-grid"><article class="device-summary-card"><span class="summary-label">REGISTERED DEVICES</span><strong>${String(devices.length).padStart(2,'0')}</strong><small>Saved sign-in sessions</small></article><article class="device-summary-card"><span class="summary-label">CURRENT SESSION</span><strong>${devices.some(d=>d.current) ? 'SECURE' : '—'}</strong><small>This browser's access status</small></article><article class="device-summary-card"><span class="summary-label">PASSWORD ACCESS</span><strong>${result.passwordProtection ? 'ON' : 'OFF'}</strong><small>${result.passwordProtection ? 'Password required to sign in' : 'Set APEX_ACCESS_PASSWORD to enable device tracking'}</small></article></section><section class="devices-panel"><div class="devices-panel-head"><div><span class="eyebrow">SESSION INVENTORY</span><h3>Signed-in devices</h3></div><span class="panel-meta">${String(devices.length).padStart(2,'0')} SESSIONS</span></div>${devices.length ? `<div class="registered-device-list">${rows}</div>` : `<div class="devices-empty"><div class="devices-empty-icon">${svgIcon('device', 28)}</div><h3>No registered devices yet</h3><p>Once you sign in with the APEX access password, this browser will appear here with its device type and sign-in time.</p></div>`}</section><div class="device-security-note"><span>${svgIcon('shield',18)}</span><div><strong>Keep your account secure</strong><p>If you do not recognise a device, log it out. It will need the APEX access password again before it can sign back in.</p></div><button class="button small" data-action="logout-others" ${devices.filter(d=>!d.current).length ? '' : 'disabled'}>Log out other devices</button></div>`;
+  } catch (error) { main.innerHTML = `<section class="devices-empty"><h3>Could not load devices</h3><p>${escapeHtml(error.message)}</p><button class="button" data-action="refresh-devices">Try again</button></section>`; }
+}
+
 function renderConnections() {
   const aiReady = Boolean(ui.health?.aiConfigured);
   const settings = state().settings;
@@ -383,7 +397,7 @@ function renderSettings() {
 
 function renderCurrentPage() {
   const renderer = ({ overview: renderOverview, assistant: renderAssistant, tasks: renderTasks, reminders: renderReminders, notes: renderNotes, connections: renderConnections, settings: renderSettings })[ui.page] || renderOverview;
-  MAIN.innerHTML = renderer();
+  if (ui.page === 'devices') { void renderDevices(); } else MAIN.innerHTML = renderer();
   $('#breadcrumbCurrent').textContent = pages[ui.page]?.title || 'Overview';
   $$('.nav-item[data-page]').forEach((button) => button.classList.toggle('active', button.dataset.page === ui.page));
   $('#sidebarTaskCount').textContent = String(openTasks().length);
@@ -564,6 +578,16 @@ async function handleClick(event) {
         ui.selectedNoteId = 'new'; ui.noteDirty = false; renderCurrentPage(); $('#noteTitleInput')?.focus(); break;
       case 'close-modal': closeModal(); break;
       case 'refresh': await refreshWorkspace({ quiet: false }); break;
+      case 'refresh-devices': await renderDevices(); break;
+      case 'logout-current':
+        if (await askConfirm('Log out of APEX Studio on this device? You will need the access password to sign in again.')) { await api.logout(); location.reload(); }
+        break;
+      case 'revoke-device':
+        if (await askConfirm('Log this device out? It will need the access password to sign in again.')) { await api.revokeDevice(id); await renderDevices(); notifyToast('Device signed out.'); }
+        break;
+      case 'logout-others':
+        if (await askConfirm('Log out all other registered devices?')) { const result = await api.devices(); for (const device of result.devices.filter(item => !item.current)) await api.revokeDevice(device.id); await renderDevices(); notifyToast('Other devices signed out.'); }
+        break;
       case 'toggle-task': {
         const task = state().tasks.find((item) => item.id === id);
         if (task) { await api.updateTask(id, { status: task.status === 'done' ? 'todo' : 'done' }); await refreshWorkspace({ quiet: true }); notifyToast(task.status === 'done' ? 'Task reopened.' : 'Task completed.'); }

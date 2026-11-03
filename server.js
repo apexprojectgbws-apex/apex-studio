@@ -43,11 +43,8 @@ async function handleApi(request, response, url) {
   if (method === 'POST' && pathname === '/api/auth/login') {
     if (!config.accessPassword) return sendJson(response, 409, { error: 'Password protection is not enabled on this APEX server.' });
     const body = ensureObject(await readJson(request));
-    const ip = clientIp(request);
-    const attempts = failedLogins.get(ip);
-    if (attempts && attempts.resetAt > Date.now() && attempts.count >= 10) { response.writeHead(429, { 'Content-Type': 'application/json; charset=utf-8', 'Retry-After': '900' }); return response.end(JSON.stringify({ error: 'Too many sign-in attempts. Try again in 15 minutes.' })); }
     const password = String(body.password || '');
-    if (!safeEqual(password, config.accessPassword)) { const now = Date.now(); const next = attempts && attempts.resetAt > now ? attempts : { count: 0, resetAt: now + 15 * 60 * 1000 }; next.count += 1; failedLogins.set(ip, next); return sendJson(response, 401, { error: 'Incorrect password. Please try again.' }); }
+    if (!safeEqual(password, config.accessPassword)) return sendJson(response, 401, { error: 'Incorrect password. Please try again.' });
     const deviceId = cleanText(body.deviceId, 100);
     if (!/^[a-zA-Z0-9_-]{12,100}$/.test(deviceId)) return badRequest(response, 'This browser could not identify the device. Refresh and try again.');
     const token = crypto.randomBytes(32).toString('hex');
@@ -66,7 +63,6 @@ async function handleApi(request, response, url) {
       draft.devices.unshift(device);
       draft.devices = draft.devices.slice(0, 100);
     });
-    failedLogins.delete(clientIp(request));
     return sendJson(response, 200, { token, device: { ...device, tokenHash: undefined, ipHint: undefined, userAgent: undefined } });
   }
   if (method === 'GET' && pathname === '/api/health') {
@@ -339,19 +335,11 @@ function safeEqual(a, b) {
   const hb = crypto.createHash('sha256').update(String(b)).digest();
   return crypto.timingSafeEqual(ha, hb);
 }
-const failedLogins = new Map(); // ip -> { count, resetAt }
 function clientIp(request) {
   return String(request.headers['x-forwarded-for'] || request.socket.remoteAddress || '').split(',')[0].trim();
 }
 function checkAccess(request, response) {
   if (!config.accessPassword) return true;
-  const ip = clientIp(request);
-  const record = failedLogins.get(ip);
-  if (record && record.resetAt > Date.now() && record.count >= 10) {
-    response.writeHead(429, { 'Content-Type': 'text/plain; charset=utf-8', 'Retry-After': '900' });
-    response.end('Too many failed sign-in attempts. Try again in 15 minutes.');
-    return false;
-  }
   const header = String(request.headers.authorization || '');
   if (header.startsWith('Bearer ')) {
     const supplied = header.slice(7).trim();
@@ -362,20 +350,13 @@ function checkAccess(request, response) {
       if (!device.lastSeenAt || Date.now() - new Date(device.lastSeenAt).getTime() > 60000) {
         void updateState((draft) => { const match = (draft.devices || []).find((item) => item.id === device.id); if (match) match.lastSeenAt = new Date().toISOString(); });
       }
-      failedLogins.delete(ip);
       return true;
     }
   }
-  const now = Date.now();
-  const next = record && record.resetAt > now ? record : { count: 0, resetAt: now + 15 * 60 * 1000 };
-  next.count += 1;
-  failedLogins.set(ip, next);
   response.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   response.end(JSON.stringify({ error: 'Sign in required.' }));
   return false;
 }
-setInterval(() => { const now = Date.now(); for (const [ip, r] of failedLogins) if (r.resetAt <= now) failedLogins.delete(ip); }, 10 * 60 * 1000).unref();
-
 const server = http.createServer(async (request, response) => {
   try {
     const url = new URL(request.url || '/', `http://${request.headers.host || 'localhost'}`);

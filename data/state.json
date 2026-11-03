@@ -1,0 +1,254 @@
+{
+  "version": 1,
+  "createdAt": "2026-10-24T16:53:15.634Z",
+  "tasks": [
+    {
+      "id": "0854294b-7910-49f0-8601-466cedb7cf6f",
+      "title": "Verify the ESP32-S3 board details",
+      "description": "Check the exact module and confirm PSRAM size before the audio work.",
+      "priority": "high",
+      "status": "todo",
+      "dueAt": null,
+      "sample": true,
+      "createdAt": "2026-10-24T16:53:15.634Z",
+      "updatedAt": "2026-10-27T15:18:57.509Z"
+    },
+    {
+      "id": "2fd7c528-89e5-406c-9634-8e76ba913f8c",
+      "title": "Build the text-chat backend",
+      "description": "Start with a working response from the web app before adding speech.",
+      "priority": "medium",
+      "status": "todo",
+      "dueAt": null,
+      "sample": true,
+      "createdAt": "2026-10-24T16:53:15.634Z",
+      "updatedAt": "2026-10-27T15:18:58.814Z"
+    },
+    {
+      "id": "e0e1b870-1536-432d-b7d6-f818121fa3a8",
+      "title": "Test the OLED on its own",
+      "description": "Try the SH1106 and SSD1306 U8g2 constructors when the display is available.",
+      "priority": "low",
+      "status": "todo",
+      "dueAt": null,
+      "sample": true,
+      "createdAt": "2026-10-24T16:53:15.634Z",
+      "updatedAt": "2026-10-24T16:53:15.634Z"
+    }
+  ],
+  "reminders": [
+    {
+      "id": "4abe8c93-9fe7-450b-aa91-d277459409e3",
+      "title": "Run the first APEX end-to-end test",
+      "dueAt": "2026-10-25T16:53:15.636Z",
+      "notes": "Example reminder — adjust or remove it.",
+      "status": "due",
+      "notified": true,
+      "sample": true,
+      "createdAt": "2026-10-24T16:53:15.634Z",
+      "updatedAt": "2026-10-25T17:45:20.062Z"
+    }
+  ],
+  "notes": [
+    {
+      "id": "8f3607a7-df2b-4f74-88f8-d6154d48aa42",
+      "title": "APEX build principle",
+      "content": "Start small: typed chat first, then hardware bring-up, then speech. Keep API keys on the backend, never in firmware.",
+      "tags": [
+        "project",
+        "safety"
+      ],
+      "sample": true,
+      "createdAt": "2026-10-24T16:53:15.634Z",
+      "updatedAt": "2026-10-24T16:53:15.634Z"
+    }
+  ],
+  "memories": [],
+  "activity": [
+    {
+      "id": "fb65bee4-85bd-4ea5-b039-edeac51b8ea1",
+      "type": "settings",
+      "message": "Workspace settings updated.",
+      "at": "2026-10-31T16:27:14.661Z"
+    },
+    {
+      "id": "4c83d571-900f-445d-87c8-bff7c2d51e7a",
+      "type": "settings",
+      "message": "Workspace settings updated.",
+      "at": "2026-10-31T16:27:13.342Z"
+    },
+    {
+      "id": "ed007ca1-c229-4a47-8c77-e80d1a50b2ff",
+      "type": "settings",
+      "message": "Workspace settings updated.",
+      "at": "2026-10-31T16:27:10.844Z"
+    },
+    {
+      "id": "a9f4c277-9eac-48cc-b62d-2706c6ba2a06",
+      "type": "settings",
+      "message": "Workspace settings updated.",
+      "at": "2026-10-31T16:27:08.379Z"
+    },
+    {
+      "id": "e9313a12-0fbc-40a0-8c98-71a9408c38df",
+      "type": "settings",
+      "message": "Workspace settings updated.",
+      "at": "2026-10-31T16:27:04.328Z"
+    },
+    {
+      "id": "cbf58064-5281-40ff-b40b-71e8e4b6a2dc",
+      "type": "settings",
+      "message": "Workspace settings updated.",
+      "at": "2026-10-31T16:27:01.865Z"
+    },
+    {
+      "id": "71b166a4-643e-4048-a9e9-28b5cac20e27",
+      "type": "settings",
+      "message": "Workspace settings updated.",
+      "at": "2026-10-31T16:27:00.579Z"
+    },
+    {
+      "id": "6912d503-e360-4c5f-bd35-15577a5ef78f",
+      "type": "settings",
+      "message": "Workspace settings updated.",
+      "at": "2026-10-31T16:27:00.365Z"
+    },
+    {
+      "id": "ca92f44b-1dc1-4efd-8643-7a88744637f2",
+      "type": "settings",
+      "message": "Workspace settings updated.",
+      "at": "2026-10-31T16:26:56.977Z"
+    },
+    {
+      "id": "cb4c435b-65a0-4e33-82db-72fbf2235bc0",
+      "type": "settings",
+      "message": "Workspace settings updated.",
+      "at": "2026-10-31T16:26:56.744Z"
+    },
+    {
+      "id": "484c1d0d-be10-4bdc-9912-b76275463e11",
+      "type": "settings",
+      "message": "Workspace settings updated.",
+      "at": "2026-10-31T16:26:56.510Z"
+    },
+    {
+      "id": "12847767-86b6-421b-a3b2-738de3d17dcf",
+      "type": "settings",
+      "message": "Workspace settings updated.",
+      "at": "2026-10-31T16:26:56.279Z"
+    },
+    {
+      "id": "c7f36dff-7bf7-4bb3-b812-9e50a4a714c0",
+      "type": "settings",
+      "message": "Workspace settings updated.",
+      "at": "2026-10-31T16:26:56.045Z"
+    },
+    {
+      "id": "3a0c2fd5-3ef9-4080-9690-53b73b21aa21",
+      "type": "settings",
+      "message": "Workspace settings updated.",
+      "at": "2026-10-31T16:26:55.798Z"
+    },
+    {
+      "id": "e80398ad-c4f4-4ffd-b4c6-f550aa602962",
+      "type": "settings",
+      "message": "Workspace settings updated.",
+      "at": "2026-10-31T16:26:55.210Z"
+    },
+    {
+      "id": "c4ce7862-d17d-4113-aa14-9c806f0a13b8",
+      "type": "settings",
+      "message": "Workspace settings updated.",
+      "at": "2026-10-31T16:26:54.964Z"
+    },
+    {
+      "id": "65e27a8b-c03a-4b8b-b016-e5733c9062f5",
+      "type": "settings",
+      "message": "Workspace settings updated.",
+      "at": "2026-10-31T07:37:13.150Z"
+    },
+    {
+      "id": "eef364c7-44c9-4709-9393-c4f937b09f4f",
+      "type": "settings",
+      "message": "Workspace settings updated.",
+      "at": "2026-10-31T07:36:28.705Z"
+    },
+    {
+      "id": "1521a05e-e131-43ed-b03c-0f06c12169ee",
+      "type": "task",
+      "message": "Task updated: Build the text-chat backend",
+      "at": "2026-10-27T15:18:58.817Z"
+    },
+    {
+      "id": "c3f7ef41-ee59-4cc0-9a09-8fec1806dfb9",
+      "type": "task",
+      "message": "Task updated: Verify the ESP32-S3 board details",
+      "at": "2026-10-27T15:18:57.511Z"
+    },
+    {
+      "id": "f8c9d606-a01d-4ea3-b737-5819eaaadb91",
+      "type": "task",
+      "message": "Task updated: Build the text-chat backend",
+      "at": "2026-10-27T15:18:33.701Z"
+    },
+    {
+      "id": "908ae5f8-1ef6-4cb5-bba7-f8a037344c96",
+      "type": "task",
+      "message": "Task updated: Verify the ESP32-S3 board details",
+      "at": "2026-10-27T15:18:32.857Z"
+    },
+    {
+      "id": "48c2648e-2158-4478-a9e9-31d37fcd230e",
+      "type": "chat",
+      "message": "Groq AI conversation turn completed.",
+      "at": "2026-10-26T13:18:28.435Z"
+    },
+    {
+      "id": "12ae076f-7e98-4b51-9005-5d508b34dea7",
+      "type": "chat",
+      "message": "A demo-mode conversation turn completed.",
+      "at": "2026-10-26T07:27:57.435Z"
+    },
+    {
+      "id": "74c6eba8-4adf-4c0b-94a9-e558030bafb4",
+      "type": "chat",
+      "message": "A demo-mode conversation turn completed.",
+      "at": "2026-10-26T07:27:53.379Z"
+    },
+    {
+      "id": "29252694-4f17-4251-a6bc-e9c48e46571b",
+      "type": "chat",
+      "message": "A demo-mode conversation turn completed.",
+      "at": "2026-10-26T07:27:49.257Z"
+    },
+    {
+      "id": "6a809672-4296-4512-8aa7-93096658a363",
+      "type": "chat",
+      "message": "A demo-mode conversation turn completed.",
+      "at": "2026-10-26T07:27:35.992Z"
+    },
+    {
+      "id": "76d9276c-c3c5-45df-97c2-8149d4005008",
+      "type": "reminder",
+      "message": "Reminder due: Run the first APEX end-to-end test",
+      "at": "2026-10-25T17:45:20.130Z"
+    },
+    {
+      "id": "30728ff4-e5b9-49a7-84c4-310252c08e2e",
+      "type": "chat",
+      "message": "A demo-mode conversation turn completed.",
+      "at": "2026-10-25T11:26:05.037Z"
+    },
+    {
+      "id": "cd746821-b5b5-49a6-8774-7f6bd0f558c9",
+      "type": "system",
+      "message": "APEX Studio workspace created with example items.",
+      "at": "2026-10-24T16:53:15.634Z"
+    }
+  ],
+  "settings": {
+    "model": "openai/gpt-oss-120b",
+    "reasoningEffort": "medium",
+    "memoryEnabled": false
+  }
+}

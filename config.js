@@ -1,0 +1,45 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+export const ROOT = path.resolve(here, '..');
+
+function loadEnvFile() {
+  const file = path.join(ROOT, '.env');
+  if (!fs.existsSync(file)) return;
+  const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const index = line.indexOf('=');
+    if (index < 1) continue;
+    const key = line.slice(0, index).trim();
+    let value = line.slice(index + 1).trim();
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) value = value.slice(1, -1);
+    if (!process.env[key]) process.env[key] = value;
+  }
+}
+
+loadEnvFile();
+const allowedEfforts = new Set(['low', 'medium', 'high']);
+// Hosting platforms (Render, Railway, Fly, Koyeb...) set PORT and need the server
+// to listen on all network interfaces. Locally the defaults stay private to this computer.
+const onPlatform = Boolean(process.env.PORT);
+const dataDir = process.env.APEX_DATA_DIR ? path.resolve(process.env.APEX_DATA_DIR) : path.join(ROOT, 'data');
+export const config = {
+  host: process.env.APEX_HOST || (onPlatform ? '0.0.0.0' : '127.0.0.1'),
+  port: Number.parseInt(process.env.PORT || process.env.APEX_PORT || '4173', 10),
+  dataDir,
+  accessPassword: process.env.APEX_ACCESS_PASSWORD || '',
+  accessUser: process.env.APEX_ACCESS_USER || 'apex',
+  allowPublicWithoutPassword: (process.env.APEX_ALLOW_PUBLIC_NO_AUTH || '').toLowerCase() === 'true',
+  apiKey: process.env.GROQ_API_KEY || '',
+  model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b',
+  apiBaseUrl: (process.env.GROQ_BASE_URL || 'https://api.groq.com/openai/v1').replace(/\/$/, ''),
+  reasoningEffort: allowedEfforts.has(process.env.GROQ_REASONING_EFFORT || 'low')
+    ? (process.env.GROQ_REASONING_EFFORT || 'low') : 'low',
+  demoMode: (process.env.APEX_DEMO_MODE || 'true').toLowerCase() !== 'false',
+  requestTimeoutMs: 45000,
+  maxRequestBytes: 1024 * 1024,
+};

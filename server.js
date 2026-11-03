@@ -40,6 +40,35 @@ function badRequest(response, message) { sendJson(response, 400, { error: messag
 async function handleApi(request, response, url) {
   const method = request.method || 'GET';
   const pathname = url.pathname;
+  if (method === 'POST' && pathname === '/api/auth/login') {
+    if (!config.accessPassword) return sendJson(response, 409, { error: 'Password protection is not enabled on this APEX server.' });
+    const body = ensureObject(await readJson(request));
+    const ip = clientIp(request);
+    const attempts = failedLogins.get(ip);
+    if (attempts && attempts.resetAt > Date.now() && attempts.count >= 10) { response.writeHead(429, { 'Content-Type': 'application/json; charset=utf-8', 'Retry-After': '900' }); return response.end(JSON.stringify({ error: 'Too many sign-in attempts. Try again in 15 minutes.' })); }
+    const password = String(body.password || '');
+    if (!safeEqual(password, config.accessPassword)) { const now = Date.now(); const next = attempts && attempts.resetAt > now ? attempts : { count: 0, resetAt: now + 15 * 60 * 1000 }; next.count += 1; failedLogins.set(ip, next); return sendJson(response, 401, { error: 'Incorrect password. Please try again.' }); }
+    const deviceId = cleanText(body.deviceId, 100);
+    if (!/^[a-zA-Z0-9_-]{12,100}$/.test(deviceId)) return badRequest(response, 'This browser could not identify the device. Refresh and try again.');
+    const token = crypto.randomBytes(32).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    const now = new Date().toISOString();
+    const device = {
+      id: deviceId, tokenHash, name: cleanText(body.deviceName, 80) || 'Unknown device',
+      type: ['desktop','mobile','tablet'].includes(body.deviceType) ? body.deviceType : 'desktop',
+      browser: cleanText(body.browser, 80) || 'Browser', platform: cleanText(body.platform, 80) || 'Unknown platform',
+      userAgent: cleanText(request.headers['user-agent'], 300), loggedInAt: now, lastSeenAt: now,
+      expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+      ipHint: clientIp(request).slice(0, 80),
+    };
+    await updateState((draft) => {
+      draft.devices = (draft.devices || []).filter((item) => item.id !== deviceId);
+      draft.devices.unshift(device);
+      draft.devices = draft.devices.slice(0, 100);
+    });
+    failedLogins.delete(clientIp(request));
+    return sendJson(response, 200, { token, device: { ...device, tokenHash: undefined, ipHint: undefined, userAgent: undefined } });
+  }
   if (method === 'GET' && pathname === '/api/health') {
     return sendJson(response, 200, {
       status: 'online', aiConfigured: Boolean(config.apiKey), demoMode: !config.apiKey && config.demoMode,
@@ -47,6 +76,23 @@ async function handleApi(request, response, url) {
       app: 'APEX Studio', version: '1.3.0', host: config.host, port: config.port,
       api: config.apiKey ? 'connected-by-configuration' : 'not-configured',
     });
+  }
+  if (method === 'GET' && pathname === '/api/devices') {
+    const current = request.apexDeviceId;
+    const devices = (getState().devices || []).filter((item) => !item.expiresAt || new Date(item.expiresAt).getTime() > Date.now()).map(({ tokenHash, userAgent, ipHint, ...device }) => ({ ...device, current: device.id === current }));
+    return sendJson(response, 200, { devices, currentDeviceId: current || null, passwordProtection: Boolean(config.accessPassword) });
+  }
+  if (method === 'DELETE' && pathname.startsWith('/api/devices/')) {
+    const id = decodeURIComponent(pathname.slice('/api/devices/'.length));
+    let removed = false;
+    await updateState((draft) => { const before = draft.devices || []; draft.devices = before.filter((item) => item.id !== id); removed = before.length !== draft.devices.length; });
+    if (!removed) return notFound(response, 'Device session not found or already signed out.');
+    return sendJson(response, 200, { ok: true });
+  }
+  if (method === 'POST' && pathname === '/api/auth/logout') {
+    const id = request.apexDeviceId;
+    if (id) await updateState((draft) => { draft.devices = (draft.devices || []).filter((item) => item.id !== id); });
+    return sendJson(response, 200, { ok: true });
   }
   if (method === 'GET' && pathname === '/api/state') return sendJson(response, 200, getState());
   if (method === 'GET' && pathname === '/api/activity') return sendJson(response, 200, { activity: getState().activity });
@@ -308,27 +354,23 @@ function checkAccess(request, response) {
   }
   const header = String(request.headers.authorization || '');
   if (header.startsWith('Bearer ')) {
-    if (safeEqual(header.slice(7).trim(), config.accessPassword)) { failedLogins.delete(ip); return true; }
-    const now = Date.now();
-    const next = record && record.resetAt > now ? record : { count: 0, resetAt: now + 15 * 60 * 1000 };
-    next.count += 1;
-    failedLogins.set(ip, next);
-  } else if (header.startsWith('Basic ')) {
-    const decoded = Buffer.from(header.slice(6), 'base64').toString('utf8');
-    const split = decoded.indexOf(':');
-    const user = split >= 0 ? decoded.slice(0, split) : '';
-    const pass = split >= 0 ? decoded.slice(split + 1) : decoded;
-    const okUser = safeEqual(user, config.accessUser);
-    const okPass = safeEqual(pass, config.accessPassword);
-    if (okUser && okPass) { failedLogins.delete(ip); return true; }
-    const now = Date.now();
-    const next = record && record.resetAt > now ? record : { count: 0, resetAt: now + 15 * 60 * 1000 };
-    next.count += 1;
-    failedLogins.set(ip, next);
+    const supplied = header.slice(7).trim();
+    const hash = crypto.createHash('sha256').update(supplied).digest('hex');
+    const device = (getState().devices || []).find((item) => item.tokenHash && (!item.expiresAt || new Date(item.expiresAt).getTime() > Date.now()) && safeEqual(item.tokenHash, hash));
+    if (device) {
+      request.apexDeviceId = device.id;
+      if (!device.lastSeenAt || Date.now() - new Date(device.lastSeenAt).getTime() > 60000) {
+        void updateState((draft) => { const match = (draft.devices || []).find((item) => item.id === device.id); if (match) match.lastSeenAt = new Date().toISOString(); });
+      }
+      failedLogins.delete(ip);
+      return true;
+    }
   }
-  // Cross-origin callers (the Firebase site) get a plain 401 so the browser's sign-in box does not pop up.
-  const challenge = !isSameOrigin(request) ? {} : { 'WWW-Authenticate': 'Basic realm="APEX Studio", charset="UTF-8"' };
-  response.writeHead(401, { ...challenge, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  const now = Date.now();
+  const next = record && record.resetAt > now ? record : { count: 0, resetAt: now + 15 * 60 * 1000 };
+  next.count += 1;
+  failedLogins.set(ip, next);
+  response.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   response.end(JSON.stringify({ error: 'Sign in required.' }));
   return false;
 }
@@ -341,7 +383,9 @@ const server = http.createServer(async (request, response) => {
     if (url.pathname === '/healthz') { response.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }); return response.end('ok'); }
     if (!applyCors(request, response)) { response.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' }); return response.end('Origin not allowed.'); }
     if (request.method === 'OPTIONS') { response.writeHead(204); return response.end(); }
-    if (!checkAccess(request, response)) return;
+    const isLogin = url.pathname === '/api/auth/login' && request.method === 'POST';
+    const isStatic = !url.pathname.startsWith('/api/');
+    if (!isLogin && !isStatic && !checkAccess(request, response)) return;
     if (url.pathname.startsWith('/api/')) {
       if (!['GET', 'POST', 'PATCH', 'DELETE'].includes(request.method || 'GET')) return sendJson(response, 405, { error: 'Method not allowed.' });
       await handleApi(request, response, url);

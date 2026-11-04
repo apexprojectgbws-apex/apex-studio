@@ -49,6 +49,9 @@ applyTheme(currentTheme(), false);
 
 const ui = {
   page: location.hash.replace('#', '') || 'overview',
+  xiaozhiConversations: [],
+  selectedXiaoZhiConversationId: null,
+  xiaozhiMetricsRange: '7d',
   health: null,
   state: null,
   chat: [],
@@ -66,6 +69,8 @@ const ui = {
 const pages = {
   overview: { title: 'Overview', eyebrow: 'YOUR WORKSPACE', subtitle: 'One place to think, plan, and get things done.' },
   assistant: { title: 'Assistant', eyebrow: 'APEX / CONVERSATION', subtitle: 'Give APEX a task, ask a question, or manage your workspace in plain language.' },
+  conversations: { title: 'XiaoZhi conversations', eyebrow: 'VOICE / TRANSCRIPT ARCHIVE', subtitle: 'Browse the recognized user messages and assistant replies received from your XiaoZhi server.' },
+  metrics: { title: 'XiaoZhi metrics', eyebrow: 'VOICE / PERFORMANCE', subtitle: 'Review message volume and response times that the XiaoZhi server reports to Studio.' },
   tasks: { title: 'Tasks', eyebrow: 'PLAN / EXECUTE', subtitle: 'Break the build into manageable steps. Mark progress as you go.' },
   reminders: { title: 'Reminders', eyebrow: 'KEEP YOUR WORD', subtitle: 'Schedule a nudge for something you need to come back to.' },
   notes: { title: 'Memory & notes', eyebrow: 'CAPTURE / RECALL', subtitle: 'Keep project notes together. Saved memory is optional and always visible here.' },
@@ -242,7 +247,7 @@ function priorityPill(priority) {
   return `<span class="priority-pill ${value}">${value}</span>`;
 }
 function activityIcon(type) {
-  const names = { task: 'tasks', reminder: 'reminders', note: 'notes', memory: 'shield', chat: 'assistant', settings: 'settings', system: 'connections' };
+  const names = { task: 'tasks', reminder: 'reminders', note: 'notes', memory: 'shield', chat: 'assistant', settings: 'settings', system: 'connections', xiaozhi: 'server' };
   return svgIcon(names[type] || 'connections', 16);
 }
 function renderActivity(items, limit = 5) {
@@ -353,7 +358,8 @@ function renderNotes() {
   if (!ui.selectedNoteId && state().notes.length) ui.selectedNoteId = state().notes[0].id;
   const visibleNotes = state().notes.filter((note) => `${note.title} ${note.content} ${(note.tags || []).join(' ')}`.toLowerCase().includes(ui.noteSearch.toLowerCase()));
   return `${pageHead('notes', `<button class="button primary" data-action="new-note"><span class="button-icon">${svgIcon('plus', 15)}</span> New note</button>`)}<div class="notes-layout"><aside class="notes-sidebar"><div class="notes-sidebar-head"><label class="search-field" style="width:100%;height:32px"><span>${svgIcon('search', 15)}</span><input id="noteSearch" value="${escapeHtml(ui.noteSearch)}" placeholder="Search notes…" /></label><div style="display:flex;justify-content:space-between;margin-top:12px"><span class="panel-meta">ALL NOTES</span><span class="panel-meta">${String(state().notes.length).padStart(2, '0')}</span></div></div><div class="notes-list">${visibleNotes.length ? visibleNotes.map(renderNoteListItem).join('') : `<div class="empty-inline">No notes found.</div>`}</div></aside>${renderNoteEditor()}</div>
-  <section class="memory-panel"><div class="memory-banner"><span class="memory-banner-icon">${svgIcon('notes', 18)}</span><div><h3>APEX memory</h3><p>Longer-term memory is off by default. Turn it on to save facts only when you explicitly ask. You can read and delete every saved memory here.</p></div><div class="memory-controls"><label class="small-print" for="memoryToggle" style="color:#ccc;align-self:center">${state().settings.memoryEnabled ? 'ON' : 'OFF'}</label><input class="memory-toggle" id="memoryToggle" type="checkbox" data-action="toggle-memory" ${state().settings.memoryEnabled ? 'checked' : ''} aria-label="Enable APEX memory" /></div></div><section class="panel"><div class="panel-head"><div><h2 class="panel-title">Saved memories</h2><span class="panel-meta">${String(state().memories.length).padStart(2, '0')} FACTS</span></div><div class="button-row"><button class="button small" data-action="add-memory" ${state().settings.memoryEnabled ? '' : 'disabled'}>${svgIcon('plus', 14)} Add memory</button>${state().memories.length ? '<button class="button small" data-action="forget-all">Forget all</button>' : ''}</div></div><div class="panel-body">${renderMemoryItems()}</div></section></section>`;
+  <section class="memory-panel"><div class="memory-banner"><span class="memory-banner-icon">${svgIcon('notes', 18)}</span><div><h3>APEX memory</h3><p>Longer-term memory is off by default. Turn it on to save facts only when you explicitly ask. You can read and delete every saved memory here.</p></div><div class="memory-controls"><label class="small-print" for="memoryToggle" style="color:#ccc;align-self:center">${state().settings.memoryEnabled ? 'ON' : 'OFF'}</label><input class="memory-toggle" id="memoryToggle" type="checkbox" data-action="toggle-memory" ${state().settings.memoryEnabled ? 'checked' : ''} aria-label="Enable APEX memory" /></div></div><section class="panel"><div class="panel-head"><div><h2 class="panel-title">Saved memories</h2><span class="panel-meta">${String(state().memories.length).padStart(2, '0')} FACTS</span></div><div class="button-row"><button class="button small" data-action="add-memory" ${state().settings.memoryEnabled ? '' : 'disabled'}>${svgIcon('plus', 14)} Add memory</button>${state().memories.length ? '<button class="button small" data-action="forget-all">Forget all</button>' : ''}</div></div><div class="panel-body">${renderMemoryItems()}</div></section></section>
+  <section class="memory-panel xiaozhi-memory-panel"><div class="memory-banner xiaozhi-memory-banner"><span class="memory-banner-icon">${svgIcon('database', 18)}</span><div><h3>XiaoZhi memory</h3><p>A read-only mirror of memory events sent by the self-hosted XiaoZhi server. This is separate from APEX memory and is not a live connection to XiaoZhi's database.</p></div><div class="memory-controls"><button class="button small" data-action="refresh-xiaozhi-memory">Refresh</button></div></div><section class="panel"><div class="panel-head"><div><h2 class="panel-title">Synced memory records</h2><span class="panel-meta" id="xiaozhiMemoryCount">LOADING</span></div><span class="panel-meta">SOURCE / XIAOZHI</span></div><div class="panel-body" id="xiaozhiMemoryList"><div class="empty-inline">Loading XiaoZhi memory snapshot…</div></div></section></section>`;
 }
 
 async function renderDevices() {
@@ -374,7 +380,9 @@ function renderConnections() {
   const settings = state().settings;
   const model = settings.model || ui.health?.model || 'openai/gpt-oss-120b';
   const aiCard = `<article class="connection-card"><div class="connection-top"><div class="connection-icon">${svgIcon('groq', 21)}</div><span class="connection-state ${aiReady ? 'connected' : ''}">${aiReady ? 'KEY CONFIGURED' : 'NEEDS SETUP'}</span></div><h3>Groq Chat Completions API</h3><p>${aiReady ? 'A Groq API key is available to the backend. Run a connection test to verify credentials and model access.' : 'Connect live AI by adding a Groq API key to the private backend .env file. The browser never receives the secret.'}</p><div class="connection-card-footer"><span class="connection-meta">MODEL / ${escapeHtml(model)}</span><button class="button small ${aiReady ? 'primary' : ''}" data-action="${aiReady ? 'test-ai' : 'show-api-setup'}">${aiReady ? 'Test connection' : 'Setup instructions'} ${svgIcon('external', 13)}</button></div></article>`;
-  return `${pageHead('connections', `<button class="button" data-page="settings">${svgIcon('settings', 15)} Open settings</button>`)}<div class="connections-grid">${aiCard}
+  const xiaozhiReady = Boolean(ui.health?.xiaozhiIngestConfigured);
+  const xiaozhiCard = `<article class="connection-card"><div class="connection-top"><div class="connection-icon">${svgIcon('server', 21)}</div><span class="connection-state ${xiaozhiReady ? 'connected' : ''}">${xiaozhiReady ? 'TOKEN CONFIGURED' : 'NEEDS SETUP'}</span></div><h3>XiaoZhi server bridge</h3><p>${xiaozhiReady ? 'Studio is ready to accept authenticated event uploads. Connect your self-hosted XiaoZhi server hook to begin syncing transcripts, timing data, and memory events.' : 'Add a private ingest token to the Studio backend, then configure the XiaoZhi server to post event data to this instance.'}</p><div class="connection-card-footer"><span class="connection-meta">INGEST / POST · TOKEN AUTH</span><button class="button small ${xiaozhiReady ? 'primary' : ''}" data-action="show-xiaozhi-setup">${xiaozhiReady ? 'Integration guide' : 'Setup instructions'} ${svgIcon('external', 13)}</button></div></article>`;
+  return `${pageHead('connections', `<button class="button" data-page="settings">${svgIcon('settings', 15)} Open settings</button>`)}<div class="connections-grid">${aiCard}${xiaozhiCard}
   <article class="connection-card"><div class="connection-top"><div class="connection-icon">${svgIcon('device', 21)}</div><span class="connection-state">NOT CONNECTED</span></div><h3>APEX ESP32-S3</h3><p>The hardware is not yet linked to this workspace. The first step is confirming PSRAM, OLED, microphones, and the amplifier independently.</p><div class="connection-card-footer"><span class="connection-meta">DEVICE / ESP32-S3</span><button class="button small" data-action="device-roadmap">Open device checklist ${svgIcon('external', 13)}</button></div></article>
   <article class="connection-card"><div class="connection-top"><div class="connection-icon">${svgIcon('music', 21)}</div><span class="connection-state">PLANNED</span></div><h3>Spotify</h3><p>Spotify is not connected yet. Integration needs a Spotify developer app, user-authorised OAuth, and account features supported by Spotify's API.</p><div class="connection-card-footer"><span class="connection-meta">INTEGRATION / STAGE 2</span><button class="button small" data-action="plan-spotify">Plan Spotify integration ${svgIcon('external', 13)}</button></div></article>
   <article class="connection-card"><div class="connection-top"><div class="connection-icon">${svgIcon('database', 21)}</div><span class="connection-state connected">LOCAL ONLY</span></div><h3>Workspace data</h3><p>Tasks, reminders, notes, settings, and opt-in memory are saved to the local JSON store on this computer. No cloud sync is used.</p><div class="connection-card-footer"><span class="connection-meta">STORE / data/state.json</span><button class="button small" data-action="export-data">Export workspace ${svgIcon('external', 13)}</button></div></article></div>
@@ -395,9 +403,78 @@ function renderSettings() {
   </div>`;
 }
 
+function renderXiaoZhiConversationDetail(conversation) {
+  if (!conversation) return `<div class="xio-detail-empty">Select a conversation to inspect its transcript.</div>`;
+  const messages = (conversation.messages || []).map((message) => `<article class="xio-message ${message.role === 'assistant' ? 'assistant' : 'user'}"><div class="xio-message-meta"><strong>${message.role === 'assistant' ? 'XiaoZhi' : 'User'}</strong><time>${escapeHtml(formatDate(message.timestamp, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }))}</time></div><p>${escapeHtml(message.text)}</p></article>`).join('');
+  return `<div class="xio-detail-head"><div><span class="eyebrow">CONVERSATION / ${escapeHtml(conversation.id.slice(0, 12))}</span><h3>${escapeHtml(conversation.deviceName)}</h3><p>${escapeHtml(formatDate(conversation.startedAt, { dateStyle: 'medium', timeStyle: 'short' }))} <span>·</span> ${conversation.messageCount} messages</p></div><div class="xio-detail-stats"><span>${conversation.avgResponseMs === null ? '—' : `${conversation.avgResponseMs} ms`}<small>AVG RESPONSE</small></span></div></div><div class="xio-transcript">${messages || '<div class="empty-inline">No transcript text was received for this conversation. The server may have sent only session events.</div>'}</div>`;
+}
+
+async function renderXiaoZhiConversations() {
+  MAIN.innerHTML = `<div class="devices-loading"><span class="loading-orbit"></span><p>Loading XiaoZhi conversations…</p></div>`;
+  try {
+    const result = await api.xiaozhiConversations();
+    if (ui.page !== 'conversations') return;
+    ui.xiaozhiConversations = result.conversations || [];
+    if (!ui.xiaozhiConversations.some((item) => item.id === ui.selectedXiaoZhiConversationId)) {
+      ui.selectedXiaoZhiConversationId = ui.xiaozhiConversations[0]?.id || null;
+    }
+    const selected = ui.xiaozhiConversations.find((item) => item.id === ui.selectedXiaoZhiConversationId);
+    const rows = ui.xiaozhiConversations.map((item) => `<button class="xio-conversation-row ${item.id === ui.selectedXiaoZhiConversationId ? 'active' : ''}" data-action="select-xiaozhi-conversation" data-id="${escapeHtml(item.id)}"><span class="xio-row-top"><strong>${escapeHtml(item.deviceName)}</strong><time>${escapeHtml(formatRelative(item.updatedAt))}</time></span><span class="xio-row-preview">${escapeHtml(item.preview || 'No message preview')}</span><span class="xio-row-bottom"><small>${item.messageCount} messages</small><small>${escapeHtml(formatDate(item.startedAt, { month: 'short', day: 'numeric' }))}</small></span></button>`).join('');
+    MAIN.innerHTML = `<div class="page-heading-row"><div><span class="eyebrow">VOICE / TRANSCRIPT ARCHIVE</span><h1 class="page-title">XiaoZhi conversations</h1><p class="page-subtitle">Transcripts are shown only when the XiaoZhi server sends recognized user text and assistant reply text to Studio.</p></div><button class="button" data-action="refresh-xiaozhi-conversations">${svgIcon('refresh', 14)} Refresh</button></div><section class="xio-summary-strip"><div><strong>${result.total}</strong><span>CONVERSATIONS</span></div><div><strong>${result.retainedEvents}</strong><span>RETAINED EVENTS</span></div><div><strong>${result.truncated ? '100+' : result.total}</strong><span>SHOWN HERE</span></div></section><div class="xio-conversation-layout"><aside class="xio-conversation-list">${rows || `<div class="xio-empty">${svgIcon('assistant', 24)}<h3>No XiaoZhi conversations yet</h3><p>Once the XiaoZhi server posts transcript events to <code>/api/ingest/events</code>, they will appear here.</p></div>`}</aside><section class="xio-conversation-detail">${renderXiaoZhiConversationDetail(selected)}</section></div>`;
+  } catch (error) {
+    if (ui.page !== 'conversations') return;
+    MAIN.innerHTML = `${pageHead('conversations', `<button class="button" data-action="refresh-xiaozhi-conversations">${svgIcon('refresh', 14)} Retry</button>`)}<section class="panel"><div class="panel-body"><div class="empty-inline">${escapeHtml(error.message)}</div></div></section>`;
+  }
+}
+
+function formatMilliseconds(value) {
+  if (!Number.isFinite(value)) return '—';
+  return value >= 1000 ? `${(value / 1000).toFixed(2)} s` : `${Math.round(value)} ms`;
+}
+
+async function renderXiaoZhiMetrics() {
+  MAIN.innerHTML = `<div class="devices-loading"><span class="loading-orbit"></span><p>Calculating XiaoZhi metrics…</p></div>`;
+  try {
+    const [metrics, status] = await Promise.all([api.xiaozhiMetrics(ui.xiaozhiMetricsRange), api.xiaozhiStatus()]);
+    if (ui.page !== 'metrics') return;
+    const max = Math.max(1, ...metrics.daily.map((item) => item.messages));
+    const bars = metrics.daily.map((item) => {
+      const height = Math.max(3, Math.round((item.messages / max) * 100));
+      const date = new Date(item.label);
+      const label = ui.xiaozhiMetricsRange === '24h' ? `${date.getHours()}:00` : new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short' }).format(date);
+      return `<div class="xio-chart-bar-wrap" title="${label}: ${item.messages} messages"><span class="xio-chart-value">${item.messages || ''}</span><div class="xio-chart-bar" style="height:${height}%"></div><small>${escapeHtml(label)}</small></div>`;
+    }).join('');
+    const configuredNote = status.configured ? 'Ingest token is configured. Metrics update as the XiaoZhi server sends new events.' : 'Ingest is not configured yet. Add APEX_XIAOZHI_DEVICE_TOKENS in the private .env file to begin.';
+    MAIN.innerHTML = `<div class="page-heading-row"><div><span class="eyebrow">VOICE / PERFORMANCE</span><h1 class="page-title">XiaoZhi metrics</h1><p class="page-subtitle">${escapeHtml(configuredNote)}</p></div><label class="xio-range-label">TIME RANGE<select id="xiaozhiMetricsRange"><option value="24h" ${ui.xiaozhiMetricsRange === '24h' ? 'selected' : ''}>Last 24 hours</option><option value="7d" ${ui.xiaozhiMetricsRange === '7d' ? 'selected' : ''}>Last 7 days</option><option value="30d" ${ui.xiaozhiMetricsRange === '30d' ? 'selected' : ''}>Last 30 days</option><option value="all" ${ui.xiaozhiMetricsRange === 'all' ? 'selected' : ''}>All retained events</option></select></label></div><section class="xio-metric-grid"><article class="xio-metric-card"><span>USER MESSAGES</span><strong>${metrics.userMessages}</strong><small>Recognized user turns</small></article><article class="xio-metric-card"><span>ASSISTANT REPLIES</span><strong>${metrics.assistantMessages}</strong><small>Text replies reported</small></article><article class="xio-metric-card"><span>CONVERSATIONS</span><strong>${metrics.conversationCount}</strong><small>Distinct conversation IDs</small></article><article class="xio-metric-card"><span>AVG RESPONSE</span><strong>${formatMilliseconds(metrics.avgResponseMs)}</strong><small>${metrics.measuredTurns} measured turns</small></article><article class="xio-metric-card"><span>P95 RESPONSE</span><strong>${formatMilliseconds(metrics.p95ResponseMs)}</strong><small>95th percentile of reported latency</small></article><article class="xio-metric-card"><span>ERROR EVENTS</span><strong>${metrics.errorEvents}</strong><small>Reported by XiaoZhi server</small></article></section><section class="panel xio-chart-panel"><div class="panel-head"><div><h2 class="panel-title">Message activity</h2><span class="panel-meta">USER + ASSISTANT TRANSCRIPTS</span></div><span class="panel-meta">${metrics.messageCount} MESSAGES</span></div><div class="xio-chart">${bars}</div></section><div class="xio-metric-footnote">Response times are not inferred by Studio. They appear only when the XiaoZhi server includes a measured <code>latencyMs</code> value on a <code>turn_complete</code> event. This is the server-reported interval, not a guaranteed end-to-end microphone-to-speaker measurement.</div>`;
+  } catch (error) {
+    if (ui.page !== 'metrics') return;
+    MAIN.innerHTML = `${pageHead('metrics', `<button class="button" data-action="refresh-xiaozhi-metrics">${svgIcon('refresh', 14)} Retry</button>`)}<section class="panel"><div class="panel-body"><div class="empty-inline">${escapeHtml(error.message)}</div></div></section>`;
+  }
+}
+
+async function loadXiaoZhiMemoryPanel() {
+  const panel = $('#xiaozhiMemoryList');
+  if (!panel || ui.page !== 'notes') return;
+  try {
+    const result = await api.xiaozhiMemories();
+    if (ui.page !== 'notes' || !$('#xiaozhiMemoryList')) return;
+    const count = $('#xiaozhiMemoryCount');
+    if (count) count.textContent = `${String(result.total).padStart(2, '0')} MIRRORED`;
+    panel.innerHTML = result.memories.length ? result.memories.map((memory) => `<article class="xio-memory-item"><div><p>${escapeHtml(memory.content)}</p><small>${escapeHtml(memory.deviceName || 'XiaoZhi device')} · ${escapeHtml(formatDate(memory.updatedAt || memory.createdAt, { dateStyle: 'medium', timeStyle: 'short' }))}</small></div><span class="xio-source-pill">XIAOZHI</span></article>`).join('') : `<div class="empty-inline">No XiaoZhi memory events received yet. When the XiaoZhi server reports a saved memory, it will be mirrored here.</div>`;
+  } catch (error) {
+    panel.innerHTML = `<div class="empty-inline">${escapeHtml(error.message)}</div>`;
+  }
+}
+
 function renderCurrentPage() {
   const renderer = ({ overview: renderOverview, assistant: renderAssistant, tasks: renderTasks, reminders: renderReminders, notes: renderNotes, connections: renderConnections, settings: renderSettings })[ui.page] || renderOverview;
-  if (ui.page === 'devices') { void renderDevices(); } else MAIN.innerHTML = renderer();
+  if (ui.page === 'devices') { void renderDevices(); }
+  else if (ui.page === 'conversations') { void renderXiaoZhiConversations(); }
+  else if (ui.page === 'metrics') { void renderXiaoZhiMetrics(); }
+  else {
+    MAIN.innerHTML = renderer();
+    if (ui.page === 'notes') void loadXiaoZhiMemoryPanel();
+  }
   $('#breadcrumbCurrent').textContent = pages[ui.page]?.title || 'Overview';
   $$('.nav-item[data-page]').forEach((button) => button.classList.toggle('active', button.dataset.page === ui.page));
   $('#sidebarTaskCount').textContent = String(openTasks().length);
@@ -488,7 +565,7 @@ function newMemoryModal() {
   showModal('Save a memory', `<form id="memoryForm" data-form="memory"><div class="field"><label for="memoryContent">What should APEX remember?</label><textarea id="memoryContent" name="content" maxlength="500" required placeholder="A preference or fact you want APEX to remember…"></textarea></div><div class="notice"><span>◎</span><div>This memory will be saved to the local workspace and will remain visible under Memory & notes. Do not save a password or API key.</div></div><div class="modal-form-actions"><button class="button" type="button" data-action="close-modal">Cancel</button><button class="button primary" type="submit">Save memory ${svgIcon('upright', 13)}</button></div></form>`);
 }
 function profileModal() {
-  showModal('Workspace profile', `<div class="notice"><span>◉</span><div><strong>APEX Studio / Local instance</strong><br>Version 1.0.0. Data is stored on this computer. Current mode: <strong>${ui.health?.aiConfigured ? 'Live AI key configured' : 'Demo mode'}</strong>.</div></div><div class="divider"></div><div class="button-row" style="justify-content:stretch"><button class="button full-width" data-page="connections" data-action="close-modal">Connections</button><button class="button primary full-width" data-page="settings" data-action="close-modal">Settings ${svgIcon('upright', 13)}</button></div>`);
+  showModal('Workspace profile', `<div class="notice"><span>◉</span><div><strong>APEX Studio / Local instance</strong><br>Version 1.4.0. Data is stored on this computer. Current mode: <strong>${ui.health?.aiConfigured ? 'Live AI key configured' : 'Demo mode'}</strong>.</div></div><div class="divider"></div><div class="button-row" style="justify-content:stretch"><button class="button full-width" data-page="connections" data-action="close-modal">Connections</button><button class="button primary full-width" data-page="settings" data-action="close-modal">Settings ${svgIcon('upright', 13)}</button></div>`);
 }
 
 async function handleSubmit(event) {
@@ -579,6 +656,10 @@ async function handleClick(event) {
       case 'close-modal': closeModal(); break;
       case 'refresh': await refreshWorkspace({ quiet: false }); break;
       case 'refresh-devices': await renderDevices(); break;
+      case 'refresh-xiaozhi-conversations': await renderXiaoZhiConversations(); break;
+      case 'refresh-xiaozhi-metrics': await renderXiaoZhiMetrics(); break;
+      case 'refresh-xiaozhi-memory': await loadXiaoZhiMemoryPanel(); break;
+      case 'select-xiaozhi-conversation': ui.selectedXiaoZhiConversationId = id; renderCurrentPage(); break;
       case 'logout-current':
         if (await askConfirm('Log out of APEX Studio on this device? You will need the access password to sign in again.')) { await api.logout(); location.reload(); }
         break;
@@ -657,6 +738,17 @@ async function handleClick(event) {
         showModal('Connect Groq API', `<div class="api-setup-modal"><p>APEX keeps the Groq key on the backend. Do not paste it into this website, a task, a note, or the ESP32 firmware.</p><ol><li>Open the extracted <strong>apex-studio</strong> folder.</li><li>Copy <code>.env.example</code> to <code>.env</code>.</li><li>Replace <code>your_key_here</code> with your key, save, and restart APEX Studio.</li></ol><label class="field"><span class="field-label">Example environment settings</span><textarea readonly id="envExampleText" rows="4">${example}</textarea></label><div class="modal-form-actions"><button class="button" data-action="copy-env-template">Copy example</button><button class="button primary" data-action="close-modal">Got it</button></div></div>`, 'CONNECTION / PRIVATE SETUP');
         break;
       }
+      case 'show-xiaozhi-setup': {
+        const snippet = 'APEX_XIAOZHI_DEVICE_TOKENS=esp32-s3-lab-unit-01:replace_with_a_long_random_secret\n# Shared-token alternative for one trusted server:\n# APEX_XIAOZHI_INGEST_TOKEN=replace_with_a_long_random_secret';
+        showModal('Connect the XiaoZhi server', `<div class="api-setup-modal"><p>Studio now has a dedicated event-ingest endpoint. It accepts server-to-server events using a private bearer token; the token is never shown in this page or stored in the browser.</p><ol><li>Generate a random secret in Command Prompt: <code>node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"</code>.</li><li>Add <code>APEX_XIAOZHI_DEVICE_TOKENS=device-id:your_secret</code> to the Studio backend <code>.env</code>, then restart Studio. The device ID must match the ID the XiaoZhi server sends.</li><li>Configure the same secret in the self-hosted XiaoZhi server and post events to <code>http://YOUR-STUDIO-HOST:${ui.health?.port || 4173}/api/ingest/events</code>.</li><li>Open Conversations and Metrics in Studio after the first event batch arrives.</li></ol><label class="field"><span class="field-label">Environment variable template</span><textarea readonly id="xiaozhiEnvTemplate" rows=2>${snippet}</textarea></label><p class="settings-footnote">Do not use the public xiaozhi.me service URL as the ingest destination. Studio must be reachable from the XiaoZhi server. Use the server's private LAN address for a laptop-local setup.</p><div class="modal-form-actions"><button class="button" data-action="copy-xiaozhi-env">Copy template</button><button class="button primary" data-action="close-modal">Close</button></div></div>`, 'XIAOZHI / SERVER BRIDGE');
+        break;
+      }
+      case 'copy-xiaozhi-env': {
+        const text = $('#xiaozhiEnvTemplate')?.value || 'APEX_XIAOZHI_DEVICE_TOKENS=esp32-s3-lab-unit-01:replace_with_a_long_random_secret';
+        try { await navigator.clipboard.writeText(text); notifyToast('Environment template copied. Replace its placeholder with your private secret.'); }
+        catch { $('#xiaozhiEnvTemplate')?.focus(); $('#xiaozhiEnvTemplate')?.select(); notifyToast('Clipboard blocked. The template is selected so you can copy it manually.', 'error'); }
+        break;
+      }
       case 'copy-env-template': {
         const text = $('#envExampleText')?.value || 'GROQ_API_KEY=your_key_here\nGROQ_MODEL=openai/gpt-oss-120b\nGROQ_BASE_URL=https://api.groq.com/openai/v1\nAPEX_DEMO_MODE=true';
         try { await navigator.clipboard.writeText(text); notifyToast('Example copied. Replace the placeholder with your private key.'); }
@@ -698,6 +790,9 @@ async function handleChange(event) {
   if (target.matches('[data-action="task-status"]')) {
     try { await api.updateTask(target.dataset.id, { status: target.value }); await refreshWorkspace({ quiet: true }); notifyToast('Task status updated.'); }
     catch (error) { notifyToast(error.message, 'error'); }
+  } else if (target.matches('#xiaozhiMetricsRange')) {
+    ui.xiaozhiMetricsRange = ['24h', '7d', '30d', 'all'].includes(target.value) ? target.value : '7d';
+    await renderXiaoZhiMetrics();
   } else if (target.matches('[data-action="toggle-memory"]')) {
     try { await api.settings({ memoryEnabled: target.checked }); await refreshWorkspace({ quiet: true }); notifyToast(target.checked ? 'Memory enabled. You control what gets saved.' : 'Memory disabled. Saved facts remain visible until deleted.'); }
     catch (error) { target.checked = !target.checked; notifyToast(error.message, 'error'); }

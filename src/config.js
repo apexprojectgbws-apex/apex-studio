@@ -23,6 +23,16 @@ function loadEnvFile() {
 
 loadEnvFile();
 const allowedEfforts = new Set(['low', 'medium', 'high']);
+function parseXiaoZhiDeviceTokens(value = '') {
+  return String(value).split(';').map((entry) => {
+    const separator = entry.indexOf(':');
+    if (separator < 1) return null;
+    const deviceId = entry.slice(0, separator).trim();
+    const token = entry.slice(separator + 1).trim();
+    if (!/^[a-zA-Z0-9_-]{1,120}$/.test(deviceId) || token.length < 24) return null;
+    return { deviceId, token };
+  }).filter(Boolean);
+}
 // Hosting platforms (Render, Railway, Fly, Koyeb...) set PORT and need the server
 // to listen on all network interfaces. Locally the defaults stay private to this computer.
 const onPlatform = Boolean(process.env.PORT);
@@ -33,6 +43,8 @@ export const config = {
   dataDir,
   accessPassword: process.env.APEX_ACCESS_PASSWORD || '',
   accessUser: process.env.APEX_ACCESS_USER || 'apex',
+  xiaozhiIngestToken: process.env.APEX_XIAOZHI_INGEST_TOKEN || '',
+  xiaozhiDeviceTokens: parseXiaoZhiDeviceTokens(process.env.APEX_XIAOZHI_DEVICE_TOKENS || ''),
   allowPublicWithoutPassword: (process.env.APEX_ALLOW_PUBLIC_NO_AUTH || '').toLowerCase() === 'true',
   apiKey: process.env.GROQ_API_KEY || '',
   model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b',

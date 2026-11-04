@@ -23,6 +23,9 @@ function initialState() {
       { id: randomUUID(), title: 'APEX build principle', content: 'Start small: typed chat first, then hardware bring-up, then speech. Keep API keys on the backend, never in firmware.', tags: ['project', 'safety'], sample: true, createdAt: now, updatedAt: now },
     ],
     memories: [],
+    xiaozhiMemories: [],
+    xiaozhiEvents: [],
+    xiaozhiDevices: [],
     devices: [],
     activity: [{ id: randomUUID(), type: 'system', message: 'APEX Studio workspace created with example items.', at: now }],
     settings: { model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b', reasoningEffort: process.env.GROQ_REASONING_EFFORT || 'low', memoryEnabled: false },
@@ -40,6 +43,9 @@ let writeQueue = Promise.resolve();
 let mutationQueue = Promise.resolve();
 
 if (!Array.isArray(state.devices)) state.devices = [];
+if (!Array.isArray(state.xiaozhiEvents)) state.xiaozhiEvents = [];
+if (!Array.isArray(state.xiaozhiMemories)) state.xiaozhiMemories = [];
+if (!Array.isArray(state.xiaozhiDevices)) state.xiaozhiDevices = [];
 if (!state.settings) state.settings = { model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b', reasoningEffort: 'low', memoryEnabled: false };
 if (!state.settings.model || /^gpt-6/i.test(state.settings.model)) {
   state.settings.model = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';

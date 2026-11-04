@@ -1,5 +1,4 @@
-// Where the APEX backend lives.
-// - Leave empty ('') when the website and backend are the same server (local use, or Render only).
-// - For Firebase Hosting, put your Render backend address here, with no trailing slash,
-//   for example: 'https://apex-studio-xxxx.onrender.com'
-window.APEX_API_BASE = 'https://apex-studio-zbgb.onrender.com';
+// Use the local Node.js backend when Studio is opened from this computer.
+// A deployed Firebase frontend continues to call the configured hosted backend.
+const isLocalStudio = ['localhost', '127.0.0.1', '::1'].includes(window.location.hostname);
+window.APEX_API_BASE = isLocalStudio ? '' : 'https://apex-studio-zbgb.onrender.com';

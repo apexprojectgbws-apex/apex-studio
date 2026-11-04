@@ -6,10 +6,11 @@ This is a working **first software milestone**, not a claim that the ESP32 voice
 
 ## What works in this version
 
-- A responsive overview, assistant chat, task list, reminders, notes, memory controls, connections, and settings.
+- A responsive overview, assistant chat, XiaoZhi conversation archive, XiaoZhi performance metrics, task list, reminders, notes, separate APEX/XiaoZhi memory views, connections, and settings.
 - Local tasks: create, search, set priority, change status, and delete.
 - Local reminders: create, complete, and delete. When the Node.js server is running, due reminders create in-app alerts. Optional browser notifications work while the browser allows them.
 - Notes and JSON export for the local workspace.
+- Token-protected XiaoZhi event ingestion for self-hosted servers, transcript aggregation, response-time metrics, and a read-only memory mirror.
 - Opt-in memory that is off by default, with visible delete controls.
 - A safe arithmetic calculator and AI tool-calling path for tasks, notes, reminders, time, and memory.
 - Demo mode so the UI and a few starter commands work **without an API key**.
@@ -23,13 +24,13 @@ This is a working **first software milestone**, not a claim that the ESP32 voice
 
 ## What is not connected yet
 
-The web app does **not** yet capture microphone audio, run an ESP32 wake word, draw to the OLED, play through the MAX98357A, control a phone, make calls, place orders, move money, or control Spotify. Those need separate integrations and real hardware tests. The Connections page labels these honestly.
+The web app does **not** yet capture microphone audio, run an ESP32 wake word, draw to the OLED, play through the MAX98357A, or control a phone. The XiaoZhi bridge only receives events after its server-side callbacks are connected; it does not automatically read public xiaozhi.me cloud conversations. It also does not make calls, place orders, move money, or control Spotify. Those need separate integrations and real hardware tests. The Connections page labels these honestly.
 
 ## Quick setup (Windows, without PowerShell)
 
 You only need Node.js 20 or newer. The app has no npm package dependencies, so there is no `npm install` step.
 
-1. Extract the ZIP into a new folder, for example `Documents\APEX-Studio`.
+1. Back up your previous project's private `.env` and `data/state.json` files before replacing or moving the folder. Extract the ZIP into a new folder, for example `Documents\APEX-Studio`. The ZIP intentionally excludes `.env`; copy your own existing `.env` into the updated project folder (or recreate it from `.env.example`) without sharing it. Keep your newer `data/state.json` if it contains work added since the ZIP was made.
 2. Install Node.js LTS from [nodejs.org](https://nodejs.org/) if `node` is not already installed.
 3. For the easiest launch, double-click `START_APEX.bat`. It opens a Command Prompt window for the server and opens the app in your browser. Do not close the server window while using APEX Studio.
 4. To run it manually, open the folder in VS Code. Choose **Terminal → New Terminal**, then select **Command Prompt** as the terminal profile (not PowerShell). You may also open Command Prompt from the Start menu and change into the project folder.
@@ -51,7 +52,7 @@ Leave the terminal open while using the app. To stop the server, press `Ctrl+C` 
 
 ## Connect the AI (optional)
 
-This configured bundle includes a private `.env` file as requested. The current key was shared in chat; after confirming the connection, revoke it in Groq and replace it with a fresh key in `.env` before sharing the folder or archive with anyone. It starts on port 4374 to avoid colliding with an older APEX Studio server on port 4173. Do not upload this bundle publicly or commit `.env`; rotate the key if it has been exposed. To use a live Groq model in another copy:
+Keep your existing private `.env` file on your computer. The source-control-safe ZIP should contain `.env.example`, not your real credentials. Do not upload `.env` or commit it to a repository. If a key has ever been shared or exposed, revoke it and create a replacement. To use a live Groq model in another copy:
 
 1. Make a copy of `.env.example` in the project folder and name it `.env`.
 2. Open `.env` in a text editor. Put your API key after `GROQ_API_KEY=`. Do not share the key or commit the `.env` file.
@@ -101,6 +102,8 @@ apex-studio/
     store.js                 local workspace data and persistence
     tools.js                 task/reminder/note/memory tools and safe calculator
     assistant.js             demo mode and Groq Chat Completions API integration
+  integrations/
+    xiaozhi_studio_client.py  async, dependency-free sender for the XiaoZhi Python server
   public/
     index.html               application shell
     css/app.css              black-and-white responsive design
@@ -114,7 +117,12 @@ apex-studio/
     ARCHITECTURE.md          how the pieces talk to each other
     DEPLOYMENT.md            step-by-step online deployment (Render)
     FIREBASE_DEPLOYMENT.md   website on Firebase Hosting + backend on Render
+    XIAOZHI_STUDIO_BRIDGE.md event schema, token setup, and server hook guide
 ```
+
+## Connect a self-hosted XiaoZhi server
+
+See [docs/XIAOZHI_STUDIO_BRIDGE.md](docs/XIAOZHI_STUDIO_BRIDGE.md) for the token-protected event endpoint, event schema, Python helper, and remaining server-hook work. Studio can display only the events that the XiaoZhi server actually sends; this does not connect to public `xiaozhi.me` cloud history.
 
 ## Deploying online
 
@@ -127,8 +135,8 @@ See **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)** for a step-by-step GitHub + Ren
 - The browser conversation history is stored in that browser's local storage. Clear it through **Settings → Clear chat**.
 - Export the workspace through **Tasks → Export workspace JSON** or **Connections → Export JSON**.
 - Do not put API keys, passwords, or other secrets in notes or memories.
-- The API key is loaded by Node.js from `.env`; it is never sent to the browser or placed in firmware.
-- Without `APEX_ACCESS_PASSWORD` the API has no login, which is fine only on a local machine. Keep `APEX_HOST=127.0.0.1` there. Device (ESP32) authentication is a separate future step.
+- The API key and XiaoZhi ingest token are loaded by Node.js from `.env`; neither is sent to the browser or placed in firmware.
+- Without `APEX_ACCESS_PASSWORD` the API has no login, which is fine only on a local machine. Keep `APEX_HOST=127.0.0.1` there. The XiaoZhi server authenticates to the ingest endpoint with its separate bearer token. The ESP32 itself does not need the Studio ingest token.
 
 ## Useful commands
 

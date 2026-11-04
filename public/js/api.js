@@ -23,7 +23,7 @@ function askForPassword(message) {
   pendingLogin = new Promise((resolve, reject) => {
     const overlay = document.createElement('div');
     overlay.className = 'apex-auth-overlay';
-    overlay.innerHTML = `<form class="apex-auth-card"><div class="apex-auth-mark">A</div><span class="eyebrow">APEX STUDIO / SECURE ACCESS</span><h2>Welcome back.</h2><p class="apex-auth-message"></p><label for="apexAccessPassword">Access password</label><input id="apexAccessPassword" type="password" autocomplete="current-password" placeholder="Enter your password" required /><div class="apex-auth-error" role="alert"></div><button class="button primary" type="submit">Sign in <span aria-hidden="true">↗</span></button></form>`;
+    overlay.innerHTML = `<form class="apex-auth-card"><div class="apex-auth-mark">A</div><span class="eyebrow">APEX STUDIO / SECURE ACCESS</span><h2>Welcome back.</h2><p class="apex-auth-message"></p><label for="apexAccessPassword">Access password</label><input id="apexAccessPassword" name="apex-access-code" type="password" value="" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other" placeholder="Enter your password" required /><div class="apex-auth-error" role="alert"></div><button class="button primary" type="submit">Sign in <span aria-hidden="true">↗</span></button></form>`;
     overlay.querySelector('.apex-auth-message').textContent = message;
     overlay.querySelector('form').addEventListener('submit', async (event) => {
       event.preventDefault(); const form = event.currentTarget; const input = form.querySelector('input'); const button = form.querySelector('button');
@@ -35,7 +35,13 @@ function askForPassword(message) {
         saveToken(payload.token); overlay.remove(); pendingLogin = null; resolve(payload);
       } catch (error) { form.querySelector('.apex-auth-error').textContent = error.message; button.disabled = false; button.textContent = 'Sign in ↗'; input.focus(); }
     });
-    document.body.appendChild(overlay); overlay.querySelector('input').focus();
+    document.body.appendChild(overlay);
+    const field = overlay.querySelector('input'); let typed = false;
+    field.addEventListener('keydown', () => { typed = true; });
+    field.addEventListener('paste', () => { typed = true; });
+    // Browsers may autofill a saved password after the form appears; wipe anything the user did not type.
+    [0, 100, 400, 1000].forEach((ms) => setTimeout(() => { if (!typed && field.value) field.value = ''; }, ms));
+    field.focus();
   });
   return pendingLogin;
 }

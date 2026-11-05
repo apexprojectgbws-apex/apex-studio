@@ -89,13 +89,15 @@ git push -u origin main
 3. Open **Connections → Test connection**. It should confirm Groq is working.
 4. In **Assistant** try: `Calculate (12 + 8) / 4`, then `Add a task to test the microphone`.
 
-To run the automatic checks against the live site (Command Prompt, from the project folder):
+To run the automatic checks against the live service (Command Prompt, from the project folder):
 
 ```text
 set APEX_VERIFY_URL=https://your-app.onrender.com
 set APEX_VERIFY_PASSWORD=your-password
 node scripts/verify.js
 ```
+
+The verifier signs in through APEX's real browser-session login, then checks the protected Conversations and all four Metrics API ranges. It is read-only and does not add test conversations to the live database. Before deployment, run `npm run test:xiaozhi` locally for the full ingest/authentication/persistence integration suite. After each deployment, rerun the remote verifier against the live URL.
 
 ## Things to know about the free plan
 

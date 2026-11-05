@@ -6585,3 +6585,28 @@ html[data-theme="dark"] .overview-hero .hero-kicker {
 @media(max-width:900px){.xio-metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.xio-conversation-layout{grid-template-columns:minmax(210px,280px) minmax(0,1fr)}}
 @media(max-width:700px){.xio-summary-strip{grid-template-columns:1fr}.xio-summary-strip>div{padding:11px 13px}.xio-conversation-layout{grid-template-columns:1fr;min-height:0}.xio-conversation-list{max-height:280px}.xio-conversation-detail{min-height:350px}.xio-transcript{max-height:480px;padding:14px}.xio-message{max-width:95%}.xio-detail-head{align-items:flex-start;padding:15px}.xio-metric-grid{grid-template-columns:1fr 1fr}.xio-metric-card{min-height:110px;padding:13px}.xio-metric-card strong{font-size:23px}.xio-range-label{width:100%}.xio-range-label select{width:100%}.xio-chart{gap:5px;padding:17px 12px 12px}.xio-memory-item{gap:8px}}
 @media(max-width:430px){.xio-metric-grid{grid-template-columns:1fr}.xio-detail-stats{font-size:11px}}
+
+
+/* XiaoZhi conversation paging */
+.xio-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-top: 16px;
+  color: var(--muted, #777);
+  font-size: 12px;
+}
+.xio-pagination > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.xio-pagination .button:disabled {
+  opacity: .42;
+  cursor: not-allowed;
+}
+@media (max-width: 640px) {
+  .xio-pagination { align-items: flex-start; flex-direction: column; }
+  .xio-pagination > div { width: 100%; justify-content: space-between; }
+}

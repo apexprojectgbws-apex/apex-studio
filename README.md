@@ -146,10 +146,11 @@ Run these in **Command Prompt** or another JavaScript-friendly terminal, not Pow
 node --version
 node server.js
 npm run check
+npm run test:xiaozhi
 npm run verify
 ```
 
-`npm run check` checks JavaScript syntax. `npm run verify` checks the local API, UI assets, fonts and the demo calculator; keep the server running in another terminal first. Neither command replaces testing with a real API key or physical hardware.
+`npm run check` checks JavaScript syntax. `npm run test:xiaozhi` starts an isolated temporary server and tests XiaoZhi ingestion, authentication, CORS, conversation grouping/pagination, all metric ranges, and persistence; it does not modify your real `data/state.json`. `npm run verify` checks the running app's API, Conversations/Metrics response shapes, UI assets, fonts and demo calculator. Keep the server running in another terminal first. For a deployed Render or Firebase setup, see the deployment guide's remote verification commands. Neither command replaces testing with the actual XiaoZhi callbacks, a real API key, or physical hardware.
 
 ## Next build milestones
 

@@ -66,6 +66,12 @@
   "memories": [],
   "activity": [
     {
+      "id": "b1c05a85-85f8-4691-8dfa-be0d8c38e021",
+      "type": "xiaozhi",
+      "message": "Received 4 XiaoZhi events from APEX Voice Assistant.",
+      "at": "2026-11-04T18:35:08.759Z"
+    },
+    {
       "id": "fb65bee4-85bd-4ea5-b039-edeac51b8ea1",
       "type": "settings",
       "message": "Workspace settings updated.",
@@ -250,5 +256,89 @@
     "model": "openai/gpt-oss-120b",
     "reasoningEffort": "medium",
     "memoryEnabled": false
-  }
+  },
+  "devices": [],
+  "xiaozhiEvents": [
+    {
+      "id": "49009923-760d-4586-ba51-0f42a4b95dc8",
+      "sourceEventId": "test-event-001",
+      "source": "xiaozhi",
+      "type": "conversation_started",
+      "role": null,
+      "text": "",
+      "deviceId": "esp32-s3-lab-unit-01",
+      "deviceName": "APEX Voice Assistant",
+      "conversationId": "test-session-001",
+      "memoryId": null,
+      "timestamp": "2026-11-04T18:35:08.748Z",
+      "receivedAt": "2026-11-04T18:35:08.751Z",
+      "latencyMs": null,
+      "metricName": null,
+      "metricValue": null,
+      "metricUnit": null
+    },
+    {
+      "id": "d020878c-5a10-46f3-8dab-f19201ea3c36",
+      "sourceEventId": "test-event-002",
+      "source": "xiaozhi",
+      "type": "user_transcript",
+      "role": "user",
+      "text": "Hello APEX, this is a connection test.",
+      "deviceId": "esp32-s3-lab-unit-01",
+      "deviceName": "APEX Voice Assistant",
+      "conversationId": "test-session-001",
+      "memoryId": null,
+      "timestamp": "2026-11-04T18:35:08.751Z",
+      "receivedAt": "2026-11-04T18:35:08.751Z",
+      "latencyMs": null,
+      "metricName": null,
+      "metricValue": null,
+      "metricUnit": null
+    },
+    {
+      "id": "6d757e02-a86d-418e-9280-ca84f2bb4a2f",
+      "sourceEventId": "test-event-003",
+      "source": "xiaozhi",
+      "type": "assistant_transcript",
+      "role": "assistant",
+      "text": "Hello! APEX Studio connection is working.",
+      "deviceId": "esp32-s3-lab-unit-01",
+      "deviceName": "APEX Voice Assistant",
+      "conversationId": "test-session-001",
+      "memoryId": null,
+      "timestamp": "2026-11-04T18:35:08.751Z",
+      "receivedAt": "2026-11-04T18:35:08.751Z",
+      "latencyMs": null,
+      "metricName": null,
+      "metricValue": null,
+      "metricUnit": null
+    },
+    {
+      "id": "718390e3-0008-4e37-a490-1e960fdef5a2",
+      "sourceEventId": "test-event-004",
+      "source": "xiaozhi",
+      "type": "turn_complete",
+      "role": null,
+      "text": "",
+      "deviceId": "esp32-s3-lab-unit-01",
+      "deviceName": "APEX Voice Assistant",
+      "conversationId": "test-session-001",
+      "memoryId": null,
+      "timestamp": "2026-11-04T18:35:08.751Z",
+      "receivedAt": "2026-11-04T18:35:08.751Z",
+      "latencyMs": 850,
+      "metricName": null,
+      "metricValue": null,
+      "metricUnit": null
+    }
+  ],
+  "xiaozhiMemories": [],
+  "xiaozhiDevices": [
+    {
+      "id": "esp32-s3-lab-unit-01",
+      "name": "APEX Voice Assistant",
+      "firstSeenAt": "2026-11-04T18:35:08.751Z",
+      "lastSeenAt": "2026-11-04T18:35:08.751Z"
+    }
+  ]
 }

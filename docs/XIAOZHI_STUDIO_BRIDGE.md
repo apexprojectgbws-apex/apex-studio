@@ -10,7 +10,7 @@ This integration adds a private, server-to-server path for a **self-hosted** Xia
 - A read-only XiaoZhi memory mirror under **Memory & notes**. A memory appears only after the XiaoZhi server sends a `memory_saved` or `memory_updated` event.
 - Separate storage for APEX's own memory and XiaoZhi's mirrored memory.
 
-The bridge stores event data in `data/state.json`. It retains the latest 10,000 events and up to 5,000 mirrored memory records. This JSON store is suitable for a local school project and modest testing, not a large multi-user production deployment.
+The bridge stores event data in `data/state.json`. It retains the latest 10,000 events and up to 5,000 mirrored memory records. This JSON store is suitable for a local school project and modest testing, not a large multi-user production deployment. Conversation identity is scoped by both `deviceId` and `conversationId`, because two devices can reuse the same session ID. The Conversations page loads 50 sessions per page. The Metrics summary cards respect the selected time range; the All retained events chart intentionally displays the most recent 14 days.
 
 ## 1. Configure the Studio token
 
@@ -171,3 +171,33 @@ The Studio side is implemented, but the XiaoZhi server has not yet been modified
 Those callback names and memory interfaces depend on the exact XiaoZhi server revision and deployment variant. Do not paste guessed hooks into the server. Once the self-hosted server repository is on the laptop, share its ZIP or the relevant source files and the hook locations can be wired to this helper.
 
 The public `xiaozhi.me` account alone cannot send these events to Studio through this integration. This path is for a self-hosted XiaoZhi server that you control.
+
+
+## 7. Verify Conversations and Metrics before/after deployment
+
+From the APEX Studio folder, run the isolated integration suite:
+
+```text
+npm run check
+npm run test:xiaozhi
+```
+
+This starts a temporary local server with temporary test data. It verifies authentication, allowed-origin CORS, per-device token isolation, validation, duplicate suppression, device-scoped conversation grouping, paging, the 24h/7d/30d/all metrics, latency calculations, and persistence after a server restart. It does not change your real `data/state.json`.
+
+After deploying the backend, run the read-only verifier from Command Prompt:
+
+```text
+set APEX_VERIFY_URL=https://YOUR-RENDER-SERVICE.onrender.com
+set APEX_VERIFY_PASSWORD=YOUR_RENDER_ACCESS_PASSWORD
+node scripts/verify.js
+```
+
+For Firebase Hosting with Render as the backend, also set:
+
+```text
+set APEX_VERIFY_ORIGIN=https://YOUR-PROJECT-ID.web.app
+set APEX_VERIFY_SITE_URL=https://YOUR-PROJECT-ID.web.app
+node scripts/verify.js
+```
+
+The remote verifier signs in using APEX's browser-session login and checks the protected Conversations and Metrics APIs. With the Firebase variables set, it also checks the deployed frontend, its backend URL, and the CORS preflight. It does not insert test transcripts into live data. The isolated `npm run test:xiaozhi` suite is the write-path test; run it locally before every deployment.

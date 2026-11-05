@@ -1,18 +1,47 @@
 const base = process.env.APEX_VERIFY_URL || 'http://127.0.0.1:4173';
 
-// If the server is password protected, run:  set APEX_VERIFY_PASSWORD=yourpassword  (Command Prompt)
-const authHeaders = process.env.APEX_VERIFY_PASSWORD
-  ? { Authorization: 'Basic ' + Buffer.from(`${process.env.APEX_VERIFY_USER || 'apex'}:${process.env.APEX_VERIFY_PASSWORD}`).toString('base64') }
-  : {};
-
+// If the server is password protected, run: set APEX_VERIFY_PASSWORD=yourpassword
+// The app uses a short-lived browser session token, not HTTP Basic authentication.
+let authHeaders = {};
+const verifyOrigin = process.env.APEX_VERIFY_ORIGIN || '';
 async function get(path) {
-  const response = await fetch(`${base}${path}`, { headers: authHeaders });
+  const response = await fetch(`${base}${path}`, { headers: { ...(verifyOrigin ? { Origin: verifyOrigin } : {}), ...authHeaders } });
   if (!response.ok) throw new Error(`${path} returned HTTP ${response.status}`);
   return response;
+}
+async function signInForVerification() {
+  const password = process.env.APEX_VERIFY_PASSWORD;
+  if (!password) return;
+  const response = await fetch(`${base}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(verifyOrigin ? { Origin: verifyOrigin } : {}) },
+    body: JSON.stringify({
+      password,
+      deviceId: `apex_verify_${process.pid}_device`,
+      deviceName: 'APEX deployment verification',
+      deviceType: 'desktop',
+      browser: 'Node verification script',
+      platform: process.platform,
+    }),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || !payload.token) throw new Error(`Verification sign-in failed: ${payload.error || response.status}`);
+  authHeaders = { Authorization: `Bearer ${payload.token}` };
 }
 
 async function main() {
   console.log(`Checking APEX Studio at ${base}`);
+  await signInForVerification();
+  if (verifyOrigin) {
+    const preflight = await fetch(`${base}/api/xiaozhi/conversations`, {
+      method: 'OPTIONS',
+      headers: { Origin: verifyOrigin, 'Access-Control-Request-Method': 'GET', 'Access-Control-Request-Headers': 'authorization' },
+    });
+    if (preflight.status !== 204 || preflight.headers.get('access-control-allow-origin') !== verifyOrigin) {
+      throw new Error('The deployed backend did not allow the configured frontend origin. Check APEX_ALLOWED_ORIGINS.');
+    }
+    console.log('✓ Deployed frontend CORS preflight');
+  }
   const healthResponse = await get('/api/health');
   const health = await healthResponse.json();
   if (health.status !== 'online') throw new Error('Backend health did not report online.');
@@ -29,10 +58,37 @@ async function main() {
   if ('xiaozhiEvents' in state || 'xiaozhiMemories' in state) throw new Error('The general workspace endpoint should not send the full voice archive on every refresh.');
   console.log('✓ XiaoZhi status route and voice archive separation');
 
+  const conversations = await (await get('/api/xiaozhi/conversations?limit=10&offset=0')).json();
+  if (!Array.isArray(conversations.conversations) || !Number.isInteger(conversations.total) || !Number.isInteger(conversations.retainedEvents) || !Number.isInteger(conversations.limit) || !Number.isInteger(conversations.offset) || typeof conversations.hasMore !== 'boolean') {
+    throw new Error('Conversations API response shape is incomplete.');
+  }
+  const expectedRanges = ['24h', '7d', '30d', 'all'];
+  for (const range of expectedRanges) {
+    const metrics = await (await get(`/api/xiaozhi/metrics?range=${range}`)).json();
+    for (const key of ['eventCount', 'userMessages', 'assistantMessages', 'messageCount', 'conversationCount', 'measuredTurns', 'errorEvents']) {
+      if (!Number.isInteger(metrics[key]) || metrics[key] < 0) throw new Error(`Metrics ${range} response has an invalid ${key}.`);
+    }
+    if (!Array.isArray(metrics.daily) || !metrics.daily.length || metrics.range !== range) throw new Error(`Metrics ${range} chart data is missing or mismatched.`);
+  }
+  console.log('✓ Conversations API and Metrics API (24h / 7d / 30d / all)');
+
   const html = await (await get('/')).text();
   if (!html.includes('APEX Studio') || !html.includes('/js/app.js')) throw new Error('App shell could not be found.');
   if (!html.includes('app.css?v=') || !html.includes('max-width:28px')) throw new Error('Cache-safe, size-bounded logo markup is missing.');
   console.log('✓ Main HTML page');
+
+  if (process.env.APEX_VERIFY_SITE_URL) {
+    const siteBase = process.env.APEX_VERIFY_SITE_URL.replace(/\/$/, '');
+    const site = await fetch(siteBase);
+    if (!site.ok) throw new Error(`Deployed frontend returned HTTP ${site.status}.`);
+    const siteHtml = await site.text();
+    if (!siteHtml.includes('APEX Studio') || !siteHtml.includes('/js/app.js')) throw new Error('Deployed frontend HTML is missing the APEX app shell.');
+    const siteConfig = await fetch(`${siteBase}/config.js`);
+    if (!siteConfig.ok) throw new Error('Deployed frontend config.js could not be loaded.');
+    const configText = await siteConfig.text();
+    if (!configText.includes(base)) throw new Error('Deployed frontend config.js does not point to the backend being verified.');
+    console.log('✓ Deployed Firebase frontend and backend URL configuration');
+  }
 
   const missingAsset = await fetch(`${base}/assets/this-file-should-not-exist.js`, { headers: authHeaders });
   if (missingAsset.status !== 404) throw new Error('Missing static assets must return HTTP 404.');
@@ -42,7 +98,7 @@ async function main() {
   if (!css.includes('@font-face') || !css.includes('Bebas Neue') || !css.includes('Anurati') || !css.includes('font-size: 14px') || !/\.side-card-title\s*\{\s*font-size:\s*14px/.test(css) || !css.includes('max-width: 28px')) throw new Error('Logo bounds, readable side-panel typography, or local fonts are missing.');
   if (!css.includes('.side-card-head .panel-meta') || !css.includes('.nav-item::before') || !css.includes('prefers-reduced-motion')) throw new Error('Sidebar alignment or accessible motion styling is missing.');
   if (!css.includes('html[data-theme=\"dark\"]') || !/scrollbar-color:\s*rgba/.test(css) || !css.includes('.theme-options') || !/appearance:\s*none/.test(css)) throw new Error('Theme switching, refined dropdowns, or translucent scrollbars are missing.');
-  if (!css.includes('.xio-conversation-layout') || !css.includes('.xio-metric-grid') || !css.includes('.xio-memory-item')) throw new Error('XiaoZhi dashboard styles are missing.');
+  if (!css.includes('.xio-conversation-layout') || !css.includes('.xio-metric-grid') || !css.includes('.xio-memory-item') || !css.includes('.xio-pagination')) throw new Error('XiaoZhi dashboard styles are missing.');
   console.log('✓ Styles, readable typography, theme palettes, XiaoZhi dashboards, dropdowns, and supplied fonts');
 
   for (const assetPath of ['/assets/apex-logo-black.png', '/assets/apex-logo-white.png']) {
@@ -65,6 +121,8 @@ async function main() {
   if (!apiJs.includes('/api/xiaozhi/conversations') || !apiJs.includes('/api/xiaozhi/metrics') || !apiJs.includes('/api/xiaozhi/memories')) throw new Error('XiaoZhi dashboard APIs are missing.');
   if (!js.includes('revoke-device') || !js.includes('logout-others')) throw new Error('Device session management actions are missing.');
   if (!js.includes('XiaoZhi memory') || !js.includes('show-xiaozhi-setup')) throw new Error('XiaoZhi memory mirror or setup guide is missing.');
+  if (!js.includes('xiaozhi-conversations-next') || !js.includes('xiaozhi-conversations-prev') || !js.includes('Showing ${firstShown}')) throw new Error('Conversation pagination controls are missing.');
+  if (!js.includes('The summary cards include all retained events')) throw new Error('All-time metrics chart scope is not explained.');
   console.log('✓ Frontend JavaScript, SVG icon system, Devices, Connections, Settings and XiaoZhi interactions');
 
   const mark = await (await get('/assets/fonts/BebasNeue-Regular.ttf')).arrayBuffer();

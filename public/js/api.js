@@ -68,7 +68,7 @@ export const api = {
   logout: async () => { try { await request('/api/auth/logout', { method: 'POST', body: '{}' }); } finally { saveToken(''); } },
   health: () => request('/api/health'),
   xiaozhiStatus: () => request('/api/xiaozhi/status'),
-  xiaozhiConversations: () => request('/api/xiaozhi/conversations?limit=100'),
+  xiaozhiConversations: (offset = 0) => request(`/api/xiaozhi/conversations?limit=50&offset=${Math.max(0, Number(offset) || 0)}`),
   xiaozhiMetrics: (range = '7d') => request(`/api/xiaozhi/metrics?range=${encodeURIComponent(range)}`),
   xiaozhiMemories: () => request('/api/xiaozhi/memories'),
   state: () => request('/api/state'),

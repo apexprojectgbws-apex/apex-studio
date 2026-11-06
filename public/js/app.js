@@ -296,9 +296,7 @@ function renderChatMessage(message) {
 function chatSuggestions() {
   return `<div class="suggestion-row"><button class="suggestion-chip" data-prompt="Help me plan the next three steps for APEX.">Plan the APEX build</button><button class="suggestion-chip" data-prompt="Add a task to test the ESP32-S3 microphone wiring">Create a task</button><button class="suggestion-chip" data-prompt="Calculate (12 + 8) / 4">Try a calculation</button><button class="suggestion-chip" data-prompt="help">Show demo commands</button></div>`;
 }
-const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
-const STT_LANG_KEY = 'apex-stt-lang';
-const stt = { rec: null, active: false, base: '' };
+// Speech recognition engine (stt state + helpers) lives further down, right before sendChat.
 function renderAssistant() {
   if (!ui.chat.length) {
     ui.chat = [{ id: 'greeting', role: 'assistant', content: `Hey, I'm APEX. ${ui.health?.aiConfigured ? 'The AI key is configured, so I can use your connected model and local tools.' : 'I’m ready to help. Demo mode is active, so try a small command or connect an AI API key in Settings.'}\n\nI can organise tasks, create reminders, do basic calculations, and keep project notes. Nothing here can purchase items or make calls.` , at: new Date().toISOString() }];
@@ -529,71 +527,174 @@ async function refreshWorkspace({ quiet = true, preserveFocus = false } = {}) {
 }
 
 // ---- Speech-to-text (browser Web Speech API; no backend needed) ----
+// The engine keeps dictation alive until the user explicitly stops it. Chrome ends
+// recognition sessions on its own after silence timeouts, network blips, or
+// "no-speech" events, so every session end triggers an immediate restart while
+// the user has not clicked the stop (red) button.
+const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
+const STT_LANG_KEY = 'apex-stt-lang';
+const stt = {
+  rec: null,          // the live recognition session (recreated on every restart)
+  active: false,      // true from the moment the user starts until they stop; drives the red button
+  userStop: false,    // set only when the user (or app logic) explicitly stops dictation
+  fatal: false,       // unrecoverable error (mic blocked, no device, bad language)
+  base: '',           // text already in the box when dictation started (plus manual edits)
+  finalText: '',      // finalized words from all previous recognition sessions
+  sessionFinal: '',   // finalized words from the current recognition session
+  restartTimer: null, // pending auto-restart (also used as a short debounce)
+  netWarned: false,   // show the offline toast once per dictation run, not on every retry
+};
+function sttLang() {
+  try { return localStorage.getItem(STT_LANG_KEY) || navigator.language || 'en-IN'; } catch { return navigator.language || 'en-IN'; }
+}
+// Join transcript segments with exactly one space so words never glue together.
+function joinSegments(...parts) {
+  return parts.map((part) => String(part ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean).join(' ');
+}
+// Light polish for readability: start a new dictated segment with a capital when
+// it follows sentence punctuation or begins the dictation.
+function polishSegment(segment, previous) {
+  let text = String(segment ?? '');
+  if (!text) return text;
+  const prev = String(previous ?? '').trimEnd();
+  const needsCapital = !prev || /[.!?…]["')\]]?$/.test(prev);
+  if (needsCapital && /^[a-z]/.test(text)) text = text.charAt(0).toUpperCase() + text.slice(1);
+  return text;
+}
 function setMicState(listening) {
   const button = $('#micButton');
   if (button) {
     button.classList.toggle('listening', listening);
     button.setAttribute('aria-pressed', listening ? 'true' : 'false');
     button.setAttribute('aria-label', listening ? 'Stop dictation' : 'Start dictation');
+    button.title = listening ? `Listening (${sttLang()}) — click to stop` : `Dictate with your voice (${sttLang()})`;
     button.innerHTML = svgIcon(listening ? 'stopsq' : 'mic', 18);
   }
   const input = $('#chatInput');
-  if (input) input.placeholder = listening ? 'Listening… speak now' : 'Ask anything, or tell APEX what to do…';
+  if (input) input.placeholder = listening ? 'Listening… speak now (click the red button to stop)' : 'Ask anything, or tell APEX what to do…';
+}
+function composeSttField(interim = '') {
+  const field = $('#chatInput');
+  if (!field || field.disabled) return;
+  const next = joinSegments(stt.base, stt.finalText, stt.sessionFinal, interim);
+  if (field.value === next) return;
+  field.value = next;
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+  field.scrollTop = field.scrollHeight;
 }
 function stopListening() {
-  if (!stt.rec) return;
-  try { stt.rec.stop(); } catch { /* already stopped */ }
+  clearTimeout(stt.restartTimer);
+  stt.restartTimer = null;
+  stt.userStop = true;
+  if (stt.rec) { const rec = stt.rec; stt.rec = null; try { rec.onresult = null; rec.onerror = null; rec.onend = null; rec.stop(); } catch { /* already stopped */ } }
+  stt.active = false;
+  setMicState(false);
+  const field = $('#chatInput');
+  if (field && !field.disabled) { field.focus(); field.setSelectionRange(field.value.length, field.value.length); }
 }
 function startListening() {
-  if (!SpeechRecognitionAPI) { notifyToast('Voice input needs Chrome or Edge. This browser does not support it.', 'error', 5500); return; }
+  if (!SpeechRecognitionAPI) {
+    notifyToast('Voice input needs Chrome or Edge — this browser has no built-in speech service. You can still type your message.', 'error', 6000);
+    return;
+  }
   const input = $('#chatInput');
   if (!input || input.disabled || stt.active) return;
-  let lang = 'en-IN';
-  try { lang = localStorage.getItem(STT_LANG_KEY) || navigator.language || 'en-IN'; } catch { lang = navigator.language || 'en-IN'; }
+  stt.userStop = false;
+  stt.fatal = false;
+  stt.netWarned = false;
+  stt.active = true;
+  stt.base = input.value;
+  stt.finalText = '';
+  stt.sessionFinal = '';
+  setMicState(true);
+  notifyToast(`Listening in ${sttLang()}. Click the red button when you are done.`, 'success', 2600);
+  spinRecognition();
+}
+// Creates one recognition session. When Chrome ends it (silence timeout, network
+// hiccup, no-speech), onend restarts a fresh session while keeping every word
+// already finalized, so the mic only stops when the user clicks the red button.
+function spinRecognition() {
+  if (!stt.active || stt.userStop || stt.fatal) return;
+  const field = $('#chatInput');
+  if (!field || field.disabled) { stopListening(); return; }
   const rec = new SpeechRecognitionAPI();
-  rec.lang = lang;
+  rec.lang = sttLang();
   rec.continuous = true;
   rec.interimResults = true;
   rec.maxAlternatives = 1;
-  stt.base = input.value && !/\s$/.test(input.value) ? `${input.value} ` : input.value;
-  rec.onstart = () => { stt.active = true; setMicState(true); };
+  rec.onstart = () => { if (stt.rec === rec) setMicState(true); };
   rec.onresult = (event) => {
-    let finalText = '';
+    if (stt.rec !== rec) return;
+    let sessionFinal = '';
     let interimText = '';
     for (let i = 0; i < event.results.length; i += 1) {
-      const piece = event.results[i][0].transcript;
-      if (event.results[i].isFinal) finalText += piece; else interimText += piece;
+      const piece = event.results[i][0]?.transcript ?? '';
+      if (event.results[i].isFinal) sessionFinal += piece; else interimText += piece;
     }
-    const field = $('#chatInput');
-    if (!field) return;
-    field.value = stt.base + (finalText + interimText).replace(/^\s+/, '');
-    field.dispatchEvent(new Event('input', { bubbles: true }));
-    field.scrollTop = field.scrollHeight;
-    setMicState(true);
+    stt.sessionFinal = polishSegment(sessionFinal, joinSegments(stt.base, stt.finalText));
+    composeSttField(interimText);
   };
   rec.onerror = (event) => {
-    if (event.error === 'not-allowed' || event.error === 'service-not-allowed') notifyToast('Microphone is blocked. Click the lock icon in the address bar, allow Microphone, then try again.', 'error', 7000);
-    else if (event.error === 'audio-capture') notifyToast('No microphone was found. Plug one in and try again.', 'error', 5500);
-    else if (event.error === 'network') notifyToast('Voice input needs an internet connection.', 'error', 5500);
-    else if (event.error === 'language-not-supported') notifyToast('That speech language is not supported by this browser.', 'error', 5500);
-    // "no-speech" and "aborted" are normal and stay silent.
+    if (stt.rec !== rec) return;
+    const error = event.error;
+    if (error === 'not-allowed' || error === 'service-not-allowed') {
+      notifyToast('Microphone is blocked. Click the lock icon in the address bar, allow Microphone, then try again.', 'error', 7000);
+      stt.fatal = true;
+    } else if (error === 'audio-capture') {
+      notifyToast('No microphone was found. Plug one in and try again.', 'error', 5500);
+      stt.fatal = true;
+    } else if (error === 'language-not-supported') {
+      notifyToast('That speech language is not supported by this browser.', 'error', 5500);
+      stt.fatal = true;
+    } else if (error === 'network' && !stt.netWarned) {
+      notifyToast('Voice input needs an internet connection. Retrying automatically…', 'error', 5500);
+      stt.netWarned = true;
+    }
+    // "no-speech" and "aborted" are normal in continuous mode: onend restarts the session.
   };
   rec.onend = () => {
-    stt.active = false;
+    if (stt.rec !== rec) return;
     stt.rec = null;
-    setMicState(false);
-    const field = $('#chatInput');
-    if (field && !field.disabled) { field.focus(); field.setSelectionRange(field.value.length, field.value.length); }
+    // Fold this session's final words into the permanent transcript so a restart
+    // (or the user clicking stop) can never lose them.
+    stt.finalText = joinSegments(stt.finalText, stt.sessionFinal);
+    stt.sessionFinal = '';
+    if (stt.userStop || stt.fatal) { stopListening(); return; }
+    // Chrome ended the session by itself — restart it right away. Dictation only
+    // stops when the user clicks the red button.
+    scheduleSttRestart(150);
   };
   stt.rec = rec;
-  try { rec.start(); } catch { stt.rec = null; notifyToast('Could not start the microphone. Try again.', 'error', 4500); }
+  try {
+    rec.start();
+  } catch {
+    // start() throws InvalidStateError when called too soon after a stop — retry shortly.
+    stt.rec = null;
+    scheduleSttRestart(400);
+  }
+}
+function scheduleSttRestart(delay) {
+  clearTimeout(stt.restartTimer);
+  stt.restartTimer = window.setTimeout(() => {
+    stt.restartTimer = null;
+    if (stt.active && !stt.userStop && !stt.fatal) spinRecognition();
+  }, delay);
 }
 function toggleListening() { if (stt.active) stopListening(); else startListening(); }
+// If the tab was backgrounded, Chrome may have suspended the session; make sure a
+// session is running again as soon as the user comes back.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && stt.active && !stt.userStop && !stt.fatal && !stt.rec && !stt.restartTimer) spinRecognition();
+});
 
 async function sendChat(text) {
-  stopListening();
   const content = String(text ?? $('#chatInput')?.value ?? '').trim();
+  // An empty send must not kill an ongoing dictation.
   if (!content || ui.chatSending) return;
+  stopListening();
+  stt.base = '';
+  stt.finalText = '';
+  stt.sessionFinal = '';
   if (!ui.chat.length) ui.chat.push({ id: 'greeting', role: 'assistant', content: 'Hey, I’m APEX. Ask me a question or tell me what you would like to organise.', at: new Date().toISOString() });
   ui.chat.push({ id: crypto.randomUUID(), role: 'user', content, at: new Date().toISOString() });
   ui.chatSending = true;
@@ -640,13 +741,20 @@ function newMemoryModal() {
   showModal('Save a memory', `<form id="memoryForm" data-form="memory"><div class="field"><label for="memoryContent">What should APEX remember?</label><textarea id="memoryContent" name="content" maxlength="500" required placeholder="A preference or fact you want APEX to remember…"></textarea></div><div class="notice"><span>◎</span><div>This memory will be saved to the local workspace and will remain visible under Memory & notes. Do not save a password or API key.</div></div><div class="modal-form-actions"><button class="button" type="button" data-action="close-modal">Cancel</button><button class="button primary" type="submit">Save memory ${svgIcon('upright', 13)}</button></div></form>`);
 }
 function profileModal() {
-  showModal('Workspace profile', `<div class="notice"><span>◉</span><div><strong>APEX Studio / Local instance</strong><br>Version 1.4.0. Data is stored on this computer. Current mode: <strong>${ui.health?.aiConfigured ? 'Live AI key configured' : 'Demo mode'}</strong>.</div></div><div class="divider"></div><div class="button-row" style="justify-content:stretch"><button class="button full-width" data-page="connections" data-action="close-modal">Connections</button><button class="button primary full-width" data-page="settings" data-action="close-modal">Settings ${svgIcon('upright', 13)}</button></div>`);
+  showModal('Workspace profile', `<div class="notice"><span>◉</span><div><strong>APEX Studio / Local instance</strong><br>Version 1.4.3. Data is stored on this computer. Current mode: <strong>${ui.health?.aiConfigured ? 'Live AI key configured' : 'Demo mode'}</strong>.</div></div><div class="divider"></div><div class="button-row" style="justify-content:stretch"><button class="button full-width" data-page="connections" data-action="close-modal">Connections</button><button class="button primary full-width" data-page="settings" data-action="close-modal">Settings ${svgIcon('upright', 13)}</button></div>`);
 }
 
 async function handleSubmit(event) {
-  const form = event.target.closest('form[data-form]');
+  const form = event.target.closest('form');
   if (!form) return;
+  // Every in-app form is handled in JavaScript, so native submission (page reload) must never run.
   event.preventDefault();
+  if (form.id === 'chatForm') {
+    const field = $('#chatInput');
+    if (field && !field.disabled) await sendChat(field.value);
+    return;
+  }
+  if (!form.dataset.form) return;
   const data = new FormData(form);
   const button = $('button[type="submit"]', form);
   try {
@@ -920,6 +1028,17 @@ MAIN.addEventListener('input', (event) => {
     const textarea = event.target;
     textarea.style.height = 'auto';
     textarea.style.height = `${Math.min(textarea.scrollHeight, 130)}px`;
+    // The user typed or pasted while dictation is running: keep their edit and
+    // re-baseline the recognizer so the next spoken words append to the edited text
+    // instead of overwriting it.
+    if (stt.active && event.isTrusted) {
+      stt.base = textarea.value;
+      stt.finalText = '';
+      stt.sessionFinal = '';
+      if (stt.rec) { const rec = stt.rec; stt.rec = null; try { rec.onresult = null; rec.onerror = null; rec.onend = null; rec.stop(); } catch { /* session already ended */ } }
+      clearTimeout(stt.restartTimer);
+      stt.restartTimer = window.setTimeout(() => { stt.restartTimer = null; if (stt.active && !stt.userStop && !stt.fatal) spinRecognition(); }, 450);
+    }
   }
 });
 MAIN.addEventListener('click', (event) => { if (event.target.closest('#micButton')) toggleListening(); });

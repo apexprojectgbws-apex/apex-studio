@@ -66,6 +66,12 @@
   "memories": [],
   "activity": [
     {
+      "id": "8880515e-dbdb-479d-ad7f-883353a63a9a",
+      "type": "chat",
+      "message": "Groq AI conversation turn completed.",
+      "at": "2026-11-06T15:30:53.633Z"
+    },
+    {
       "id": "b1c05a85-85f8-4691-8dfa-be0d8c38e021",
       "type": "xiaozhi",
       "message": "Received 4 XiaoZhi events from APEX Voice Assistant.",

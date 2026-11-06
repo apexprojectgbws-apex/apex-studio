@@ -85,6 +85,8 @@ function escapeHtml(value = '') {
 }
 
 const SVG_PATHS = {
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>',
+  stopsq: '<rect x="7" y="7" width="10" height="10" rx="2"/>',
   arrowup: '<path d="M12 19V5M6 11l6-6 6 6"/>',
   musicoff: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/><path d="M3 3l18 18"/>',
   calc: '<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M8.5 8h7M8.5 12.5h2M13.5 12.5h2M8.5 16.5h2M13.5 16.5h2"/>',
@@ -226,6 +228,7 @@ function setPage(page, { updateHash = true } = {}) {
   MAIN.classList.remove('page-enter');
   void MAIN.offsetWidth;
   MAIN.classList.add('page-enter');
+  if (page !== ui.page) stopListening();
   ui.page = page;
   if (updateHash && location.hash !== `#${page}`) history.replaceState(null, '', `#${page}`);
   sidebar.classList.remove('open');
@@ -293,6 +296,9 @@ function renderChatMessage(message) {
 function chatSuggestions() {
   return `<div class="suggestion-row"><button class="suggestion-chip" data-prompt="Help me plan the next three steps for APEX.">Plan the APEX build</button><button class="suggestion-chip" data-prompt="Add a task to test the ESP32-S3 microphone wiring">Create a task</button><button class="suggestion-chip" data-prompt="Calculate (12 + 8) / 4">Try a calculation</button><button class="suggestion-chip" data-prompt="help">Show demo commands</button></div>`;
 }
+const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
+const STT_LANG_KEY = 'apex-stt-lang';
+const stt = { rec: null, active: false, base: '' };
 function renderAssistant() {
   if (!ui.chat.length) {
     ui.chat = [{ id: 'greeting', role: 'assistant', content: `Hey, I'm APEX. ${ui.health?.aiConfigured ? 'The AI key is configured, so I can use your connected model and local tools.' : 'I’m ready to help. Demo mode is active, so try a small command or connect an AI API key in Settings.'}\n\nI can organise tasks, create reminders, do basic calculations, and keep project notes. Nothing here can purchase items or make calls.` , at: new Date().toISOString() }];
@@ -303,7 +309,7 @@ function renderAssistant() {
   return `${pageHead('assistant', `<button class="button" data-action="clear-chat"><span class="button-icon">${svgIcon('refresh', 15)}</span> New conversation</button>`)}
   <div class="assistant-layout"><section class="chat-panel"><div class="chat-panel-head"><div class="assistant-profile"><div class="assistant-avatar"><img src="/assets/apex-logo-white.png" alt="APEX" /></div><div><div class="assistant-name">APEX ASSISTANT</div><div class="assistant-status ${ui.health?.aiConfigured ? 'is-live' : ''}"><span class="live-indicator"></span>${ui.health?.aiConfigured ? 'AI key configured · tool access enabled' : 'Demo mode · local actions only'}</div></div></div><div class="chat-head-actions"><button class="icon-button tiny" data-action="scroll-chat-bottom" aria-label="Scroll to latest message">${svgIcon('arrowdown', 16)}</button><button class="icon-button tiny" data-action="clear-chat" aria-label="New conversation">${svgIcon('plus', 16)}</button></div></div>
   <div class="chat-scroll" id="chatScroll"><div class="chat-date-line">SESSION / ${escapeHtml(new Intl.DateTimeFormat('en-US', { month: 'short', day: '2-digit', year: 'numeric' }).format(new Date()).toUpperCase())}</div>${ui.chat.map(renderChatMessage).join('')}${ui.chatSending ? '<div class="typing-row" id="typingRow"><span class="message-avatar"><img src="/assets/apex-logo-white.png" alt="" /></span><span>APEX is working</span><span class="typing-dots"><i></i><i></i><i></i></span></div>' : ''}</div>
-  ${chatSuggestions()}<div class="chat-composer-wrap"><form id="chatForm"><div class="chat-composer"><textarea id="chatInput" rows="1" aria-label="Message APEX" placeholder="Ask anything, or tell APEX what to do…" ${ui.chatSending ? 'disabled' : ''}></textarea><button class="send-button" id="sendButton" type="submit" aria-label="Send message" ${ui.chatSending ? 'disabled' : ''}>${svgIcon('arrowup', 18)}</button></div><div class="composer-foot"><span>ENTER TO SEND <span class="kbd">SHIFT</span> + <span class="kbd">ENTER</span> FOR NEW LINE</span><span><strong>${ui.health?.aiConfigured ? 'LIVE AI' : 'DEMO MODE'}</strong> · YOUR DATA STAYS LOCAL</span></div></form></div></section>
+  ${chatSuggestions()}<div class="chat-composer-wrap"><form id="chatForm"><div class="chat-composer"><textarea id="chatInput" rows="1" aria-label="Message APEX" placeholder="Ask anything, or tell APEX what to do…" ${ui.chatSending ? 'disabled' : ''}></textarea><button class="mic-button${stt.active ? ' listening' : ''}" id="micButton" type="button" title="Dictate with your voice (uses your browser's speech service)" aria-label="${stt.active ? 'Stop dictation' : 'Start dictation'}" aria-pressed="${stt.active ? 'true' : 'false'}" ${ui.chatSending ? 'disabled' : ''}>${svgIcon(stt.active ? 'stopsq' : 'mic', 18)}</button><button class="send-button" id="sendButton" type="submit" aria-label="Send message" ${ui.chatSending ? 'disabled' : ''}>${svgIcon('arrowup', 18)}</button></div><div class="composer-foot"><span>ENTER TO SEND <span class="kbd">SHIFT</span> + <span class="kbd">ENTER</span> FOR NEW LINE</span><span><strong>${ui.health?.aiConfigured ? 'LIVE AI' : 'DEMO MODE'}</strong> · YOUR DATA STAYS LOCAL</span></div></form></div></section>
   <aside class="chat-side"><section class="side-card"><div class="side-card-head"><h3 class="side-card-title">What APEX can do</h3><span class="panel-meta">TOOLS / 07</span></div><div class="side-card-body"><div class="tool-list"><div class="tool-row"><span class="tool-icon">${svgIcon('tasks', 18)}</span><div><strong>Organise tasks</strong><small>Create, list, and update work items.</small></div></div><div class="tool-row"><span class="tool-icon">${svgIcon('reminders', 18)}</span><div><strong>Manage reminders</strong><small>Schedule a future nudge and mark it done.</small></div></div><div class="tool-row"><span class="tool-icon">${svgIcon('calc', 18)}</span><div><strong>Calculate</strong><small>Run safe arithmetic without executing code.</small></div></div><div class="tool-row"><span class="tool-icon">${svgIcon('notes', 18)}</span><div><strong>Save project notes</strong><small>Keep details in your local workspace.</small></div></div><div class="tool-row"><span class="tool-icon">${svgIcon('shield', 18)}</span><div><strong>Opt-in memory</strong><small>Only saves a fact when you ask.</small></div></div></div></div></section>
   <section class="side-card"><div class="side-card-head"><h3 class="side-card-title">Workspace context</h3><span class="panel-meta">NOW</span></div><div class="side-card-body"><div class="side-stat-row"><span>Open tasks</span><strong>${openTasks().length}</strong></div><div class="side-stat-row"><span>Upcoming reminders</span><strong>${activeReminders().length}</strong></div><div class="side-stat-row"><span>Notes</span><strong>${state().notes.length}</strong></div><div class="side-stat-row"><span>Memory</span><strong>${settings.memoryEnabled ? 'ON' : 'OFF'}</strong></div><div class="side-stat-row"><span>Model</span><strong>${escapeHtml(settings.model || ui.health?.model || 'not set')}</strong></div></div></section>
   <div class="side-callout"><span class="eyebrow">NEXT MILESTONE</span><p>Get text chat and local tools reliable before moving into microphones, wake word, and audio.</p><button class="button" data-page="tasks">View build tasks ${svgIcon('arrow', 15)}</button></div></aside></div>`;
@@ -522,7 +528,70 @@ async function refreshWorkspace({ quiet = true, preserveFocus = false } = {}) {
   }
 }
 
+// ---- Speech-to-text (browser Web Speech API; no backend needed) ----
+function setMicState(listening) {
+  const button = $('#micButton');
+  if (button) {
+    button.classList.toggle('listening', listening);
+    button.setAttribute('aria-pressed', listening ? 'true' : 'false');
+    button.setAttribute('aria-label', listening ? 'Stop dictation' : 'Start dictation');
+    button.innerHTML = svgIcon(listening ? 'stopsq' : 'mic', 18);
+  }
+  const input = $('#chatInput');
+  if (input) input.placeholder = listening ? 'Listening… speak now' : 'Ask anything, or tell APEX what to do…';
+}
+function stopListening() {
+  if (!stt.rec) return;
+  try { stt.rec.stop(); } catch { /* already stopped */ }
+}
+function startListening() {
+  if (!SpeechRecognitionAPI) { notifyToast('Voice input needs Chrome or Edge. This browser does not support it.', 'error', 5500); return; }
+  const input = $('#chatInput');
+  if (!input || input.disabled || stt.active) return;
+  let lang = 'en-IN';
+  try { lang = localStorage.getItem(STT_LANG_KEY) || navigator.language || 'en-IN'; } catch { lang = navigator.language || 'en-IN'; }
+  const rec = new SpeechRecognitionAPI();
+  rec.lang = lang;
+  rec.continuous = true;
+  rec.interimResults = true;
+  rec.maxAlternatives = 1;
+  stt.base = input.value && !/\s$/.test(input.value) ? `${input.value} ` : input.value;
+  rec.onstart = () => { stt.active = true; setMicState(true); };
+  rec.onresult = (event) => {
+    let finalText = '';
+    let interimText = '';
+    for (let i = 0; i < event.results.length; i += 1) {
+      const piece = event.results[i][0].transcript;
+      if (event.results[i].isFinal) finalText += piece; else interimText += piece;
+    }
+    const field = $('#chatInput');
+    if (!field) return;
+    field.value = stt.base + (finalText + interimText).replace(/^\s+/, '');
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    field.scrollTop = field.scrollHeight;
+    setMicState(true);
+  };
+  rec.onerror = (event) => {
+    if (event.error === 'not-allowed' || event.error === 'service-not-allowed') notifyToast('Microphone is blocked. Click the lock icon in the address bar, allow Microphone, then try again.', 'error', 7000);
+    else if (event.error === 'audio-capture') notifyToast('No microphone was found. Plug one in and try again.', 'error', 5500);
+    else if (event.error === 'network') notifyToast('Voice input needs an internet connection.', 'error', 5500);
+    else if (event.error === 'language-not-supported') notifyToast('That speech language is not supported by this browser.', 'error', 5500);
+    // "no-speech" and "aborted" are normal and stay silent.
+  };
+  rec.onend = () => {
+    stt.active = false;
+    stt.rec = null;
+    setMicState(false);
+    const field = $('#chatInput');
+    if (field && !field.disabled) { field.focus(); field.setSelectionRange(field.value.length, field.value.length); }
+  };
+  stt.rec = rec;
+  try { rec.start(); } catch { stt.rec = null; notifyToast('Could not start the microphone. Try again.', 'error', 4500); }
+}
+function toggleListening() { if (stt.active) stopListening(); else startListening(); }
+
 async function sendChat(text) {
+  stopListening();
   const content = String(text ?? $('#chatInput')?.value ?? '').trim();
   if (!content || ui.chatSending) return;
   if (!ui.chat.length) ui.chat.push({ id: 'greeting', role: 'assistant', content: 'Hey, I’m APEX. Ask me a question or tell me what you would like to organise.', at: new Date().toISOString() });
@@ -853,6 +922,7 @@ MAIN.addEventListener('input', (event) => {
     textarea.style.height = `${Math.min(textarea.scrollHeight, 130)}px`;
   }
 });
+MAIN.addEventListener('click', (event) => { if (event.target.closest('#micButton')) toggleListening(); });
 MAIN.addEventListener('submit', handleSubmit);
 MAIN.addEventListener('click', handleClick);
 MAIN.addEventListener('change', handleChange);

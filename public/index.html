@@ -15,10 +15,16 @@
   <meta property="og:description" content="A local control room for your personal AI assistant." />
   <meta name="twitter:card" content="summary" />
   <meta name="twitter:title" content="APEX Studio — Personal AI workspace" />
-  <link rel="apple-touch-icon" href="/assets/apex-logo-black.png" />
+  <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
+  <link rel="apple-touch-icon" href="/assets/icons/apple-touch-icon.png" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="APEX" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <script>window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); window.__apexInstallPrompt = e; window.dispatchEvent(new Event('apex-install-ready')); }); window.addEventListener('appinstalled', function () { window.__apexInstallPrompt = null; window.dispatchEvent(new Event('apex-installed')); });</script>
   <title>APEX Studio — Personal AI workspace</title>
   <link rel="icon" href="/assets/apex-mark.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/css/app.css?v=20261109-v26-ui" />
+  <link rel="stylesheet" href="/css/app.css?v=20261109-v27-pwa" />
 </head>
 <body>
   <div class="app-shell" id="appShell">
@@ -53,7 +59,7 @@
         <div class="device-progress"><span></span></div>
         <button class="text-action" data-page="connections">View system status <span aria-hidden="true">↗</span></button>
       </div>
-      <div class="sidebar-footer"><span class="status-ring"></span><span id="sidebarStatus">All systems local</span><button class="sound-toggle" id="soundToggle" type="button" aria-label="Turn interface sounds off" aria-pressed="true" title="Interface sounds on"></button><span class="footer-version">v1.4.5</span></div>
+      <div class="sidebar-footer"><span class="status-ring"></span><span id="sidebarStatus">All systems local</span><button class="sound-toggle" id="soundToggle" type="button" aria-label="Turn interface sounds off" aria-pressed="true" title="Interface sounds on"></button><span class="footer-version">v1.4.6</span></div>
     </aside>
 
     <div class="main-column">
@@ -81,6 +87,6 @@
     </section>
   </div>
   <script src="/config.js"></script>
-  <script type="module" src="/js/app.js?v=20261109-v26-ui"></script>
+  <script type="module" src="/js/app.js?v=20261109-v27-pwa"></script>
 </body>
 </html>

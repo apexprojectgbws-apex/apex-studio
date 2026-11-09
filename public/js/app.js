@@ -87,6 +87,7 @@ function escapeHtml(value = '') {
 }
 
 const SVG_PATHS = {
+  download: '<path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/>',
   mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>',
   stopsq: '<rect x="7" y="7" width="10" height="10" rx="2"/>',
   arrowup: '<path d="M12 19V5M6 11l6-6 6 6"/>',
@@ -396,6 +397,65 @@ function renderConnections() {
   <section class="panel model-settings-panel"><div class="panel-head"><div><h2 class="panel-title">AI runtime settings</h2><span class="panel-meta">EFFECTIVE AFTER SAVE</span></div><span class="panel-meta">GROQ CHAT API</span></div><form id="modelForm" data-form="model"><div class="model-settings-content"><div><div class="field"><label for="modelSelect">Model ID</label><select id="modelSelect" name="model"><option value="openai/gpt-oss-120b" ${model === 'openai/gpt-oss-120b' ? 'selected' : ''}>GPT-OSS 120B — recommended</option><option value="openai/gpt-oss-20b" ${model === 'openai/gpt-oss-20b' ? 'selected' : ''}>GPT-OSS 20B — smaller</option><option value="qwen/qwen3.8-27b" ${model === 'qwen/qwen3.8-27b' ? 'selected' : ''}>Qwen 3.8 27B — alternative</option></select></div><div class="field"><label for="modelReasoning">Reasoning effort</label><select id="modelReasoning" name="reasoningEffort"><option value="low" ${(settings.reasoningEffort || 'low') === 'low' ? 'selected' : ''}>Low — faster replies</option><option value="medium" ${settings.reasoningEffort === 'medium' ? 'selected' : ''}>Medium — balanced</option><option value="high" ${settings.reasoningEffort === 'high' ? 'selected' : ''}>High — deeper reasoning</option></select></div><button class="button primary" type="submit">Save runtime settings ${svgIcon('check', 14)}</button><p class="settings-footnote">Model availability depends on your Groq account. These settings apply on the next assistant turn.</p></div><div><div class="eyebrow">CONNECT THE API</div><div class="api-key-steps"><div class="api-key-step"><div><strong>Create a private backend file</strong><span>Copy <code>.env.example</code> to a new file named <code>.env</code> inside the project folder.</span></div></div><div class="api-key-step"><div><strong>Add your Groq key</strong><span>Set <code>GROQ_API_KEY=your_key</code>. Keep it out of browser code and firmware.</span></div></div><div class="api-key-step"><div><strong>Restart and test</strong><span>Restart APEX Studio, return here, and select “Test connection”. APEX will not store the key in workspace data.</span></div></div><button class="button small" type="button" data-action="show-api-setup">Open setup guide ${svgIcon('external', 13)}</button></div></div></div></form></section>`;
 }
 
+// ---- Install web app (PWA) ----
+const INSTALL_DEVICES = {
+  windows: 'Windows PC', mac: 'Mac', linux: 'Linux / Chromebook', android: 'Android phone or tablet', ios: 'iPhone or iPad',
+};
+const INSTALL_STEPS = {
+  windows: ['Open APEX Studio in Chrome or Edge on that PC.', 'Click "Install on this device" here, or the install icon at the right end of the address bar.', 'Confirm "Install". APEX opens in its own window and is added to the Start menu; you can pin it to the taskbar.'],
+  mac: ['Open APEX Studio in Chrome or Edge on that Mac (Safari 17+ also works).', 'Chrome or Edge: click "Install on this device", or the install icon in the address bar. Safari: File → Add to Dock.', 'APEX opens in its own window and appears in Launchpad and the Dock.'],
+  linux: ['Open APEX Studio in Chrome, Chromium or Edge.', 'Click "Install on this device", or open the browser menu ⋮ → "Cast, save and share" → "Install page as app".', 'APEX opens in its own window and is added to your app launcher.'],
+  android: ['Open APEX Studio in Chrome on that phone or tablet.', 'Tap "Install on this device", or the menu ⋮ → "Install app" (or "Add to Home screen").', 'Tap Install. APEX appears on the home screen and opens full-screen like a normal app.'],
+  ios: ['Open APEX Studio in Safari on that iPhone or iPad. Other iOS browsers cannot install it unless they offer "Add to Home Screen".', 'Tap the Share button (square with an arrow), scroll down and tap "Add to Home Screen".', 'Tap Add. APEX appears on the home screen and opens full-screen.'],
+};
+function detectDevice() {
+  const ua = navigator.userAgent || '';
+  if (/iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1)) return 'ios';
+  if (/Android/i.test(ua)) return 'android';
+  if (/CrOS|Linux/i.test(ua) && !/Android/i.test(ua)) return 'linux';
+  if (/Macintosh|Mac OS X/i.test(ua)) return 'mac';
+  return 'windows';
+}
+function isInstalledApp() { return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true; }
+function installAddress() { return `${location.origin}/`; }
+function installCardInner() {
+  if (!ui.installDevice) ui.installDevice = detectDevice();
+  const here = detectDevice();
+  const chosen = INSTALL_DEVICES[ui.installDevice] ? ui.installDevice : here;
+  const sameDevice = chosen === here;
+  const canPrompt = Boolean(window.__apexInstallPrompt);
+  const localOnly = /^(localhost|127\.|\[::1\]|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname);
+  const options = Object.entries(INSTALL_DEVICES).map(([key, label]) => `<option value="${key}" ${key === chosen ? 'selected' : ''}>${label}${key === here ? ' (this device)' : ''}</option>`).join('');
+  let status;
+  let action = '';
+  if (sameDevice && isInstalledApp()) {
+    status = '<span class="status-pill">INSTALLED</span><span class="install-note">APEX Studio is already running as an installed app on this device.</span>';
+  } else if (sameDevice && canPrompt) {
+    status = '<span class="status-pill">READY</span><span class="install-note">One-click install is available in this browser.</span>';
+    action = `<button class="button primary" data-action="install-app">${svgIcon('download', 14)} Install on this device</button>`;
+  } else if (sameDevice && chosen === 'ios') {
+    status = '<span class="install-note">iPhone and iPad install from the Share menu. Follow the steps below.</span>';
+  } else if (sameDevice) {
+    status = `<span class="install-note">${window.isSecureContext ? 'This browser did not offer one-click install (it may already be installed, or the browser does not support it). Use the steps below, or open the site in Chrome or Edge.' : 'Installing needs a secure address (https). Open the deployed site instead of this address.'}</span>`;
+  } else {
+    status = `<span class="install-note">An app is installed on the device itself, and a website cannot install itself onto another device from here. Open the address below on your ${INSTALL_DEVICES[chosen]} and follow the steps.</span>`;
+  }
+  const warning = localOnly ? `<div class="install-warning">This address (${escapeHtml(location.host)}) only works on this computer or network. To install APEX on other devices, deploy the site and open its https address there.</div>` : '';
+  const share = navigator.share ? `<button class="button small" data-action="share-install-link">Share</button>` : '';
+  return `<span class="eyebrow">07 / INSTALL</span><h3>Install web app</h3><p>Install APEX Studio as an app with its own window and icon, on the devices you choose. It opens like a normal app, without the browser address bar.</p>
+  <div class="field"><label for="installDevice">Install on</label><select id="installDevice">${options}</select></div>
+  <div class="install-status">${status}</div>${action ? `<div class="install-actions">${action}</div>` : ''}
+  <ol class="install-steps">${INSTALL_STEPS[chosen].map((step) => `<li>${escapeHtml(step)}</li>`).join('')}</ol>
+  <div class="install-link"><code>${escapeHtml(installAddress())}</code><button class="button small" data-action="copy-install-link">Copy link</button>${share}</div>${warning}`;
+}
+function refreshInstallCard() { const card = $('#installCard'); if (card) card.innerHTML = installCardInner(); }
+window.addEventListener('apex-install-ready', refreshInstallCard);
+window.addEventListener('apex-installed', () => { refreshInstallCard(); notifyToast('APEX Studio was installed.'); });
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  const registerWorker = () => navigator.serviceWorker.register('/sw.js').catch(() => { /* installing is optional; the app works without it */ });
+  if (document.readyState === 'complete') registerWorker(); else window.addEventListener('load', registerWorker);
+}
+
 function renderSettings() {
   const settings = state().settings;
   const aiReady = Boolean(ui.health?.aiConfigured);
@@ -407,6 +467,7 @@ function renderSettings() {
   <section class="settings-card"><span class="eyebrow">04 / SYSTEM</span><h3>Runtime status</h3><p>This instance runs on your own computer and is bound to the local address by default.</p><div class="side-stat-row"><span>Web server</span><strong>ONLINE</strong></div><div class="side-stat-row"><span>AI key</span><strong>${aiReady ? 'CONFIGURED' : 'MISSING'}</strong></div><div class="side-stat-row"><span>Mode</span><strong>${aiReady ? 'LIVE API' : 'DEMO'}</strong></div><div class="side-stat-row"><span>Data storage</span><strong>LOCAL JSON</strong></div><button class="button full-width" style="margin-top:16px" data-page="connections">View all connections ${svgIcon('external', 14)}</button></section>
   <section class="settings-card"><span class="eyebrow">05 / SAFETY</span><h3>Actions APEX can take</h3><p>Available actions are intentionally limited in this first version.</p><div class="setting-row"><div><div class="setting-row-label">Local tasks, notes, reminders</div><div class="setting-row-hint">Can be created or changed in this workspace.</div></div><span class="status-pill">ENABLED</span></div><div class="setting-row"><div><div class="setting-row-label">Orders, purchases, transfers, phone calls</div><div class="setting-row-hint">No connected tools exist for these actions. APEX should never pretend they succeeded.</div></div><span class="status-pill">NOT BUILT</span></div><div class="setting-row"><div><div class="setting-row-label">API key in firmware</div><div class="setting-row-hint">Keep the secret on the Node.js backend, not in the browser or ESP32.</div></div><span class="status-pill">BLOCKED</span></div></section>
   <section class="settings-card"><span class="eyebrow">06 / INTERFACE</span><h3>Motion and sound</h3><p>Small animations and synthesised interface sounds can be switched on or off from the sidebar. The preference is remembered in this browser.</p><div class="setting-row"><div><div class="setting-row-label">Interface sounds</div><div class="setting-row-hint">Use the music-note toggle at the bottom of the sidebar.</div></div><button class="button small" data-action="toggle-sounds-from-settings">${soundEnabled ? 'Mute sounds' : 'Enable sounds'}</button></div><div class="setting-row"><div><div class="setting-row-label">Reduce motion</div><div class="setting-row-hint">Turn off animations and transitions. Remembered in this browser.</div></div><button class="switch-btn" role="switch" aria-checked="${motionReduced()}" aria-label="Reduce motion" data-action="toggle-motion"></button></div></section>
+  <section class="settings-card" id="installCard">${installCardInner()}</section>
   </div>`;
 }
 
@@ -732,7 +793,7 @@ function newMemoryModal() {
   showModal('Save a memory', `<form id="memoryForm" data-form="memory"><div class="field"><label for="memoryContent">What should APEX remember?</label><textarea id="memoryContent" name="content" maxlength="500" required placeholder="A preference or fact you want APEX to remember…"></textarea></div><div class="notice"><span>◎</span><div>This memory will be saved to the local workspace and will remain visible under Memory & notes. Do not save a password or API key.</div></div><div class="modal-form-actions"><button class="button" type="button" data-action="close-modal">Cancel</button><button class="button primary" type="submit">Save memory ${svgIcon('upright', 13)}</button></div></form>`);
 }
 function profileModal() {
-  showModal('Workspace profile', `<div class="notice"><span>◉</span><div><strong>APEX Studio / Local instance</strong><br>Version 1.4.5. Data is stored on this computer. Current mode: <strong>${ui.health?.aiConfigured ? 'Live AI key configured' : 'Demo mode'}</strong>.</div></div><div class="divider"></div><div class="button-row" style="justify-content:stretch"><button class="button full-width" data-page="connections" data-action="close-modal">Connections</button><button class="button primary full-width" data-page="settings" data-action="close-modal">Settings ${svgIcon('upright', 13)}</button></div>`);
+  showModal('Workspace profile', `<div class="notice"><span>◉</span><div><strong>APEX Studio / Local instance</strong><br>Version 1.4.6. Data is stored on this computer. Current mode: <strong>${ui.health?.aiConfigured ? 'Live AI key configured' : 'Demo mode'}</strong>.</div></div><div class="divider"></div><div class="button-row" style="justify-content:stretch"><button class="button full-width" data-page="connections" data-action="close-modal">Connections</button><button class="button primary full-width" data-page="settings" data-action="close-modal">Settings ${svgIcon('upright', 13)}</button></div>`);
 }
 
 async function handleSubmit(event) {
@@ -927,6 +988,27 @@ async function handleClick(event) {
         showModal('Connect the voice server', `<div class="api-setup-modal"><p>Studio now has a dedicated event-ingest endpoint. It accepts server-to-server events using a private bearer token; the token is never shown in this page or stored in the browser.</p><ol><li>Generate a random secret in Command Prompt: <code>node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"</code>.</li><li>Add <code>APEX_VOICE_DEVICE_TOKENS=device-id:your_secret</code> to the Studio backend <code>.env</code>, then restart Studio. The device ID must match the ID the voice server sends.</li><li>Configure the same secret in the self-hosted voice server and post events to <code>http://YOUR-STUDIO-HOST:${ui.health?.port || 4173}/api/ingest/events</code>.</li><li>Open Conversations and Metrics in Studio after the first event batch arrives.</li></ol><label class="field"><span class="field-label">Environment variable template</span><textarea readonly id="xiaozhiEnvTemplate" rows=2>${snippet}</textarea></label><p class="settings-footnote">Do not use the public voice-service URL as the ingest destination. Studio must be reachable from the voice server. Use the server's private LAN address for a laptop-local setup.</p><div class="modal-form-actions"><button class="button" data-action="copy-xiaozhi-env">Copy template</button><button class="button primary" data-action="close-modal">Close</button></div></div>`, 'XIAOZHI / SERVER BRIDGE');
         break;
       }
+      case 'install-app': {
+        const promptEvent = window.__apexInstallPrompt;
+        if (!promptEvent) { notifyToast('One-click install is not available in this browser. Follow the steps below.', 'error'); refreshInstallCard(); break; }
+        promptEvent.prompt();
+        const choice = await promptEvent.userChoice.catch(() => ({ outcome: 'dismissed' }));
+        window.__apexInstallPrompt = null;
+        if (choice.outcome === 'accepted') notifyToast('Installing APEX Studio…');
+        else notifyToast('Install cancelled. You can try again any time.');
+        refreshInstallCard();
+        break;
+      }
+      case 'copy-install-link': {
+        try { await navigator.clipboard.writeText(installAddress()); notifyToast('Install link copied. Open it on the device you want to install on.'); }
+        catch { notifyToast(`Clipboard blocked. Type this address on the other device: ${installAddress()}`, 'error', 7000); }
+        break;
+      }
+      case 'share-install-link': {
+        try { await navigator.share({ title: 'APEX Studio', text: 'Open this link to install APEX Studio.', url: installAddress() }); }
+        catch { /* share sheet closed */ }
+        break;
+      }
       case 'copy-xiaozhi-env': {
         const text = $('#xiaozhiEnvTemplate')?.value || 'APEX_VOICE_DEVICE_TOKENS=esp32-s3-lab-unit-01:replace_with_a_long_random_secret';
         try { await navigator.clipboard.writeText(text); notifyToast('Environment template copied. Replace its placeholder with your private secret.'); }
@@ -974,6 +1056,9 @@ async function handleChange(event) {
   if (target.matches('[data-action="task-status"]')) {
     try { await api.updateTask(target.dataset.id, { status: target.value }); await refreshWorkspace({ quiet: true }); notifyToast('Task status updated.'); }
     catch (error) { notifyToast(error.message, 'error'); }
+  } else if (target.matches('#installDevice')) {
+    ui.installDevice = INSTALL_DEVICES[target.value] ? target.value : detectDevice();
+    refreshInstallCard();
   } else if (target.matches('#xiaozhiMetricsRange')) {
     ui.xiaozhiMetricsRange = ['24h', '7d', '30d', 'all'].includes(target.value) ? target.value : '7d';
     await renderXiaoZhiMetrics();

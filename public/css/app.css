@@ -6775,3 +6775,13 @@ html[data-theme="dark"] .xio-range-label .ap-select-opt[aria-selected="true"]:af
   .xio-range-label .ap-select { width: 100% }
   .xio-range-label .ap-select-list { left: 0; right: 0; width: auto }
 }
+
+/* ---- v1.4.6: Install web app card ---- */
+.install-status { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 4px 0 12px }
+.install-note { font-size: 11px; line-height: 1.6; color: var(--muted) }
+.install-actions { margin: 0 0 14px }
+.install-steps { margin: 0 0 14px; padding: 0 0 0 18px; display: grid; gap: 7px }
+.install-steps li { font-size: 11px; line-height: 1.6; color: var(--ink) }
+.install-link { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 9px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--soft) }
+.install-link code { flex: 1 1 160px; min-width: 0; font-size: 11px; overflow-wrap: anywhere; color: var(--ink) }
+.install-warning { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-left: 3px solid #d98e04; border-radius: 8px; font-size: 11px; line-height: 1.6; color: var(--muted) }

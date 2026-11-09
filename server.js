@@ -10,7 +10,7 @@ import { transcribeAudio } from './src/transcribe.js';
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
-  '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg',
+  '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.ico': 'image/x-icon', '.ttf': 'font/ttf', '.otf': 'font/otf', '.txt': 'text/plain; charset=utf-8',
 };
 
@@ -191,7 +191,7 @@ async function handleApi(request, response, url) {
     return sendJson(response, 200, {
       status: 'online', aiConfigured: Boolean(config.apiKey), demoMode: !config.apiKey && config.demoMode,
       model: getState().settings.model || config.model, reasoningEffort: getState().settings.reasoningEffort || config.reasoningEffort,
-      app: 'APEX Studio', version: '1.4.5', host: config.host, port: config.port,
+      app: 'APEX Studio', version: '1.4.6', host: config.host, port: config.port,
       api: config.apiKey ? 'connected-by-configuration' : 'not-configured',
       xiaozhiIngestConfigured: Boolean(config.xiaozhiIngestToken || config.xiaozhiDeviceTokens.length),
     });
@@ -562,7 +562,7 @@ async function serveStatic(request, response, url) {
   }
   try {
     const data = await fs.promises.readFile(file);
-    const headers = { 'Content-Type': MIME_TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'Cache-Control': path.extname(file) === '.html' ? 'no-cache' : 'public, max-age=3600' };
+    const headers = { 'Content-Type': MIME_TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'Cache-Control': (path.extname(file) === '.html' || path.basename(file) === 'sw.js' || path.extname(file) === '.webmanifest') ? 'no-cache' : 'public, max-age=3600' };
     response.writeHead(200, headers);
     if (request.method === 'HEAD') response.end(); else response.end(data);
   } catch {

@@ -191,7 +191,7 @@ async function handleApi(request, response, url) {
     return sendJson(response, 200, {
       status: 'online', aiConfigured: Boolean(config.apiKey), demoMode: !config.apiKey && config.demoMode,
       model: getState().settings.model || config.model, reasoningEffort: getState().settings.reasoningEffort || config.reasoningEffort,
-      app: 'APEX Studio', version: '1.4.4', host: config.host, port: config.port,
+      app: 'APEX Studio', version: '1.4.5', host: config.host, port: config.port,
       api: config.apiKey ? 'connected-by-configuration' : 'not-configured',
       xiaozhiIngestConfigured: Boolean(config.xiaozhiIngestToken || config.xiaozhiDeviceTokens.length),
     });
@@ -479,7 +479,7 @@ async function handleApi(request, response, url) {
 
 async function handleXiaoZhiIngest(request, response) {
   if (!config.xiaozhiIngestToken && !config.xiaozhiDeviceTokens.length) {
-    return sendJson(response, 503, { error: 'XiaoZhi ingest is not configured. Set APEX_XIAOZHI_DEVICE_TOKENS or APEX_XIAOZHI_INGEST_TOKEN and restart APEX Studio.' });
+    return sendJson(response, 503, { error: 'Voice ingest is not configured. Set APEX_VOICE_DEVICE_TOKENS or APEX_VOICE_INGEST_TOKEN and restart APEX Studio.' });
   }
   const header = String(request.headers.authorization || '');
   const supplied = header.startsWith('Bearer ')
@@ -541,7 +541,7 @@ async function handleXiaoZhiIngest(request, response) {
     draft.xiaozhiEvents = draft.xiaozhiEvents.slice(-10000);
     draft.xiaozhiMemories = draft.xiaozhiMemories.slice(0, 5000);
   });
-  if (accepted) logActivity('xiaozhi', `Received ${accepted} XiaoZhi event${accepted === 1 ? '' : 's'} from ${defaults.deviceName || 'a device'}.`);
+  if (accepted) logActivity('xiaozhi', `Received ${accepted} voice event${accepted === 1 ? '' : 's'} from ${defaults.deviceName || 'a device'}.`);
   return sendJson(response, 202, { ok: true, accepted, duplicates, receivedAt: now });
 }
 
@@ -658,7 +658,7 @@ server.listen(config.port, config.host, () => {
   console.log(`  Listening on: http://${config.host}:${config.port}`);
   console.log(`  Data folder: ${config.dataDir}`);
   console.log(`  Password protection: ${config.accessPassword ? 'on' : 'off'}`);
-  console.log(`  XiaoZhi ingest: ${config.xiaozhiDeviceTokens.length ? `per-device (${config.xiaozhiDeviceTokens.length})` : config.xiaozhiIngestToken ? 'shared token' : 'not configured'}`);
+  console.log(`  Voice ingest: ${config.xiaozhiDeviceTokens.length ? `per-device (${config.xiaozhiDeviceTokens.length})` : config.xiaozhiIngestToken ? 'shared token' : 'not configured'}`);
   console.log(`  AI mode: ${config.apiKey ? `live (${getState().settings.model || config.model})` : 'demo (no API key configured)'}`);
   console.log('  Stop the server with Ctrl+C in this terminal.\n');
 });

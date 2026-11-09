@@ -6702,3 +6702,76 @@ html[data-theme="dark"] .mic-button.listening {
 @media (prefers-reduced-motion: reduce) {
   .mic-spinner { animation-duration: 1.6s }
 }
+
+/* ---- v1.4.5: composer footer, polished range dropdown ---- */
+.composer-foot { justify-content: flex-end }
+
+.xio-range-label { gap: 8px; letter-spacing: .16em; font-weight: 600 }
+
+.xio-range-label .ap-select { width: 210px }
+
+.xio-range-label .ap-select-btn {
+  min-height: 44px;
+  padding: 0 14px 0 40px;
+  border-radius: 12px;
+  font-size: 14px;
+  letter-spacing: normal;
+  position: relative;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .05)
+}
+
+.xio-range-label .ap-select-btn::before {
+  content: "";
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  margin-top: -8px;
+  background: currentColor;
+  opacity: .7;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='5' width='17' height='15.5' rx='2.5'/%3E%3Cpath d='M3.5 10h17M8 3v4M16 3v4'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='5' width='17' height='15.5' rx='2.5'/%3E%3Cpath d='M3.5 10h17M8 3v4M16 3v4'/%3E%3C/svg%3E") center / contain no-repeat
+}
+
+.xio-range-label .ap-select-list {
+  left: auto;
+  right: 0;
+  width: max(100%, 230px);
+  padding: 6px;
+  border-radius: 14px;
+  box-shadow: 0 22px 50px rgba(0, 0, 0, .2)
+}
+
+.xio-range-label .ap-select-opt {
+  padding: 11px 12px;
+  border-radius: 9px;
+  font-size: 14px;
+  letter-spacing: normal;
+  white-space: nowrap;
+  line-height: 1.2
+}
+
+.xio-range-label .ap-select-opt[aria-selected="true"] {
+  background: var(--soft);
+  font-weight: 700
+}
+
+.xio-range-label .ap-select-opt[aria-selected="true"]:after {
+  content: "";
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--ink) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 12.5 4 4 8-9'/%3E%3C/svg%3E") center / 11px no-repeat;
+  flex: none
+}
+
+html[data-theme="dark"] .xio-range-label .ap-select-opt[aria-selected="true"]:after {
+  background-color: #f0f0eb;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 12.5 4 4 8-9'/%3E%3C/svg%3E")
+}
+
+@media (max-width: 700px) {
+  .xio-range-label .ap-select { width: 100% }
+  .xio-range-label .ap-select-list { left: 0; right: 0; width: auto }
+}

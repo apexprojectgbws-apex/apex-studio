@@ -5,6 +5,7 @@ import { config, ROOT } from './src/config.js';
 import { getState, updateState, createId, logActivity, checkDueReminders } from './src/store.js';
 import crypto from 'node:crypto';
 import { chat, testConnection } from './src/assistant.js';
+import { transcribeAudio } from './src/transcribe.js';
 
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const MIME_TYPES = {
@@ -30,6 +31,17 @@ async function readJson(request) {
   if (!chunks.length) return {};
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
   catch { throw Object.assign(new Error('Request body must be valid JSON.'), { status: 400 }); }
+}
+
+async function readBuffer(request, limit) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of request) {
+    total += chunk.length;
+    if (total > limit) throw Object.assign(new Error('That recording is too large. Try a shorter one.'), { status: 413 });
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
 }
 
 function cleanText(value, max = 5000) { return String(value ?? '').trim().slice(0, max); }
@@ -179,7 +191,7 @@ async function handleApi(request, response, url) {
     return sendJson(response, 200, {
       status: 'online', aiConfigured: Boolean(config.apiKey), demoMode: !config.apiKey && config.demoMode,
       model: getState().settings.model || config.model, reasoningEffort: getState().settings.reasoningEffort || config.reasoningEffort,
-      app: 'APEX Studio', version: '1.4.3', host: config.host, port: config.port,
+      app: 'APEX Studio', version: '1.4.4', host: config.host, port: config.port,
       api: config.apiKey ? 'connected-by-configuration' : 'not-configured',
       xiaozhiIngestConfigured: Boolean(config.xiaozhiIngestToken || config.xiaozhiDeviceTokens.length),
     });
@@ -291,6 +303,16 @@ async function handleApi(request, response, url) {
       return sendJson(response, 200, result);
     } catch (error) {
       return sendJson(response, 502, { error: error.message || 'AI connection test failed.' });
+    }
+  }
+
+  if (method === 'POST' && pathname === '/api/transcribe') {
+    const audio = await readBuffer(request, 10 * 1024 * 1024);
+    try {
+      const result = await transcribeAudio({ audio, contentType: request.headers['content-type'], language: (url.searchParams.get('language') || '').toLowerCase() });
+      return sendJson(response, 200, result);
+    } catch (error) {
+      return sendJson(response, error.status || 502, { error: error.message || 'Voice transcription failed.' });
     }
   }
 

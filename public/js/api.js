@@ -73,6 +73,7 @@ export const api = {
   xiaozhiMemories: () => request('/api/xiaozhi/memories'),
   state: () => request('/api/state'),
   chat: (messages) => request('/api/chat', json('POST', { messages })),
+  transcribe: (blob, language = '') => request(`/api/transcribe${language ? `?language=${encodeURIComponent(language)}` : ''}`, { method: 'POST', body: blob, headers: { 'Content-Type': blob.type || 'application/octet-stream' } }),
   testAI: () => request('/api/test-ai', json('POST', {})),
   settings: (settings) => request('/api/settings', json('PATCH', settings)),
   createTask: (task) => request('/api/tasks', json('POST', task)),

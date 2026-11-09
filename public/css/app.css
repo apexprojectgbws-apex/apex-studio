@@ -6673,3 +6673,32 @@ html[data-theme="dark"] .mic-button.listening {
 @media (prefers-reduced-motion: reduce) {
   .mic-button.listening { animation: none }
 }
+
+/* ---- Voice input v2 (record + server transcription) ---- */
+.mic-button.listening {
+  animation: none;
+  box-shadow: 0 0 0 calc(var(--level, 0) * 16px) rgba(217, 48, 37, .35);
+  transition: box-shadow .08s linear, background .15s
+}
+
+.mic-button.busy {
+  opacity: .7;
+  cursor: progress
+}
+
+.mic-spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: mic-spin .7s linear infinite
+}
+
+@keyframes mic-spin {
+  to { transform: rotate(360deg) }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mic-spinner { animation-duration: 1.6s }
+}

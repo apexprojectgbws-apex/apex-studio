@@ -65,8 +65,6 @@ const ui = {
   remindersSnapshot: new Set(),
   activitySnapshot: new Set(),
   pendingReminderAlertIds: new Set(),
-  installSessions: [],
-  installPromptedIds: new Set(),
 };
 
 const pages = {
@@ -404,11 +402,11 @@ const INSTALL_DEVICES = {
   windows: 'Windows PC', mac: 'Mac', linux: 'Linux / Chromebook', android: 'Android phone or tablet', ios: 'iPhone or iPad',
 };
 const INSTALL_STEPS = {
-  windows: ['Open APEX Studio in Chrome or Edge on this PC.', 'Choose Install APEX from the browser install icon or menu.', 'Confirm the installation.'],
-  mac: ['Open APEX Studio in Safari 17+ or Chrome on this Mac.', 'In Safari choose File → Add to Dock; in Chrome use the install icon or menu.', 'Confirm the installation.'],
-  linux: ['Open APEX Studio in Chrome, Chromium or Edge.', 'Use the browser menu to install the page as an app.', 'Confirm the installation.'],
-  android: ['Open APEX Studio in Chrome on this phone or tablet.', 'Use the menu ⋮ → Install app (or Add to Home screen).', 'Confirm the installation.'],
-  ios: ['Open APEX Studio in Safari on this iPhone or iPad.', 'Tap Share → Add to Home Screen.', 'Tap Add.'],
+  windows: ['Open APEX Studio in Chrome or Edge on that PC.', 'Click "Install on this device" here, or the install icon at the right end of the address bar.', 'Confirm "Install". APEX opens in its own window and is added to the Start menu; you can pin it to the taskbar.'],
+  mac: ['Open APEX Studio in Chrome or Edge on that Mac (Safari 17+ also works).', 'Chrome or Edge: click "Install on this device", or the install icon in the address bar. Safari: File → Add to Dock.', 'APEX opens in its own window and appears in Launchpad and the Dock.'],
+  linux: ['Open APEX Studio in Chrome, Chromium or Edge.', 'Click "Install on this device", or open the browser menu ⋮ → "Cast, save and share" → "Install page as app".', 'APEX opens in its own window and is added to your app launcher.'],
+  android: ['Open APEX Studio in Chrome on that phone or tablet.', 'Tap "Install on this device", or the menu ⋮ → "Install app" (or "Add to Home screen").', 'Tap Install. APEX appears on the home screen and opens full-screen like a normal app.'],
+  ios: ['Open APEX Studio in Safari on that iPhone or iPad. Other iOS browsers cannot install it unless they offer "Add to Home Screen".', 'Tap the Share button (square with an arrow), scroll down and tap "Add to Home Screen".', 'Tap Add. APEX appears on the home screen and opens full-screen.'],
 };
 function detectDevice() {
   const ua = navigator.userAgent || '';
@@ -421,45 +419,36 @@ function detectDevice() {
 function isInstalledApp() { return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true; }
 function installAddress() { return `${location.origin}/`; }
 function installCardInner() {
+  if (!ui.installDevice) ui.installDevice = detectDevice();
   const here = detectDevice();
-  const sessions = (ui.installSessions || []).filter((device) => !device.current);
-  const selected = ui.installDevice || '';
-  const options = sessions.map((device) => `<option value=\"${escapeHtml(device.id)}\" ${device.id === selected ? 'selected' : ''}>${escapeHtml(device.name || 'Unnamed device')} · ${escapeHtml(device.browser || 'Browser')}</option>`).join('');
-  const currentSession = (ui.installSessions || []).find((device) => device.current);
+  const chosen = INSTALL_DEVICES[ui.installDevice] ? ui.installDevice : here;
+  const sameDevice = chosen === here;
+  const canPrompt = Boolean(window.__apexInstallPrompt);
   const localOnly = /^(localhost|127\.|\[::1\]|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname);
-  const promptReady = Boolean(window.__apexInstallPrompt);
-  const localSteps = INSTALL_STEPS[here] || INSTALL_STEPS.windows;
-  const localBrowser = /Firefox\//.test(navigator.userAgent) ? 'Firefox does not currently provide a built-in desktop PWA install flow. Open this site in a supported browser to install it.' : /Safari\//.test(navigator.userAgent) && !/Chrome|Chromium|Edg\//.test(navigator.userAgent) ? (here === 'ios' ? 'Use Safari Share → Add to Home Screen.' : 'Use Safari File → Add to Dock (macOS Sonoma or later).') : 'Use the browser install icon or menu to install APEX Studio.';
-  let status = isInstalledApp()
-    ? '<span class=\"status-pill\">INSTALLED</span><span class=\"install-note\">APEX Studio is already installed on this device.</span>'
-    : promptReady ? '<span class=\"status-pill\">READY</span><span class=\"install-note\">This browser can install APEX with one click.</span>'
-    : `<span class=\"install-note\">${escapeHtml(localBrowser)}</span>`;
-  const localAction = promptReady ? `<button class=\"button primary\" data-action=\"install-app\">${svgIcon('download', 14)} Install on this device</button>` : '';
-  const action = sessions.length ? `<button class=\"button primary\" data-action=\"request-install\" ${selected && sessions.some((device) => device.id === selected) ? '' : 'disabled'}>${svgIcon('download', 14)} Send install request</button>` : '';
-  const warning = localOnly ? `<div class=\"install-warning\">This local address (${escapeHtml(location.host)}) may not be reachable from other devices. Use the deployed HTTPS address for remote devices.</div>` : '';
-  return `<span class=\"eyebrow\">07 / INSTALL</span><h3>Install web app</h3><p>Choose one of your signed-in devices. APEX will show an install prompt on that device; installation must be confirmed there.</p>
-  <div class=\"install-status\">${status}</div>${localAction ? `<div class=\"install-actions\">${localAction}</div>` : ''}
-  <ol class=\"install-steps\">${localSteps.map((step) => `<li>${escapeHtml(step)}</li>`).join('')}</ol>
-  <div class=\"field\"><label for=\"installDevice\">Send install request to another signed-in device</label><select id=\"installDevice\"><option value=\"\">${sessions.length ? 'Choose a signed-in device' : 'No other signed-in devices'}</option>${options}</select></div>
-  ${action ? `<div class=\"install-actions\">${action}</div>` : ''}
-  ${sessions.length ? '' : '<p class=\"install-note\">Other devices appear here after they sign in to APEX Studio.</p>'}
-  <div class=\"install-link\"><code>${escapeHtml(installAddress())}</code><button class=\"button small\" data-action=\"copy-install-link\">Copy link</button></div>${warning}`;
+  const options = Object.entries(INSTALL_DEVICES).map(([key, label]) => `<option value="${key}" ${key === chosen ? 'selected' : ''}>${label}${key === here ? ' (this device)' : ''}</option>`).join('');
+  let status;
+  let action = '';
+  if (sameDevice && isInstalledApp()) {
+    status = '<span class="status-pill">INSTALLED</span><span class="install-note">APEX Studio is already running as an installed app on this device.</span>';
+  } else if (sameDevice && canPrompt) {
+    status = '<span class="status-pill">READY</span><span class="install-note">One-click install is available in this browser.</span>';
+    action = `<button class="button primary" data-action="install-app">${svgIcon('download', 14)} Install on this device</button>`;
+  } else if (sameDevice && chosen === 'ios') {
+    status = '<span class="install-note">iPhone and iPad install from the Share menu. Follow the steps below.</span>';
+  } else if (sameDevice) {
+    status = `<span class="install-note">${window.isSecureContext ? 'This browser did not offer one-click install (it may already be installed, or the browser does not support it). Use the steps below, or open the site in Chrome or Edge.' : 'Installing needs a secure address (https). Open the deployed site instead of this address.'}</span>`;
+  } else {
+    status = `<span class="install-note">An app is installed on the device itself, and a website cannot install itself onto another device from here. Open the address below on your ${INSTALL_DEVICES[chosen]} and follow the steps.</span>`;
+  }
+  const warning = localOnly ? `<div class="install-warning">This address (${escapeHtml(location.host)}) only works on this computer or network. To install APEX on other devices, deploy the site and open its https address there.</div>` : '';
+  const share = navigator.share ? `<button class="button small" data-action="share-install-link">Share</button>` : '';
+  return `<span class="eyebrow">07 / INSTALL</span><h3>Install web app</h3><p>Install APEX Studio as an app with its own window and icon, on the devices you choose. It opens like a normal app, without the browser address bar.</p>
+  <div class="field"><label for="installDevice">Install on</label><select id="installDevice">${options}</select></div>
+  <div class="install-status">${status}</div>${action ? `<div class="install-actions">${action}</div>` : ''}
+  <ol class="install-steps">${INSTALL_STEPS[chosen].map((step) => `<li>${escapeHtml(step)}</li>`).join('')}</ol>
+  <div class="install-link"><code>${escapeHtml(installAddress())}</code><button class="button small" data-action="copy-install-link">Copy link</button>${share}</div>${warning}`;
 }
-async function loadInstallSessions() {
-  try { const result = await api.devices(); ui.installSessions = result.devices || []; if (!ui.installDevice || !ui.installSessions.some((device) => device.id === ui.installDevice && !device.current)) ui.installDevice = ''; refreshInstallCard(); }
-  catch { ui.installSessions = []; refreshInstallCard(); }
-}
-async function checkInstallRequests() {
-  try {
-    const result = await api.pendingInstallRequests();
-    for (const request of (result.requests || [])) {
-      if (ui.installPromptedIds.has(request.id)) continue;
-      ui.installPromptedIds.add(request.id);
-      showModal('Installation requested', `<div class=\"api-setup-modal\"><p>${escapeHtml(request.requesterName || 'Another signed-in device')} requested that APEX Studio be installed on this device.</p><p>Open the installation instructions here and confirm installation in this browser.</p><div class=\"modal-form-actions\"><button class=\"button\" data-action=\"dismiss-install-request\" data-id=\"${escapeHtml(request.id)}\">Not now</button><button class=\"button primary\" data-action=\"open-install-request\" data-id=\"${escapeHtml(request.id)}\">Show install instructions</button></div></div>`, 'DEVICE INSTALL REQUEST');
-    }
-  } catch { /* sign-in/network prompts are handled by the API client */ }
-}
-function refreshInstallCard() { const card = $('#installCard'); if (card) { card.innerHTML = installCardInner(); enhanceSelects(card); } }
+function refreshInstallCard() { const card = $('#installCard'); if (card) card.innerHTML = installCardInner(); }
 window.addEventListener('apex-install-ready', refreshInstallCard);
 window.addEventListener('apex-installed', () => { refreshInstallCard(); notifyToast('APEX Studio was installed.'); });
 if ('serviceWorker' in navigator && window.isSecureContext) {
@@ -553,7 +542,6 @@ async function loadXiaoZhiMemoryPanel() {
 function renderCurrentPage() {
   const renderer = ({ overview: renderOverview, assistant: renderAssistant, tasks: renderTasks, reminders: renderReminders, notes: renderNotes, connections: renderConnections, settings: renderSettings })[ui.page] || renderOverview;
   if (ui.page === 'devices') { void renderDevices(); }
-  if (ui.page === 'settings') { void loadInstallSessions(); }
   else if (ui.page === 'conversations') { void renderXiaoZhiConversations(); }
   else if (ui.page === 'metrics') { void renderXiaoZhiMetrics(); }
   else {
@@ -1000,21 +988,6 @@ async function handleClick(event) {
         showModal('Connect the voice server', `<div class="api-setup-modal"><p>Studio now has a dedicated event-ingest endpoint. It accepts server-to-server events using a private bearer token; the token is never shown in this page or stored in the browser.</p><ol><li>Generate a random secret in Command Prompt: <code>node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"</code>.</li><li>Add <code>APEX_VOICE_DEVICE_TOKENS=device-id:your_secret</code> to the Studio backend <code>.env</code>, then restart Studio. The device ID must match the ID the voice server sends.</li><li>Configure the same secret in the self-hosted voice server and post events to <code>http://YOUR-STUDIO-HOST:${ui.health?.port || 4173}/api/ingest/events</code>.</li><li>Open Conversations and Metrics in Studio after the first event batch arrives.</li></ol><label class="field"><span class="field-label">Environment variable template</span><textarea readonly id="xiaozhiEnvTemplate" rows=2>${snippet}</textarea></label><p class="settings-footnote">Do not use the public voice-service URL as the ingest destination. Studio must be reachable from the voice server. Use the server's private LAN address for a laptop-local setup.</p><div class="modal-form-actions"><button class="button" data-action="copy-xiaozhi-env">Copy template</button><button class="button primary" data-action="close-modal">Close</button></div></div>`, 'XIAOZHI / SERVER BRIDGE');
         break;
       }
-      case 'request-install': {
-        const target = $('#installDevice')?.value;
-        if (!target) { notifyToast('Choose a signed-in device first.', 'error'); break; }
-        try { await api.createInstallRequest(target); notifyToast('Install request sent. The selected device will be prompted when APEX is next opened there.'); await loadInstallSessions(); }
-        catch (error) { notifyToast(error.message, 'error'); await loadInstallSessions(); }
-        break;
-      }
-      case 'dismiss-install-request':
-      case 'open-install-request': {
-        const id = target.dataset.id;
-        try { await api.acknowledgeInstallRequest(id); } catch { /* request may have expired */ }
-        closeModal();
-        if (action === 'open-install-request') { ui.installDevice = ''; setPage('settings'); await loadInstallSessions(); $('#installCard')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
-        break;
-      }
       case 'install-app': {
         const promptEvent = window.__apexInstallPrompt;
         if (!promptEvent) { notifyToast('One-click install is not available in this browser. Follow the steps below.', 'error'); refreshInstallCard(); break; }
@@ -1084,7 +1057,7 @@ async function handleChange(event) {
     try { await api.updateTask(target.dataset.id, { status: target.value }); await refreshWorkspace({ quiet: true }); notifyToast('Task status updated.'); }
     catch (error) { notifyToast(error.message, 'error'); }
   } else if (target.matches('#installDevice')) {
-    ui.installDevice = target.value || '';
+    ui.installDevice = INSTALL_DEVICES[target.value] ? target.value : detectDevice();
     refreshInstallCard();
   } else if (target.matches('#xiaozhiMetricsRange')) {
     ui.xiaozhiMetricsRange = ['24h', '7d', '30d', 'all'].includes(target.value) ? target.value : '7d';
@@ -1183,7 +1156,6 @@ async function boot() {
     ui.state = workspace;
     setHealthLabels();
     setPage(ui.page, { updateHash: false });
-    void checkInstallRequests();
   } catch (error) {
     MAIN.innerHTML = `<section class="panel" style="padding:28px;max-width:700px;margin:10vh auto"><span class="eyebrow">APEX / STARTUP ERROR</span><h1 class="page-title">Cannot reach the backend.</h1><p class="page-subtitle">${escapeHtml(error.message)} Make sure you started APEX Studio with Node.js and opened the local URL printed in the terminal.</p><button class="button primary" id="retryStartup">Try again ${svgIcon('upright', 13)}</button></section>`;
     $('#retryStartup')?.addEventListener('click', boot);
@@ -1195,7 +1167,6 @@ setInterval(async () => {
   try {
     await refreshWorkspace({ quiet: true, preserveFocus: true });
   } catch { /* a brief network hiccup should not stop the interface */ }
-  void checkInstallRequests();
 }, 15000);
 
 

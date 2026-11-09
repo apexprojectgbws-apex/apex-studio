@@ -191,7 +191,7 @@ async function handleApi(request, response, url) {
     return sendJson(response, 200, {
       status: 'online', aiConfigured: Boolean(config.apiKey), demoMode: !config.apiKey && config.demoMode,
       model: getState().settings.model || config.model, reasoningEffort: getState().settings.reasoningEffort || config.reasoningEffort,
-      app: 'APEX Studio', version: '1.4.7', host: config.host, port: config.port,
+      app: 'APEX Studio', version: '1.4.6', host: config.host, port: config.port,
       api: config.apiKey ? 'connected-by-configuration' : 'not-configured',
       xiaozhiIngestConfigured: Boolean(config.xiaozhiIngestToken || config.xiaozhiDeviceTokens.length),
     });
@@ -259,33 +259,6 @@ async function handleApi(request, response, url) {
     const current = request.apexDeviceId;
     const devices = (getState().devices || []).filter((item) => !item.expiresAt || new Date(item.expiresAt).getTime() > Date.now()).map(({ tokenHash, userAgent, ipHint, ...device }) => ({ ...device, current: device.id === current }));
     return sendJson(response, 200, { devices, currentDeviceId: current || null, passwordProtection: Boolean(config.accessPassword) });
-  }
-  if (method === 'GET' && pathname === '/api/install-requests/current') {
-    const currentId = request.apexDeviceId;
-    const now = Date.now();
-    const pending = (getState().installRequests || []).filter((item) => item.targetDeviceId === currentId && item.status === 'pending' && (!item.expiresAt || new Date(item.expiresAt).getTime() > now));
-    return sendJson(response, 200, { requests: pending.map(({ id, requestedAt, requesterName }) => ({ id, requestedAt, requesterName })) });
-  }
-  if (method === 'POST' && pathname === '/api/install-requests') {
-    const body = ensureObject(await readJson(request));
-    const targetDeviceId = cleanText(body.targetDeviceId, 100);
-    if (!targetDeviceId) return badRequest(response, 'Choose a signed-in device first.');
-    const current = getState();
-    const target = (current.devices || []).find((item) => item.id === targetDeviceId && (!item.expiresAt || new Date(item.expiresAt).getTime() > Date.now()));
-    if (!target) return notFound(response, 'That device is no longer signed in. Refresh the device list and try again.');
-    if (targetDeviceId === request.apexDeviceId) return badRequest(response, 'Choose another signed-in device.');
-    const now = new Date();
-    const installRequest = { id: createId(), targetDeviceId, requestedByDeviceId: request.apexDeviceId || null, requesterName: cleanText((current.devices || []).find((item) => item.id === request.apexDeviceId)?.name, 80) || 'Another signed-in device', status: 'pending', requestedAt: now.toISOString(), expiresAt: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString() };
-    await updateState((draft) => { draft.installRequests = (draft.installRequests || []).filter((item) => item.status === 'pending' && new Date(item.expiresAt).getTime() > Date.now()); draft.installRequests.unshift(installRequest); draft.installRequests = draft.installRequests.slice(0, 200); });
-    return sendJson(response, 201, { request: { id: installRequest.id, targetDeviceId, status: 'pending' } });
-  }
-  const installRequestMatch = pathname.match(/^\/api\/install-requests\/([^/]+)\/ack$/);
-  if (method === 'POST' && installRequestMatch) {
-    const id = decodeURIComponent(installRequestMatch[1]);
-    let found = false;
-    await updateState((draft) => { const item = (draft.installRequests || []).find((entry) => entry.id === id && entry.targetDeviceId === request.apexDeviceId && entry.status === 'pending'); if (item) { item.status = 'acknowledged'; item.acknowledgedAt = new Date().toISOString(); found = true; } });
-    if (!found) return notFound(response, 'Installation request not found or already handled.');
-    return sendJson(response, 200, { ok: true });
   }
   if (method === 'DELETE' && pathname.startsWith('/api/devices/')) {
     const id = decodeURIComponent(pathname.slice('/api/devices/'.length));

@@ -120,26 +120,7 @@ async function main() {
   if (!apiJs.includes('/api/auth/login') || !apiJs.includes('apex-device-id')) throw new Error('Device sign-in and browser identification are missing.');
   if (!apiJs.includes('/api/xiaozhi/conversations') || !apiJs.includes('/api/xiaozhi/metrics') || !apiJs.includes('/api/xiaozhi/memories')) throw new Error('XiaoZhi dashboard APIs are missing.');
   if (!js.includes('revoke-device') || !js.includes('logout-others')) throw new Error('Device session management actions are missing.');
-  if (!js.includes('ui.installSessions') || !js.includes('request-install') || !js.includes('checkInstallRequests')) throw new Error('The install panel must use signed-in sessions and receive install requests.');
-  if (!apiJs.includes('/api/install-requests') || !apiJs.includes('/api/install-requests/current')) throw new Error('Install request API client methods are missing.');
-  console.log('✓ Install dropdown is session-backed and install-request UI is present');
-  if (process.env.APEX_VERIFY_PASSWORD) {
-    const secondDeviceId = `apex_verify_target_${process.pid}`;
-    const secondLogin = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(verifyOrigin ? { Origin: verifyOrigin } : {}) }, body: JSON.stringify({ password: process.env.APEX_VERIFY_PASSWORD, deviceId: secondDeviceId, deviceName: 'Verification target · Firefox', deviceType: 'desktop', browser: 'Firefox', platform: 'Test platform' }) });
-    const secondSession = await secondLogin.json();
-    if (!secondLogin.ok || !secondSession.token) throw new Error('Could not create the second verification device session.');
-    const targetHeaders = { Authorization: `Bearer ${secondSession.token}` };
-    const sent = await fetch(`${base}/api/install-requests`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders }, body: JSON.stringify({ targetDeviceId: secondDeviceId }) });
-    const sentBody = await sent.json();
-    if (sent.status !== 201 || !sentBody.request?.id) throw new Error('Could not create a device installation request.');
-    const pendingResponse = await fetch(`${base}/api/install-requests/current`, { headers: targetHeaders });
-    const pendingBody = await pendingResponse.json();
-    if (!pendingResponse.ok || !pendingBody.requests?.some((item) => item.id === sentBody.request.id)) throw new Error('The target session did not receive its installation request.');
-    const ack = await fetch(`${base}/api/install-requests/${encodeURIComponent(sentBody.request.id)}/ack`, { method: 'POST', headers: targetHeaders });
-    if (!ack.ok) throw new Error('The target device could not acknowledge its installation request.');
-    console.log('✓ Install request delivery and acknowledgement across two signed-in sessions');
-  }
-  if (!js.includes('show-xiaozhi-setup')) throw new Error('XiaoZhi memory mirror or setup guide is missing.');
+  if (!js.includes('XiaoZhi memory') || !js.includes('show-xiaozhi-setup')) throw new Error('XiaoZhi memory mirror or setup guide is missing.');
   if (!js.includes('xiaozhi-conversations-next') || !js.includes('xiaozhi-conversations-prev') || !js.includes('Showing ${firstShown}')) throw new Error('Conversation pagination controls are missing.');
   if (!js.includes('The summary cards include all retained events')) throw new Error('All-time metrics chart scope is not explained.');
   console.log('✓ Frontend JavaScript, SVG icon system, Devices, Connections, Settings and XiaoZhi interactions');

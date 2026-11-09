@@ -27,6 +27,7 @@ function initialState() {
     xiaozhiEvents: [],
     xiaozhiDevices: [],
     devices: [],
+    installRequests: [],
     activity: [{ id: randomUUID(), type: 'system', message: 'APEX Studio workspace created with example items.', at: now }],
     settings: { model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b', reasoningEffort: process.env.GROQ_REASONING_EFFORT || 'low', memoryEnabled: false },
   };
@@ -43,6 +44,7 @@ let writeQueue = Promise.resolve();
 let mutationQueue = Promise.resolve();
 
 if (!Array.isArray(state.devices)) state.devices = [];
+if (!Array.isArray(state.installRequests)) state.installRequests = [];
 if (!Array.isArray(state.xiaozhiEvents)) state.xiaozhiEvents = [];
 if (!Array.isArray(state.xiaozhiMemories)) state.xiaozhiMemories = [];
 if (!Array.isArray(state.xiaozhiDevices)) state.xiaozhiDevices = [];

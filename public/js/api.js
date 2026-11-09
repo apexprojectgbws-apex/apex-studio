@@ -64,6 +64,9 @@ const json = (method, body) => ({ method, body: JSON.stringify(body) });
 
 export const api = {
   devices: () => request('/api/devices'),
+  createInstallRequest: (targetDeviceId) => request('/api/install-requests', json('POST', { targetDeviceId })),
+  pendingInstallRequests: () => request('/api/install-requests/current'),
+  acknowledgeInstallRequest: (id) => request(`/api/install-requests/${encodeURIComponent(id)}/ack`, json('POST', {})),
   revokeDevice: (id) => request(`/api/devices/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   logout: async () => { try { await request('/api/auth/logout', { method: 'POST', body: '{}' }); } finally { saveToken(''); } },
   health: () => request('/api/health'),

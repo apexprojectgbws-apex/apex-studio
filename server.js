@@ -181,6 +181,8 @@ async function handleApi(request, response, url) {
       ipHint: clientIp(request).slice(0, 80),
     };
     await updateState((draft) => {
+      const previous = (draft.devices || []).find((item) => item.id === deviceId);
+      if (previous?.installRequest) device.installRequest = previous.installRequest;
       draft.devices = (draft.devices || []).filter((item) => item.id !== deviceId);
       draft.devices.unshift(device);
       draft.devices = draft.devices.slice(0, 100);
@@ -191,7 +193,7 @@ async function handleApi(request, response, url) {
     return sendJson(response, 200, {
       status: 'online', aiConfigured: Boolean(config.apiKey), demoMode: !config.apiKey && config.demoMode,
       model: getState().settings.model || config.model, reasoningEffort: getState().settings.reasoningEffort || config.reasoningEffort,
-      app: 'APEX Studio', version: '1.4.6', host: config.host, port: config.port,
+      app: 'APEX Studio', version: '1.4.7', host: config.host, port: config.port,
       api: config.apiKey ? 'connected-by-configuration' : 'not-configured',
       xiaozhiIngestConfigured: Boolean(config.xiaozhiIngestToken || config.xiaozhiDeviceTokens.length),
     });
@@ -259,6 +261,39 @@ async function handleApi(request, response, url) {
     const current = request.apexDeviceId;
     const devices = (getState().devices || []).filter((item) => !item.expiresAt || new Date(item.expiresAt).getTime() > Date.now()).map(({ tokenHash, userAgent, ipHint, ...device }) => ({ ...device, current: device.id === current }));
     return sendJson(response, 200, { devices, currentDeviceId: current || null, passwordProtection: Boolean(config.accessPassword) });
+  }
+  // Install requests: one signed-in device asks another signed-in device to show an "Install APEX" prompt.
+  // A website cannot install an app onto another device by itself, so the request is delivered the next
+  // time APEX Studio is open on the target device (it polls GET /api/install-request).
+  const installRequestMatch = pathname.match(/^\/api\/devices\/([^/]+)\/install-request$/);
+  if (installRequestMatch && (method === 'POST' || method === 'DELETE')) {
+    if (!config.accessPassword) return sendJson(response, 409, { error: 'Turn on password protection to register devices before sending install requests.' });
+    const targetId = decodeURIComponent(installRequestMatch[1]);
+    const sender = request.apexDeviceId;
+    const senderName = (getState().devices || []).find((item) => item.id === sender)?.name || 'Another device';
+    let outcome = 'missing';
+    await updateState((draft) => {
+      const target = (draft.devices || []).find((item) => item.id === targetId && (!item.expiresAt || new Date(item.expiresAt).getTime() > Date.now()));
+      if (!target) return;
+      if (method === 'DELETE') { delete target.installRequest; outcome = 'cancelled'; return; }
+      if (target.id === sender) { outcome = 'self'; return; }
+      target.installRequest = { id: crypto.randomUUID(), requestedAt: new Date().toISOString(), requestedBy: cleanText(senderName, 80) };
+      outcome = 'sent';
+    });
+    if (outcome === 'missing') return notFound(response, 'That device is no longer signed in.');
+    if (outcome === 'self') return badRequest(response, 'This is the device you are using. Use "Install on this device" instead.');
+    return sendJson(response, 200, { ok: true, status: outcome });
+  }
+  if (method === 'GET' && pathname === '/api/install-request') {
+    const me = (getState().devices || []).find((item) => item.id === request.apexDeviceId);
+    const pending = me?.installRequest;
+    const fresh = pending && Date.now() - new Date(pending.requestedAt).getTime() < 7 * 24 * 60 * 60 * 1000;
+    return sendJson(response, 200, { request: fresh ? pending : null });
+  }
+  if (method === 'POST' && pathname === '/api/install-request/ack') {
+    const id = request.apexDeviceId;
+    if (id) await updateState((draft) => { const me = (draft.devices || []).find((item) => item.id === id); if (me) delete me.installRequest; });
+    return sendJson(response, 200, { ok: true });
   }
   if (method === 'DELETE' && pathname.startsWith('/api/devices/')) {
     const id = decodeURIComponent(pathname.slice('/api/devices/'.length));

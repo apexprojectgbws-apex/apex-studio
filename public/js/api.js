@@ -65,6 +65,10 @@ const json = (method, body) => ({ method, body: JSON.stringify(body) });
 export const api = {
   devices: () => request('/api/devices'),
   revokeDevice: (id) => request(`/api/devices/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  requestInstall: (id) => request(`/api/devices/${encodeURIComponent(id)}/install-request`, { method: 'POST', body: '{}' }),
+  cancelInstallRequest: (id) => request(`/api/devices/${encodeURIComponent(id)}/install-request`, { method: 'DELETE' }),
+  pendingInstall: () => request('/api/install-request'),
+  ackInstall: () => request('/api/install-request/ack', { method: 'POST', body: '{}' }),
   logout: async () => { try { await request('/api/auth/logout', { method: 'POST', body: '{}' }); } finally { saveToken(''); } },
   health: () => request('/api/health'),
   xiaozhiStatus: () => request('/api/xiaozhi/status'),

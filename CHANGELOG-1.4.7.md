@@ -1,10 +1,9 @@
 # APEX Studio 1.4.7
 
-## Device-based installation requests
+## Install on: now lists the devices you are signed in on
 
-- Replaced the operating-system selector in Install web app with the signed-in device sessions from Your devices.
-- Added authenticated install-request creation, per-device delivery, expiry, and acknowledgement endpoints.
-- The target browser checks for pending requests when APEX opens and periodically while it remains open.
-- The target user is shown a prompt and local browser-specific installation instructions; installation still requires confirmation on that device.
-- Added Firefox and Safari guidance for their browser-specific PWA limitations and installation flows.
-- Extended the verification script to exercise request delivery between two authenticated sessions.
+- Settings → Install web app → "Install on" now shows your real signed-in devices (the same sessions as the Devices page), with "(this device)" marked and last-active time. It no longer shows a fixed list of operating systems.
+- This device: one-click install (Chrome/Edge/Android), or exact steps. Firefox on a computer and Safari get an honest hint (Firefox desktop cannot install web apps; Safari uses File → Add to Dock / Share → Add to Home Screen).
+- Another device: "Send install request". The next time APEX Studio is open on that device it shows an "Install APEX Studio on this device?" prompt (Install / Not now). The install itself is always confirmed on that device; a website cannot install an app onto another device by itself. You can cancel a pending request.
+- New API: POST/DELETE /api/devices/:id/install-request, GET /api/install-request, POST /api/install-request/ack. Requests expire after 7 days.
+- Needs password protection on (devices are only tracked then); otherwise the dropdown shows only this device with an explanation.

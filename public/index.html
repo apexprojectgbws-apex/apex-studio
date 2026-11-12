@@ -3,7 +3,10 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-  <script>(function () { /* No page zoom on phones/tablets: iOS Safari ignores user-scalable=no, so block its pinch gestures too. Text selection still works. */ function stop(e) { e.preventDefault(); } ["gesturestart", "gesturechange", "gestureend"].forEach(function (t) { document.addEventListener(t, stop, { passive: false }); }); document.addEventListener("touchmove", function (e) { if (e.touches && e.touches.length > 1) e.preventDefault(); }, { passive: false }); })();</script>
+  <script>(function () { /* No page zoom on phones/tablets: iOS Safari ignores user-scalable=no, so block its pinch gestures too. Text typing in form fields still works; nothing else can be selected. */ function stop(e) { e.preventDefault(); } ["gesturestart", "gesturechange", "gestureend"].forEach(function (t) { document.addEventListener(t, stop, { passive: false }); }); document.addEventListener("touchmove", function (e) { if (e.touches && e.touches.length > 1) e.preventDefault(); }, { passive: false });
+    /* No selecting/copying/dragging of text, images or links (typing fields excepted). */
+    function editable(e) { var t = e.target && e.target.nodeType === 1 ? e.target : e.target && e.target.parentElement; return !!(t && t.closest && t.closest('input, textarea, [contenteditable="true"]')); }
+    ["selectstart", "contextmenu", "dragstart"].forEach(function (type) { document.addEventListener(type, function (e) { if (!editable(e)) e.preventDefault(); }); }); })();</script>
   <meta name="color-scheme" content="light dark" />
   <meta name="theme-color" content="#f7f7f4" />
   <script>try { document.documentElement.dataset.theme = localStorage.getItem('apex-theme') || 'light'; } catch { document.documentElement.dataset.theme = 'light'; }</script>
@@ -69,7 +72,7 @@
         <div class="device-progress"><span></span></div>
         <a class="text-action" href="#connections" data-page="connections">View system status <span aria-hidden="true">↗</span></a>
       </div>
-      <div class="sidebar-footer"><span class="status-ring"></span><span id="sidebarStatus">All systems local</span><button class="sound-toggle" id="soundToggle" type="button" aria-label="Turn interface sounds off" aria-pressed="true" title="Interface sounds on"></button><span class="footer-version">v1.4.10</span></div>
+      <div class="sidebar-footer"><span class="status-ring"></span><span id="sidebarStatus">All systems local</span><button class="sound-toggle" id="soundToggle" type="button" aria-label="Turn interface sounds off" aria-pressed="true" title="Interface sounds on"></button><span class="footer-version">v1.4.11</span></div>
     </aside>
 
     <div class="main-column">

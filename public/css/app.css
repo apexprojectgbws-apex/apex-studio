@@ -6793,3 +6793,86 @@ html[data-theme="dark"] .xio-range-label .ap-select-opt[aria-selected="true"]:af
 .install-request-text span { font-size: 11px; color: var(--muted); line-height: 1.5 }
 .install-request-actions { display: flex; gap: 8px }
 .install-actions .button + .button { margin-left: 8px }
+
+/* ===== v1.4.8: SEO semantics, navigation drawer, dropdowns and device-friendly layout ===== */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+button, a, select, summary, [role="button"] { touch-action: manipulation; }
+.sr-only { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
+.app-shell { min-height: 100vh; min-height: 100dvh; }
+
+/* Links that replaced buttons in the sidebar keep the exact same look. */
+a.nav-item, a.text-action, a.brand { text-decoration: none; }
+a.nav-item:hover, a.nav-item.active { text-decoration: none; }
+a.nav-item:focus-visible, a.text-action:focus-visible, a.brand:focus-visible, .sidebar-close:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.mobile-menu svg, .sidebar-close svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.sidebar-close, .sidebar-backdrop { display: none; }
+
+@media (max-width: 960px) {
+  .sidebar {
+    width: min(300px, 86vw);
+    visibility: hidden;
+    padding-left: max(14px, env(safe-area-inset-left));
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
+    overscroll-behavior: contain;
+    transition: transform .24s var(--ease), visibility 0s linear .24s;
+    z-index: 60;
+  }
+  .sidebar.open { visibility: visible; transition: transform .24s var(--ease), visibility 0s; }
+  .sidebar-backdrop {
+    display: block; position: fixed; inset: 0; z-index: 55; background: rgba(0, 0, 0, .5);
+    opacity: 0; pointer-events: none; transition: opacity .24s var(--ease);
+    -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px);
+  }
+  html.drawer-open .sidebar-backdrop { opacity: 1; pointer-events: auto; }
+  html.drawer-open, html.drawer-open body { overflow: hidden; }
+  .sidebar-close {
+    display: grid; place-items: center; position: absolute; top: max(12px, env(safe-area-inset-top)); right: 12px;
+    width: 40px; height: 40px; border: 1px solid #333; border-radius: 10px; background: #151515; color: #fff; cursor: pointer;
+  }
+  .brand { padding-right: 52px; }
+  .topbar { padding-left: max(var(--topbar-pad, 4.3%), env(safe-area-inset-left)); padding-right: max(var(--topbar-pad, 4.3%), env(safe-area-inset-right)); }
+}
+@media (prefers-reduced-motion: reduce) { .sidebar, .sidebar-backdrop { transition: none !important; } }
+
+/* Dropdowns: comfortable on touch, never clipped by the screen edge. */
+.ap-select-btn:disabled { opacity: .55; cursor: not-allowed; }
+.ap-select-list { max-width: 100%; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.ap-select-opt { min-width: 0; }
+.ap-select-opt[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+.ap-select-opt.active { outline: 1px solid var(--line-strong); outline-offset: -1px; }
+
+/* Touch devices: 44px tap targets, and 16px form text so iOS does not zoom in on focus. */
+@media (pointer: coarse) {
+  .ap-select-btn { min-height: 44px; }
+  .ap-select-opt { min-height: 44px; font-size: 14px; }
+  .task-row-status .ap-select-btn { min-height: 44px; }
+  .icon-button, .row-icon-button, .sound-toggle, .avatar-button, .filter-button, .link-button, .suggestion-chip { min-width: 44px; min-height: 44px; }
+  .check-button { position: relative; }
+  .check-button::after { content: ""; position: absolute; inset: -10px; }
+}
+@media (max-width: 700px) {
+  input:not([type="checkbox"]):not([type="radio"]), textarea, select, .ap-select-btn { font-size: 16px; }
+  .modal-panel { max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain; }
+  .toast-region { padding-bottom: max(0px, env(safe-area-inset-bottom)); }
+}
+.app-footer { padding-bottom: max(18px, env(safe-area-inset-bottom)); }
+@media (max-width: 960px) {
+  .app-footer { flex-wrap: wrap; gap: 4px 16px; }
+}
+
+/* Very large screens: keep line lengths readable. */
+@media (min-width: 1800px) {
+  #mainContent { max-width: 1560px; width: 100%; margin-inline: auto; }
+}
+/* Short landscape phones: the drawer scrolls instead of clipping. */
+@media (max-height: 480px) and (max-width: 960px) {
+  .sidebar { overflow-y: auto; }
+  .device-mini-card { display: none; }
+}
+
+/* Open dropdown lists are lifted to <body> so dialogs and panels can never clip them. */
+.ap-select-list.is-portal { position: fixed; right: auto; bottom: auto; z-index: 2000; display: block; animation: apSel .16s var(--ease); }
+/* Long dropdown values must shrink (ellipsis) instead of widening the page on narrow phones. */
+.field, .ap-select, .settings-card, .connection-card { min-width: 0; max-width: 100%; }
+.ap-select-btn { min-width: 0; max-width: 100%; }
+.ap-select-label { min-width: 0; flex: 1 1 auto; }

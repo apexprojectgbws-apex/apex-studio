@@ -3,10 +3,14 @@
   "name": "APEX Studio",
   "short_name": "APEX",
   "description": "APEX Studio: your personal AI voice assistant workspace.",
+  "lang": "en",
+  "dir": "ltr",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
+  "display_override": ["standalone", "minimal-ui"],
+  "prefer_related_applications": false,
   "background_color": "#0a0a0a",
   "theme_color": "#0a0a0a",
   "categories": ["productivity", "utilities"],
@@ -17,6 +21,8 @@
   ],
   "shortcuts": [
     { "name": "Assistant", "url": "/#assistant", "icons": [{ "src": "/assets/icons/icon-192.png", "sizes": "192x192" }] },
-    { "name": "Tasks", "url": "/#tasks", "icons": [{ "src": "/assets/icons/icon-192.png", "sizes": "192x192" }] }
+    { "name": "Tasks", "url": "/#tasks", "icons": [{ "src": "/assets/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Reminders", "url": "/#reminders", "icons": [{ "src": "/assets/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Notes", "url": "/#notes", "icons": [{ "src": "/assets/icons/icon-192.png", "sizes": "192x192" }] }
   ]
 }

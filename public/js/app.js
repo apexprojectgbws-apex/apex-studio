@@ -226,6 +226,28 @@ function setHealthLabels() {
   $('#sidebarStatus').textContent = live ? 'API key configured' : 'All systems local';
   $('#topbarDate').textContent = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: '2-digit' }).format(new Date()).toUpperCase();
 }
+function syncNavState(page) {
+  $$('.nav-item[data-page]').forEach((link) => {
+    const on = link.dataset.page === page;
+    link.classList.toggle('active', on);
+    if (on) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
+  });
+}
+// Mobile navigation drawer: scrim, aria state, focus containment (inert) and scroll lock.
+const drawerQuery = window.matchMedia('(max-width: 960px)');
+function setSidebar(open, focusTarget = 'menu') {
+  const menu = $('#mobileMenu');
+  const active = Boolean(open) && drawerQuery.matches;
+  sidebar.classList.toggle('open', active);
+  document.documentElement.classList.toggle('drawer-open', active);
+  const column = $('.main-column');
+  if (column) column.inert = active;
+  menu?.setAttribute('aria-expanded', String(active));
+  menu?.setAttribute('aria-label', active ? 'Close navigation' : 'Open navigation');
+  if (active) window.setTimeout(() => ($('.nav-item.active', sidebar) || $('#sidebarClose'))?.focus({ preventScroll: true }), 30);
+  else if (focusTarget === 'menu') menu?.focus({ preventScroll: true });
+  else if (focusTarget === 'main') MAIN.focus({ preventScroll: true });
+}
 function setPage(page, { updateHash = true } = {}) {
   if (!pages[page]) page = 'overview';
   MAIN.classList.remove('page-enter');
@@ -234,10 +256,12 @@ function setPage(page, { updateHash = true } = {}) {
   if (page !== ui.page) cancelRecording();
   ui.page = page;
   if (updateHash && location.hash !== `#${page}`) history.replaceState(null, '', `#${page}`);
-  sidebar.classList.remove('open');
-  $$('.nav-item[data-page]').forEach((button) => button.classList.toggle('active', button.dataset.page === page));
+  const drawerWasOpen = sidebar.classList.contains('open');
+  setSidebar(false, drawerWasOpen ? 'main' : null);
+  syncNavState(page);
   $('#breadcrumbCurrent').textContent = pages[page].title;
   document.title = `${pages[page].title} — APEX Studio`;
+  const announcer = $('#routeAnnouncer'); if (announcer) announcer.textContent = `${pages[page].title} page`;
   const metaDesc = document.querySelector('meta[name="description"]');
   if (metaDesc) metaDesc.content = `${pages[page].subtitle} APEX Studio is a local control room for your personal AI assistant.`;
   renderCurrentPage();
@@ -605,7 +629,7 @@ function renderCurrentPage() {
     if (ui.page === 'settings') void loadInstallDevices();
   }
   $('#breadcrumbCurrent').textContent = pages[ui.page]?.title || 'Overview';
-  $$('.nav-item[data-page]').forEach((button) => button.classList.toggle('active', button.dataset.page === ui.page));
+  syncNavState(ui.page);
   $('#sidebarTaskCount').textContent = String(openTasks().length);
   if (ui.page === 'assistant') scrollChatToBottom(false);
   placeFilterIndicator();
@@ -826,17 +850,24 @@ async function sendChat(text) {
   }
 }
 
+let modalReturnFocus = null;
 function showModal(title, content, eyebrow = 'QUICK ACTION') {
+  if (modalBackdrop.hidden) modalReturnFocus = document.activeElement;
   $('#modalTitle').textContent = title;
   $('#modalEyebrow').textContent = eyebrow;
   $('#modalBody').innerHTML = content;
   modalBackdrop.hidden = false;
   document.body.style.overflow = 'hidden';
-  window.setTimeout(() => $('#modalBody input, #modalBody textarea')?.focus(), 25);
+  const shell = $('#appShell'); if (shell) shell.inert = true;
+  window.setTimeout(() => ($('#modalBody input, #modalBody textarea') || $('.modal-panel'))?.focus({ preventScroll: true }), 25);
 }
 function closeModal() {
+  const wasOpen = !modalBackdrop.hidden;
   modalBackdrop.hidden = true;
   document.body.style.overflow = '';
+  const shell = $('#appShell'); if (shell) shell.inert = false;
+  if (wasOpen && modalReturnFocus && document.contains(modalReturnFocus)) { try { modalReturnFocus.focus({ preventScroll: true }); } catch { /* element is gone */ } }
+  modalReturnFocus = null;
 }
 function newTaskModal() {
   showModal('Create a task', `<form id="modalTaskForm" data-form="task"><div class="field"><label for="modalTaskTitle">Task title</label><input id="modalTaskTitle" name="title" maxlength="160" placeholder="What needs to be done?" required /></div><div class="field"><label for="modalTaskDescription">Description (optional)</label><textarea id="modalTaskDescription" name="description" maxlength="1000" placeholder="Add some context"></textarea></div><div class="field"><label for="modalTaskPriority">Priority</label><select id="modalTaskPriority" name="priority"><option value="medium">Medium</option><option value="high">High</option><option value="low">Low</option></select></div><div class="modal-form-actions"><button class="button" type="button" data-action="close-modal">Cancel</button><button class="button primary" type="submit">Create task ${svgIcon('upright', 13)}</button></div></form>`);
@@ -849,7 +880,7 @@ function newMemoryModal() {
   showModal('Save a memory', `<form id="memoryForm" data-form="memory"><div class="field"><label for="memoryContent">What should APEX remember?</label><textarea id="memoryContent" name="content" maxlength="500" required placeholder="A preference or fact you want APEX to remember…"></textarea></div><div class="notice"><span>◎</span><div>This memory will be saved to the local workspace and will remain visible under Memory & notes. Do not save a password or API key.</div></div><div class="modal-form-actions"><button class="button" type="button" data-action="close-modal">Cancel</button><button class="button primary" type="submit">Save memory ${svgIcon('upright', 13)}</button></div></form>`);
 }
 function profileModal() {
-  showModal('Workspace profile', `<div class="notice"><span>◉</span><div><strong>APEX Studio / Local instance</strong><br>Version 1.4.7. Data is stored on this computer. Current mode: <strong>${ui.health?.aiConfigured ? 'Live AI key configured' : 'Demo mode'}</strong>.</div></div><div class="divider"></div><div class="button-row" style="justify-content:stretch"><button class="button full-width" data-page="connections" data-action="close-modal">Connections</button><button class="button primary full-width" data-page="settings" data-action="close-modal">Settings ${svgIcon('upright', 13)}</button></div>`);
+  showModal('Workspace profile', `<div class="notice"><span>◉</span><div><strong>APEX Studio / Local instance</strong><br>Version 1.4.8. Data is stored on this computer. Current mode: <strong>${ui.health?.aiConfigured ? 'Live AI key configured' : 'Demo mode'}</strong>.</div></div><div class="divider"></div><div class="button-row" style="justify-content:stretch"><button class="button full-width" data-page="connections" data-action="close-modal">Connections</button><button class="button primary full-width" data-page="settings" data-action="close-modal">Settings ${svgIcon('upright', 13)}</button></div>`);
 }
 
 async function handleSubmit(event) {
@@ -927,6 +958,11 @@ async function saveNote(id) {
 async function handleClick(event) {
   const target = event.target.closest('[data-page], [data-action], [data-prompt], [data-filter], [data-id]');
   if (!target) return;
+  if (target.tagName === 'A' && target.dataset.page) {
+    // Let the browser handle ctrl/cmd/shift/middle clicks (open in a new tab); handle plain clicks in-app.
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+  }
   if (target.dataset.page && pages[target.dataset.page]) {
     if (ui.noteDirty && !await askConfirm('You have unsaved note changes. Leave this page and discard them?')) return;
     if (target.dataset.action === 'close-modal') closeModal();
@@ -1201,13 +1237,18 @@ $('#soundToggle').addEventListener('click', () => {
   updateSoundToggle();
   notifyToast(soundEnabled ? 'Interface sounds enabled.' : 'Interface sounds muted.');
 });
-$('#mobileMenu').addEventListener('click', () => sidebar.classList.toggle('open'));
+$('#mobileMenu').addEventListener('click', () => setSidebar(!sidebar.classList.contains('open')));
+$('#sidebarClose')?.addEventListener('click', () => setSidebar(false));
+$('#sidebarBackdrop')?.addEventListener('click', () => setSidebar(false));
+const onDrawerQuery = () => { if (!drawerQuery.matches) setSidebar(false, null); };
+if (drawerQuery.addEventListener) drawerQuery.addEventListener('change', onDrawerQuery); else drawerQuery.addListener(onDrawerQuery);
 $('#modalClose').addEventListener('click', closeModal);
 modalBackdrop.addEventListener('click', (event) => { if (event.target === modalBackdrop) closeModal(); });
 $('#profileButton').addEventListener('click', profileModal);
 window.addEventListener('hashchange', () => setPage(location.hash.slice(1), { updateHash: false }));
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !modalBackdrop.hidden) closeModal();
+  else if (event.key === 'Escape' && sidebar.classList.contains('open')) setSidebar(false);
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault();
     setPage('assistant');
@@ -1300,58 +1341,120 @@ function setMotion(on) {
 }
 if (motionReduced()) document.documentElement.dataset.motion = 'reduce';
 
+let selectUid = 0;
+const openSelects = new Set();
+function closeAllSelects(except) { openSelects.forEach((api) => { if (api !== except) api.close(); }); }
 function enhanceSelects(root = document) {
   root.querySelectorAll('select:not([data-enhanced])').forEach((sel) => {
+    if (sel.multiple || sel.size > 1) return; // leave native multi-selects alone
     sel.dataset.enhanced = '1';
+    const uid = ++selectUid;
     const wrap = document.createElement('div'); wrap.className = 'ap-select';
     sel.parentNode.insertBefore(wrap, sel); wrap.append(sel);
-    sel.tabIndex = -1;
-    const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'ap-select-btn';
-    btn.setAttribute('aria-haspopup', 'listbox'); btn.setAttribute('aria-expanded', 'false');
-    if (sel.getAttribute('aria-label')) btn.setAttribute('aria-label', sel.getAttribute('aria-label'));
-    btn.innerHTML = '<span class="ap-select-label"></span><svg class="ap-select-caret" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg>';
-    const list = document.createElement('ul'); list.className = 'ap-select-list'; list.setAttribute('role', 'listbox');
+    sel.tabIndex = -1; sel.setAttribute('aria-hidden', 'true');
+    const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'ap-select-btn'; btn.id = `apSelBtn${uid}`;
+    const list = document.createElement('ul'); list.className = 'ap-select-list'; list.id = `apSelList${uid}`; list.setAttribute('role', 'listbox'); list.tabIndex = -1;
+    btn.setAttribute('aria-haspopup', 'listbox'); btn.setAttribute('aria-expanded', 'false'); btn.setAttribute('aria-controls', list.id);
+    btn.innerHTML = `<span class="ap-select-label" id="apSelVal${uid}"></span><svg class="ap-select-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>`;
     wrap.append(btn, list);
     const label = btn.querySelector('.ap-select-label');
-    let active = -1;
+    // Accessible name: the select's aria-label, else its <label>, then the current value.
+    const ariaLabel = sel.getAttribute('aria-label');
+    const forLabel = sel.id ? document.querySelector(`label[for="${CSS.escape(sel.id)}"]`) : sel.closest('label');
+    if (ariaLabel) { btn.setAttribute('aria-label', ariaLabel); list.setAttribute('aria-label', ariaLabel); }
+    else if (forLabel) { if (!forLabel.id) forLabel.id = `apSelLbl${uid}`; btn.setAttribute('aria-labelledby', `${forLabel.id} ${label.id}`); list.setAttribute('aria-labelledby', forLabel.id); }
+    let active = -1; let typed = ''; let typedTimer = 0;
     const items = () => [...list.children];
+    const optionAt = (i) => sel.options[i];
+    const enabled = (i) => optionAt(i) && !optionAt(i).disabled;
+    const syncDisabled = () => { btn.disabled = sel.disabled; if (sel.disabled) close(); };
+    const refreshLabel = () => { label.textContent = sel.options[sel.selectedIndex]?.textContent || ''; };
     const build = () => {
       list.innerHTML = '';
       [...sel.options].forEach((o, i) => {
-        const li = document.createElement('li'); li.className = 'ap-select-opt'; li.setAttribute('role', 'option');
+        const li = document.createElement('li'); li.className = 'ap-select-opt'; li.setAttribute('role', 'option'); li.id = `apSelOpt${uid}-${i}`;
         li.dataset.i = i; li.textContent = o.textContent; li.setAttribute('aria-selected', String(o.selected));
+        if (o.disabled) li.setAttribute('aria-disabled', 'true');
         list.append(li);
       });
-      label.textContent = sel.options[sel.selectedIndex]?.textContent || '';
+      refreshLabel();
     };
-    const setActive = (i) => { active = Math.max(0, Math.min(items().length - 1, i)); items().forEach((li, n) => li.classList.toggle('active', n === active)); items()[active]?.scrollIntoView({ block: 'nearest' }); };
-    const close = () => { wrap.classList.remove('open'); btn.setAttribute('aria-expanded', 'false'); };
-    const open = () => {
-      document.querySelectorAll('.ap-select.open').forEach((w) => w !== wrap && w.classList.remove('open'));
-      build(); wrap.classList.add('open'); btn.setAttribute('aria-expanded', 'true');
-      const r = btn.getBoundingClientRect(); wrap.classList.toggle('up', innerHeight - r.bottom < 240 && r.top > 240);
+    const setActive = (i, dir = 1) => {
+      const count = items().length; if (!count) return;
+      let next = Math.max(0, Math.min(count - 1, i));
+      while (!enabled(next) && next + dir >= 0 && next + dir < count) next += dir;
+      if (!enabled(next)) return;
+      active = next;
+      items().forEach((li, n) => li.classList.toggle('active', n === active));
+      btn.setAttribute('aria-activedescendant', items()[active].id);
+      items()[active].scrollIntoView({ block: 'nearest' });
+    };
+    function place() {
+      // The open list lives on <body> (position: fixed) so no dialog or card can clip it.
+      const r = btn.getBoundingClientRect();
+      const viewport = window.visualViewport?.height || innerHeight;
+      const below = viewport - r.bottom - 14; const above = r.top - 14;
+      const natural = list.scrollHeight + 2;
+      const up = below < Math.min(natural, 220) && above > below;
+      wrap.classList.toggle('up', up);
+      list.style.left = `${Math.max(0, r.left)}px`; list.style.width = `${r.width}px`;
+      list.style.maxHeight = `${Math.max(110, Math.min(300, up ? above : below))}px`;
+      if (up) { list.style.top = 'auto'; list.style.bottom = `${innerHeight - r.top + 6}px`; }
+      else { list.style.bottom = 'auto'; list.style.top = `${r.bottom + 6}px`; }
+    }
+    function close() {
+      wrap.classList.remove('open', 'up'); btn.setAttribute('aria-expanded', 'false'); btn.removeAttribute('aria-activedescendant');
+      list.classList.remove('is-portal'); list.removeAttribute('style');
+      if (wrap.isConnected) wrap.append(list); else list.remove();
+      openSelects.delete(api);
+    }
+    function open() {
+      if (btn.disabled) return;
+      closeAllSelects(api);
+      build(); wrap.classList.add('open'); btn.setAttribute('aria-expanded', 'true'); openSelects.add(api);
+      document.body.append(list); list.classList.add('is-portal');
+      place(); // opens upward and caps the height so the list always fits the screen
       setActive(sel.selectedIndex);
-    };
-    const choose = (i) => {
+    }
+    function choose(i) {
+      if (!enabled(i)) return;
       if (sel.selectedIndex !== i) { sel.selectedIndex = i; sel.dispatchEvent(new Event('change', { bubbles: true })); }
-      build(); close(); btn.focus();
-    };
+      build(); close(); btn.focus({ preventScroll: true });
+    }
+    const api = { close, place, orphaned: () => !wrap.isConnected };
     btn.addEventListener('click', () => (wrap.classList.contains('open') ? close() : open()));
     list.addEventListener('mousedown', (e) => e.preventDefault());
     list.addEventListener('click', (e) => { const li = e.target.closest('.ap-select-opt'); if (li) choose(Number(li.dataset.i)); });
     btn.addEventListener('keydown', (e) => {
       const isOpen = wrap.classList.contains('open');
-      if (['ArrowDown', 'ArrowUp'].includes(e.key)) { e.preventDefault(); if (!isOpen) open(); else setActive(active + (e.key === 'ArrowDown' ? 1 : -1)); }
-      else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (!isOpen) open(); else choose(active); }
-      else if (e.key === 'Escape' && isOpen) { e.preventDefault(); e.stopPropagation(); close(); }
-      else if (e.key === 'Tab') close();
+      const key = e.key;
+      if (key === 'ArrowDown' || key === 'ArrowUp') { e.preventDefault(); if (!isOpen) open(); else setActive(active + (key === 'ArrowDown' ? 1 : -1), key === 'ArrowDown' ? 1 : -1); }
+      else if (key === 'Home' || key === 'End') { if (!isOpen) return; e.preventDefault(); setActive(key === 'Home' ? 0 : items().length - 1, key === 'Home' ? 1 : -1); }
+      else if (key === 'PageDown' || key === 'PageUp') { if (!isOpen) return; e.preventDefault(); setActive(active + (key === 'PageDown' ? 5 : -5), key === 'PageDown' ? 1 : -1); }
+      else if (key === 'Enter' || key === ' ') { if (typed && key === ' ') return; e.preventDefault(); if (!isOpen) open(); else choose(active); }
+      else if (key === 'Escape' && isOpen) { e.preventDefault(); e.stopPropagation(); close(); }
+      else if (key === 'Tab') close();
+      else if (key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        // Type-ahead: jump to the next option starting with the typed letters.
+        typed += key.toLowerCase(); clearTimeout(typedTimer); typedTimer = setTimeout(() => { typed = ''; }, 600);
+        if (!isOpen) open();
+        const total = sel.options.length; const start = typed.length === 1 ? active + 1 : active;
+        for (let n = 0; n < total; n++) { const i = (start + n + total) % total; if (enabled(i) && sel.options[i].textContent.trim().toLowerCase().startsWith(typed)) { setActive(i); break; } }
+      }
     });
     btn.addEventListener('blur', () => setTimeout(() => { if (!wrap.contains(document.activeElement)) close(); }, 120));
-    build();
+    // A <label for=...> click (or script focus) on the hidden native select lands on the visible control.
+    sel.addEventListener('focus', () => btn.focus({ preventScroll: true }));
+    sel.addEventListener('change', () => { refreshLabel(); if (wrap.classList.contains('open')) build(); });
+    new MutationObserver(syncDisabled).observe(sel, { attributes: true, attributeFilter: ['disabled'] });
+    build(); syncDisabled();
   });
 }
-document.addEventListener('click', (e) => { if (!e.target.closest('.ap-select')) document.querySelectorAll('.ap-select.open').forEach((w) => w.classList.remove('open')); });
-new MutationObserver(() => enhanceSelects()).observe(document.body, { childList: true, subtree: true });
+document.addEventListener('click', (e) => { if (!e.target.closest('.ap-select, .ap-select-list')) closeAllSelects(); });
+window.addEventListener('resize', () => closeAllSelects());
+window.addEventListener('scroll', (e) => { if (e.target.closest?.('.ap-select-list')) return; openSelects.forEach((a) => a.place()); }, true);
+// The page re-renders periodically; never leave an orphaned open list behind.
+new MutationObserver(() => { openSelects.forEach((a) => { if (a.orphaned()) a.close(); }); enhanceSelects(); }).observe(document.body, { childList: true, subtree: true });
 enhanceSelects();
 
 

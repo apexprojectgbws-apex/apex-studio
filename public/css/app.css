@@ -6876,3 +6876,16 @@ a.nav-item:focus-visible, a.text-action:focus-visible, a.brand:focus-visible, .s
 .field, .ap-select, .settings-card, .connection-card { min-width: 0; max-width: 100%; }
 .ap-select-btn { min-width: 0; max-width: 100%; }
 .ap-select-label { min-width: 0; flex: 1 1 auto; }
+
+/* ===== v1.4.10: no page zoom on touch devices; text/image selection still works ===== */
+html, body { touch-action: pan-x pan-y; -ms-touch-action: pan-x pan-y; }
+html, body { -webkit-user-select: text; user-select: text; }
+/* Content links and list items are selectable and keep the long-press menu (copy link, open in new tab). */
+a, .note-list-item { -webkit-touch-callout: default; -webkit-user-select: text; user-select: text; }
+/* Images can be long-pressed to save/copy and selected with surrounding text. */
+img, svg image { -webkit-touch-callout: default; -webkit-user-select: auto; user-select: auto; -webkit-user-drag: auto; }
+/* Only pure controls (buttons, tabs, chips) stay non-selectable so taps never start a text selection. */
+button, [role="button"], .nav-item, .quick-action, .theme-option, .suggestion-chip { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+/* The sidebar links are controls too, but stay copyable via long-press. */
+a.nav-item { -webkit-touch-callout: default; }
+input, textarea, [contenteditable] { -webkit-user-select: text; user-select: text; }

@@ -17,7 +17,8 @@ const SAMPLE_RECORDING = {
 
 export function initExtras(ctx) {
   const { ui, MAIN, api, escapeHtml: esc, svgIcon, notifyToast, askConfirm, formatRelative, formatDate, pageHead, setPage, state, refreshWorkspace, showModal, brandText } = ctx;
-  const x = { search: { q: '', results: null, loading: false }, live: null, summary: null, summaryBusy: false, spotify: null, spotifyNow: null, spotifyNote: '', restoreMode: 'merge', playId: 0, present: null };
+  const x = { search: { q: '', results: null, loading: false }, live: null, summary: null, summaryBusy: false, spotify: null, spotifyNow: null, spotifyNote: '', restoreMode: 'merge', playId: 0, present: null, spotifyFree: (() => { try { return localStorage.getItem('apex-sp-free') === '1'; } catch { return false; } })() };
+  const setSpotifyFree = (value) => { x.spotifyFree = value; try { if (value) localStorage.setItem('apex-sp-free', '1'); else localStorage.removeItem('apex-sp-free'); } catch { /* optional */ } };
   const send = (path, method, body) => api.request(path, { method, body: JSON.stringify(body ?? {}) });
   const ms = (value) => (Number.isFinite(value) ? (value >= 1000 ? `${(value / 1000).toFixed(2)} s` : `${Math.round(value)} ms`) : '—');
   const sleep = (time) => new Promise((resolve) => setTimeout(resolve, time));
@@ -189,8 +190,13 @@ export function initExtras(ctx) {
       buttons = '<button class="button small primary" data-x="sp-login">Connect Spotify</button>';
     } else {
       copy = now?.active ? `${now.playing ? 'Playing' : 'Paused'}: <strong>${esc(now.title || 'Unknown track')}</strong>${now.artists ? ` · ${esc(now.artists)}` : ''}${now.device ? ` on ${esc(now.device)}` : ''}` : 'Nothing is playing. Open Spotify on a device and start a song, then press refresh.';
-      if (x.spotifyNote) copy += `<br><span class="x-sp-note">${esc(x.spotifyNote)}</span>`;
-      buttons = `<button class="row-icon-button" data-x="sp-prev" aria-label="Previous track" title="Previous">⏮</button><button class="row-icon-button" data-x="sp-toggle" aria-label="${now?.playing ? 'Pause' : 'Play'}" title="${now?.playing ? 'Pause' : 'Play'}">${now?.playing ? '⏸' : '▶'}</button><button class="row-icon-button" data-x="sp-next" aria-label="Next track" title="Next">⏭</button><button class="button small" data-x="sp-refresh">Refresh</button><button class="button small danger" data-x="sp-disconnect">Disconnect</button>`;
+      if (x.spotifyFree) {
+        copy += '<br><span class="x-sp-note x-sp-free">Free Spotify account: APEX shows what is playing. Spotify only allows play, pause and skip from outside its own app on Premium, so use the Spotify app for those.</span>';
+        buttons = '<button class="button small" data-x="sp-refresh">Refresh</button><button class="button small" data-x="sp-retry">Try controls again</button><button class="button small danger" data-x="sp-disconnect">Disconnect</button>';
+      } else {
+        if (x.spotifyNote) copy += `<br><span class="x-sp-note">${esc(x.spotifyNote)}</span>`;
+        buttons = `<button class="row-icon-button" data-x="sp-prev" aria-label="Previous track" title="Previous">⏮</button><button class="row-icon-button" data-x="sp-toggle" aria-label="${now?.playing ? 'Pause' : 'Play'}" title="${now?.playing ? 'Pause' : 'Play'}">${now?.playing ? '⏸' : '▶'}</button><button class="row-icon-button" data-x="sp-next" aria-label="Next track" title="Next">⏭</button><button class="button small" data-x="sp-refresh">Refresh</button><button class="button small danger" data-x="sp-disconnect">Disconnect</button>`;
+      }
     }
     return `<div class="connection-top"><div class="connection-icon">${svgIcon('music', 21)}</div><span class="connection-state ${connected ? 'connected' : ''}">${state}</span></div><h3>Spotify</h3><p>${copy}</p><div class="connection-card-footer"><span class="connection-meta">INTEGRATION / OAUTH</span><div class="button-row">${buttons}</div></div>`;
   }
@@ -207,8 +213,11 @@ export function initExtras(ctx) {
     } catch { /* leave the card as it was */ }
   }
   async function spotifyControl(action) {
-    try { x.spotifyNow = await send('/api/spotify/control', 'POST', { action }); x.spotifyNote = ''; }
-    catch (error) { x.spotifyNote = error.message; }
+    try { x.spotifyNow = await send('/api/spotify/control', 'POST', { action }); x.spotifyNote = ''; setSpotifyFree(false); }
+    catch (error) {
+      x.spotifyNote = error.message;
+      if (/Premium/i.test(error.message)) { setSpotifyFree(true); x.spotifyNote = ''; }
+    }
     paintSpotify();
   }
 
@@ -317,10 +326,11 @@ export function initExtras(ctx) {
         case 'sp-copy': try { await navigator.clipboard.writeText(x.spotify?.redirectUri || ''); notifyToast('Redirect address copied.'); } catch { notifyToast('Clipboard blocked. Copy the address from the card.', 'error'); } break;
         case 'sp-login': { const r = await send('/api/spotify/login', 'POST', {}); if (r.url) location.href = r.url; break; }
         case 'sp-refresh': await loadSpotify(); break;
+        case 'sp-retry': setSpotifyFree(false); x.spotifyNote = ''; paintSpotify(); break;
         case 'sp-prev': await spotifyControl('previous'); break;
         case 'sp-next': await spotifyControl('next'); break;
         case 'sp-toggle': await spotifyControl(x.spotifyNow?.playing ? 'pause' : 'play'); break;
-        case 'sp-disconnect': if (await askConfirm('Disconnect Spotify from APEX Studio?')) { await send('/api/spotify/disconnect', 'POST', {}); x.spotifyNow = null; x.spotifyNote = ''; await loadSpotify(); notifyToast('Spotify disconnected.'); } break;
+        case 'sp-disconnect': if (await askConfirm('Disconnect Spotify from APEX Studio?')) { await send('/api/spotify/disconnect', 'POST', {}); setSpotifyFree(false); x.spotifyNow = null; x.spotifyNote = ''; await loadSpotify(); notifyToast('Spotify disconnected.'); } break;
         default: break;
       }
     } catch (error) { notifyToast(error.message, 'error', 6000); }

@@ -1,13 +1,13 @@
 {
   "name": "apex-studio",
-  "version": "1.4.11",
+  "version": "1.5.0",
   "private": true,
   "description": "A responsive APEX assistant workspace with light/dark themes, SVG controls, and a modular JavaScript backend.",
   "type": "module",
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "check": "node --check server.js && node --check src/store.js && node --check src/config.js && node --check src/tools.js && node --check src/assistant.js && node --check src/transcribe.js && node --check public/js/api.js && node --check public/js/app.js && node --check scripts/verify.js && node --check scripts/test-xiaozhi.js",
+    "check": "node --check server.js && node --check src/store.js && node --check src/config.js && node --check src/tools.js && node --check src/assistant.js && node --check src/extras.js && node --check src/transcribe.js && node --check public/js/api.js && node --check public/js/extras.js && node --check public/js/app.js && node --check scripts/verify.js && node --check scripts/test-xiaozhi.js",
     "verify": "node scripts/verify.js",
     "test:xiaozhi": "node scripts/test-xiaozhi.js"
   },

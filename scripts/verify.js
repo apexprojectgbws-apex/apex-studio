@@ -72,6 +72,16 @@ async function main() {
   }
   console.log('✓ Conversations API and Metrics API (24h / 7d / 30d / all)');
 
+  const live = await (await get('/api/voice/live')).json();
+  if (!Array.isArray(live.devices) || !Array.isArray(live.recent)) throw new Error('Live voice status route is incomplete.');
+  const search = await (await get('/api/search?q=apex')).json();
+  if (!Array.isArray(search.results)) throw new Error('Search route is incomplete.');
+  const spotify = await (await get('/api/spotify/status')).json();
+  if (typeof spotify.configured !== 'boolean') throw new Error('Spotify status route is incomplete.');
+  const metricsNow = await (await get('/api/xiaozhi/metrics?range=7d')).json();
+  if (!metricsNow.stages || !('stt' in metricsNow.stages)) throw new Error('Metrics are missing the per-stage timing breakdown.');
+  console.log('✓ Live status, search, Spotify status and stage timings');
+
   const html = await (await get('/')).text();
   if (!html.includes('APEX Studio') || !html.includes('/js/app.js')) throw new Error('App shell could not be found.');
   if (!html.includes('app.css?v=') || !html.includes('max-width:28px')) throw new Error('Cache-safe, size-bounded logo markup is missing.');
@@ -116,11 +126,13 @@ async function main() {
   if (!html.includes('data-page="connections"') || !html.includes('data-page="devices"') || !html.includes('data-page="settings"') || !html.includes('data-page="conversations"') || !html.includes('data-page="metrics"') || !js.includes('connections: renderConnections') || !js.includes('settings: renderSettings') || !js.includes('async function renderDevices') || !js.includes('async function renderXiaoZhiConversations') || !js.includes('async function renderXiaoZhiMetrics')) throw new Error('Connections/Settings/XiaoZhi navigation or page renderer is missing.');
   if (js.includes("$('#primaryNav').addEventListener('click', handleClick)")) throw new Error('Only the workspace nav has a click listener; the system navigation would not respond.');
   if (!/app\.js\?v=[\w-]+/.test(html) || !/app\.css\?v=[\w-]+/.test(html)) throw new Error('Navigation fix cache-busting version is missing.');
+  const extrasJs = await (await get('/js/extras.js')).text();
+  if (!extrasJs.includes('initExtras') || !extrasJs.includes('present-open') || !extrasJs.includes('restoreFromFile')) throw new Error('Extras module (presentation, search, hardware, demo, backup) is missing.');
   const apiJs = await (await get('/js/api.js')).text();
   if (!apiJs.includes('/api/auth/login') || !apiJs.includes('apex-device-id')) throw new Error('Device sign-in and browser identification are missing.');
   if (!apiJs.includes('/api/xiaozhi/conversations') || !apiJs.includes('/api/xiaozhi/metrics') || !apiJs.includes('/api/xiaozhi/memories')) throw new Error('XiaoZhi dashboard APIs are missing.');
   if (!js.includes('revoke-device') || !js.includes('logout-others')) throw new Error('Device session management actions are missing.');
-  if (!js.includes('XiaoZhi memory') || !js.includes('show-xiaozhi-setup')) throw new Error('XiaoZhi memory mirror or setup guide is missing.');
+  if (!js.includes('Device memory') || !js.includes('show-xiaozhi-setup')) throw new Error('XiaoZhi memory mirror or setup guide is missing.');
   if (!js.includes('xiaozhi-conversations-next') || !js.includes('xiaozhi-conversations-prev') || !js.includes('Showing ${firstShown}')) throw new Error('Conversation pagination controls are missing.');
   if (!js.includes('The summary cards include all retained events')) throw new Error('All-time metrics chart scope is not explained.');
   console.log('✓ Frontend JavaScript, SVG icon system, Devices, Connections, Settings and XiaoZhi interactions');

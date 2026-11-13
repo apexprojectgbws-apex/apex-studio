@@ -2,12 +2,15 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { config, ROOT } from './src/config.js';
-import { getState, updateState, createId, logActivity, checkDueReminders } from './src/store.js';
+import { getState, readState, updateState, createId, logActivity, checkDueReminders } from './src/store.js';
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 import { chat, testConnection } from './src/assistant.js';
 import { transcribeAudio } from './src/transcribe.js';
+import { handlePublic, handleAuthed } from './src/extras.js';
 
 const PUBLIC_DIR = path.join(ROOT, 'public');
+const APP_VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version || '1.4.12'; } catch { return '1.4.12'; } })();
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg',
@@ -20,12 +23,12 @@ function sendJson(response, status, data) {
   response.end(body);
 }
 
-async function readJson(request) {
+async function readJson(request, limit = config.maxRequestBytes) {
   const chunks = [];
   let total = 0;
   for await (const chunk of request) {
     total += chunk.length;
-    if (total > config.maxRequestBytes) throw Object.assign(new Error('Request body is too large.'), { status: 413 });
+    if (total > limit) throw Object.assign(new Error('Request body is too large.'), { status: 413 });
     chunks.push(chunk);
   }
   if (!chunks.length) return {};
@@ -92,6 +95,16 @@ function normalizeXiaoZhiEvent(raw, defaults = {}) {
   if (metricValue !== null && !Number.isFinite(metricValue)) {
     throw Object.assign(new Error('Metric value must be a finite number.'), { status: 400 });
   }
+  const stage = (...values) => {
+    const raw = values.find((value) => value !== undefined && value !== null && value !== '');
+    if (raw === undefined) return null;
+    const number = Number(raw);
+    if (!Number.isFinite(number) || number < 0 || number > 3600000) throw Object.assign(new Error('Stage timings (sttMs, llmMs, ttsMs) must be numbers between 0 and 3600000.'), { status: 400 });
+    return number;
+  };
+  const sttMs = stage(event.sttMs, event.stt_ms);
+  const llmMs = stage(event.llmMs, event.llm_ms);
+  const ttsMs = stage(event.ttsMs, event.tts_ms);
   const memoryId = cleanText(event.memoryId || event.memory_id || event.id, 180) || null;
   const sourceEventId = cleanText(event.eventId || event.event_id, 180) || null;
   if (['user_transcript', 'assistant_transcript'].includes(type) && !text) {
@@ -107,7 +120,7 @@ function normalizeXiaoZhiEvent(raw, defaults = {}) {
   return {
     id: createId(), sourceEventId, source: 'xiaozhi', type, role, text,
     deviceId, deviceName, conversationId: conversationId || null, memoryId,
-    timestamp: at, receivedAt: new Date().toISOString(), latencyMs,
+    timestamp: at, receivedAt: new Date().toISOString(), latencyMs, sttMs, llmMs, ttsMs,
     metricName: cleanText(event.metricName || event.metric_name || event.name, 100) || null,
     metricValue,
     metricUnit: cleanText(event.metricUnit || event.metric_unit || event.unit, 40) || null,
@@ -133,6 +146,15 @@ function buildXiaoZhiMetrics(events, range) {
   const conversations = new Set(filtered
     .filter((event) => event.conversationId)
     .map((event) => `${event.deviceId || 'xiaozhi-device'}\u0000${event.conversationId}`));
+  // Per-stage timings arrive either on turn_complete events (sttMs / llmMs / ttsMs) or as
+  // metric events named stt_ms / llm_ms / tts_ms.
+  const stageAverage = (field, metricName) => {
+    const values = filtered.map((event) => Number.isFinite(event[field]) ? event[field] : (event.type === 'metric' && event.metricName === metricName && Number.isFinite(event.metricValue) ? event.metricValue : null)).filter((value) => value !== null);
+    return { avg: values.length ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length) : null, count: values.length };
+  };
+  const stt = stageAverage('sttMs', 'stt_ms');
+  const llm = stageAverage('llmMs', 'llm_ms');
+  const tts = stageAverage('ttsMs', 'tts_ms');
   const dayCount = range === '24h' ? 24 : range === '30d' ? 30 : range === 'all' ? 14 : 7;
   const bucketMs = range === '24h' ? 60 * 60 * 1000 : 24 * 60 * 60 * 1000;
   const daily = Array.from({ length: dayCount }, (_, index) => {
@@ -152,6 +174,7 @@ function buildXiaoZhiMetrics(events, range) {
     avgResponseMs: latencies.length ? Math.round(latencies.reduce((sum, value) => sum + value, 0) / latencies.length) : null,
     p95ResponseMs: latencies.length ? latencies[Math.min(latencies.length - 1, Math.ceil(latencies.length * 0.95) - 1)] : null,
     measuredTurns: latencies.length,
+    stages: { stt, llm, tts },
     memoryEvents: filtered.filter((event) => ['memory_saved', 'memory_updated', 'memory_deleted'].includes(event.type)).length,
     errorEvents: filtered.filter((event) => event.type === 'error').length,
     lastEventAt: filtered.length ? filtered.reduce((latest, event) => event.timestamp > latest ? event.timestamp : latest, filtered[0].timestamp) : null,
@@ -192,14 +215,14 @@ async function handleApi(request, response, url) {
   if (method === 'GET' && pathname === '/api/health') {
     return sendJson(response, 200, {
       status: 'online', aiConfigured: Boolean(config.apiKey), demoMode: !config.apiKey && config.demoMode,
-      model: getState().settings.model || config.model, reasoningEffort: getState().settings.reasoningEffort || config.reasoningEffort,
-      app: 'APEX Studio', version: '1.4.11', host: config.host, port: config.port,
+      model: readState().settings.model || config.model, reasoningEffort: readState().settings.reasoningEffort || config.reasoningEffort,
+      app: 'APEX Studio', version: APP_VERSION, host: config.host, port: config.port,
       api: config.apiKey ? 'connected-by-configuration' : 'not-configured',
       xiaozhiIngestConfigured: Boolean(config.xiaozhiIngestToken || config.xiaozhiDeviceTokens.length),
     });
   }
   if (method === 'GET' && pathname === '/api/xiaozhi/status') {
-    const current = getState();
+    const current = readState();
     return sendJson(response, 200, {
       configured: Boolean(config.xiaozhiIngestToken || config.xiaozhiDeviceTokens.length),
       authMode: config.xiaozhiDeviceTokens.length ? 'per-device' : config.xiaozhiIngestToken ? 'shared' : 'not-configured',
@@ -210,7 +233,7 @@ async function handleApi(request, response, url) {
     });
   }
   if (method === 'GET' && pathname === '/api/xiaozhi/conversations') {
-    const events = getState().xiaozhiEvents || [];
+    const events = readState().xiaozhiEvents || [];
     const grouped = new Map();
     for (const event of events) {
       if (!event.conversationId) continue;
@@ -250,16 +273,16 @@ async function handleApi(request, response, url) {
   if (method === 'GET' && pathname === '/api/xiaozhi/metrics') {
     const requested = url.searchParams.get('range') || '7d';
     const range = ['24h', '7d', '30d', 'all'].includes(requested) ? requested : '7d';
-    return sendJson(response, 200, buildXiaoZhiMetrics(getState().xiaozhiEvents || [], range));
+    return sendJson(response, 200, buildXiaoZhiMetrics(readState().xiaozhiEvents || [], range));
   }
   if (method === 'GET' && pathname === '/api/xiaozhi/memories') {
-    const memories = (getState().xiaozhiMemories || []).slice().sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
+    const memories = (readState().xiaozhiMemories || []).slice().sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
     return sendJson(response, 200, { memories, total: memories.length });
   }
 
   if (method === 'GET' && pathname === '/api/devices') {
     const current = request.apexDeviceId;
-    const devices = (getState().devices || []).filter((item) => !item.expiresAt || new Date(item.expiresAt).getTime() > Date.now()).map(({ tokenHash, userAgent, ipHint, ...device }) => ({ ...device, current: device.id === current }));
+    const devices = (readState().devices || []).filter((item) => !item.expiresAt || new Date(item.expiresAt).getTime() > Date.now()).map(({ tokenHash, userAgent, ipHint, ...device }) => ({ ...device, current: device.id === current }));
     return sendJson(response, 200, { devices, currentDeviceId: current || null, passwordProtection: Boolean(config.accessPassword) });
   }
   // Install requests: one signed-in device asks another signed-in device to show an "Install APEX" prompt.
@@ -270,7 +293,7 @@ async function handleApi(request, response, url) {
     if (!config.accessPassword) return sendJson(response, 409, { error: 'Turn on password protection to register devices before sending install requests.' });
     const targetId = decodeURIComponent(installRequestMatch[1]);
     const sender = request.apexDeviceId;
-    const senderName = (getState().devices || []).find((item) => item.id === sender)?.name || 'Another device';
+    const senderName = (readState().devices || []).find((item) => item.id === sender)?.name || 'Another device';
     let outcome = 'missing';
     await updateState((draft) => {
       const target = (draft.devices || []).find((item) => item.id === targetId && (!item.expiresAt || new Date(item.expiresAt).getTime() > Date.now()));
@@ -285,7 +308,7 @@ async function handleApi(request, response, url) {
     return sendJson(response, 200, { ok: true, status: outcome });
   }
   if (method === 'GET' && pathname === '/api/install-request') {
-    const me = (getState().devices || []).find((item) => item.id === request.apexDeviceId);
+    const me = (readState().devices || []).find((item) => item.id === request.apexDeviceId);
     const pending = me?.installRequest;
     const fresh = pending && Date.now() - new Date(pending.requestedAt).getTime() < 7 * 24 * 60 * 60 * 1000;
     return sendJson(response, 200, { request: fresh ? pending : null });
@@ -308,14 +331,13 @@ async function handleApi(request, response, url) {
     return sendJson(response, 200, { ok: true });
   }
   if (method === 'GET' && pathname === '/api/state') {
+    // The UI fetches this endpoint frequently. getState() leaves out the large voice archive,
+    // which has its own paged APIs; the small device list is dropped too.
     const workspace = getState();
-    // The UI fetches this endpoint frequently. Keep the full voice archive on its dedicated paged APIs.
-    delete workspace.xiaozhiEvents;
-    delete workspace.xiaozhiMemories;
     delete workspace.xiaozhiDevices;
     return sendJson(response, 200, workspace);
   }
-  if (method === 'GET' && pathname === '/api/activity') return sendJson(response, 200, { activity: getState().activity });
+  if (method === 'GET' && pathname === '/api/activity') return sendJson(response, 200, { activity: readState().activity });
 
   if (method === 'PATCH' && pathname === '/api/settings') {
     const body = ensureObject(await readJson(request));
@@ -486,7 +508,7 @@ async function handleApi(request, response, url) {
   if (memoryMatch) {
     const id = memoryMatch[1] ? decodeURIComponent(memoryMatch[1]) : null;
     if (method === 'POST' && !id) {
-      const current = getState();
+      const current = readState();
       if (!current.settings.memoryEnabled) return badRequest(response, 'Turn memory on in Settings before saving facts.');
       const body = ensureObject(await readJson(request)); const content = cleanText(body.content, 500);
       if (!content) return badRequest(response, 'Enter a memory.');
@@ -509,8 +531,22 @@ async function handleApi(request, response, url) {
     }
   }
 
+  if (await handleAuthed(request, response, url, extraHelpers)) return;
   return sendJson(response, 404, { error: 'API route not found.' });
 }
+
+function bearerToken(request) {
+  const header = String(request.headers.authorization || '');
+  return header.startsWith('Bearer ') ? header.slice(7).trim() : String(request.headers['x-apex-ingest-token'] || '').trim();
+}
+// True when the request carries a valid per-device or shared voice-server token.
+function deviceAuth(request) {
+  const supplied = bearerToken(request);
+  if (!supplied) return false;
+  return config.xiaozhiDeviceTokens.some((entry) => safeEqual(supplied, entry.token))
+    || Boolean(config.xiaozhiIngestToken && safeEqual(supplied, config.xiaozhiIngestToken));
+}
+const extraHelpers = { sendJson, readJson, badRequest, deviceAuth };
 
 async function handleXiaoZhiIngest(request, response) {
   if (!config.xiaozhiIngestToken && !config.xiaozhiDeviceTokens.length) {
@@ -548,15 +584,18 @@ async function handleXiaoZhiIngest(request, response) {
     draft.xiaozhiMemories ||= [];
     draft.xiaozhiDevices ||= [];
     const deviceMap = new Map(draft.xiaozhiDevices.map((device) => [device.id, device]));
+    const seenSourceIds = new Set(draft.xiaozhiEvents.filter((item) => item.sourceEventId).map((item) => `${item.deviceId}\u0000${item.sourceEventId}`));
     for (const event of normalized) {
       const existingDevice = deviceMap.get(event.deviceId) || { id: event.deviceId, name: event.deviceName, firstSeenAt: now };
       existingDevice.name = event.deviceName;
       existingDevice.lastSeenAt = now;
       deviceMap.set(event.deviceId, existingDevice);
-      if (event.sourceEventId && draft.xiaozhiEvents.some((item) => item.sourceEventId === event.sourceEventId && item.deviceId === event.deviceId)) {
+      const dedupeKey = event.sourceEventId ? `${event.deviceId}\u0000${event.sourceEventId}` : '';
+      if (dedupeKey && seenSourceIds.has(dedupeKey)) {
         duplicates += 1;
         continue;
       }
+      if (dedupeKey) seenSourceIds.add(dedupeKey);
       draft.xiaozhiEvents.push(event);
       accepted += 1;
       if (['memory_saved', 'memory_updated'].includes(event.type) && event.text) {
@@ -580,9 +619,32 @@ async function handleXiaoZhiIngest(request, response) {
   return sendJson(response, 202, { ok: true, accepted, duplicates, receivedAt: now });
 }
 
+// Text assets are compressed once (brotli + gzip) and kept in memory until the file changes,
+// so repeat visits cost nothing and first loads transfer roughly a quarter of the bytes.
+const COMPRESSIBLE = new Set(['.html', '.css', '.js', '.json', '.webmanifest', '.svg', '.txt', '.xml']);
+const staticCache = new Map();
+async function loadStatic(file) {
+  const stat = await fs.promises.stat(file);
+  const cached = staticCache.get(file);
+  if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) return cached;
+  const raw = await fs.promises.readFile(file);
+  const ext = path.extname(file).toLowerCase();
+  const entry = { mtimeMs: stat.mtimeMs, size: stat.size, raw, br: null, gz: null, etag: `"${crypto.createHash('sha1').update(raw).digest('base64url').slice(0, 20)}"` };
+  if (COMPRESSIBLE.has(ext) && raw.length > 1024) {
+    entry.br = zlib.brotliCompressSync(raw, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 9 } });
+    entry.gz = zlib.gzipSync(raw, { level: 9 });
+  }
+  if (staticCache.size > 200) staticCache.clear();
+  staticCache.set(file, entry);
+  return entry;
+}
+
 async function serveStatic(request, response, url) {
   if (!['GET', 'HEAD'].includes(request.method || 'GET')) return sendJson(response, 405, { error: 'Method not allowed.' });
-  let route = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
+  let route;
+  try { route = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname); }
+  catch { return badRequest(response, 'Malformed address.'); }
+  if (route.includes('\0')) return badRequest(response, 'Malformed address.');
   const resolved = path.resolve(PUBLIC_DIR, `.${route}`);
   if (!resolved.startsWith(PUBLIC_DIR + path.sep) && resolved !== path.join(PUBLIC_DIR, 'index.html')) return sendJson(response, 403, { error: 'Forbidden.' });
   let file = resolved;
@@ -596,10 +658,22 @@ async function serveStatic(request, response, url) {
     file = path.join(PUBLIC_DIR, 'index.html');
   }
   try {
-    const data = await fs.promises.readFile(file);
-    const headers = { 'Content-Type': MIME_TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'Cache-Control': (path.extname(file) === '.html' || path.basename(file) === 'sw.js' || path.extname(file) === '.webmanifest') ? 'no-cache' : 'public, max-age=3600' };
+    const entry = await loadStatic(file);
+    const ext = path.extname(file).toLowerCase();
+    const noCache = ext === '.html' || path.basename(file) === 'sw.js' || ext === '.webmanifest';
+    const headers = {
+      'Content-Type': MIME_TYPES[ext] || 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin',
+      'Cache-Control': noCache ? 'no-cache' : (url.pathname.startsWith('/assets/') ? 'public, max-age=604800' : 'public, max-age=3600'),
+      ETag: entry.etag, Vary: 'Accept-Encoding',
+    };
+    if (request.headers['if-none-match'] === entry.etag) { response.writeHead(304, headers); return response.end(); }
+    const accept = String(request.headers['accept-encoding'] || '');
+    let body = entry.raw;
+    if (entry.br && /\bbr\b/.test(accept)) { body = entry.br; headers['Content-Encoding'] = 'br'; }
+    else if (entry.gz && /\bgzip\b/.test(accept)) { body = entry.gz; headers['Content-Encoding'] = 'gzip'; }
+    headers['Content-Length'] = body.length;
     response.writeHead(200, headers);
-    if (request.method === 'HEAD') response.end(); else response.end(data);
+    if (request.method === 'HEAD') response.end(); else response.end(body);
   } catch {
     sendJson(response, 404, { error: 'File not found.' });
   }
@@ -626,7 +700,7 @@ function applyCors(request, response) {
   if (isSameOrigin(request)) return true;
   if (!allowedOrigins.includes(origin)) return false;
   response.setHeader('Access-Control-Allow-Origin', origin);
-  response.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,DELETE,OPTIONS');
+  response.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,PUT,DELETE,OPTIONS');
   response.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
   response.setHeader('Access-Control-Max-Age', '600');
   response.setHeader('Vary', 'Origin');
@@ -646,7 +720,7 @@ function checkAccess(request, response) {
   if (header.startsWith('Bearer ')) {
     const supplied = header.slice(7).trim();
     const hash = crypto.createHash('sha256').update(supplied).digest('hex');
-    const device = (getState().devices || []).find((item) => item.tokenHash && (!item.expiresAt || new Date(item.expiresAt).getTime() > Date.now()) && safeEqual(item.tokenHash, hash));
+    const device = (readState().devices || []).find((item) => item.tokenHash && (!item.expiresAt || new Date(item.expiresAt).getTime() > Date.now()) && safeEqual(item.tokenHash, hash));
     if (device) {
       request.apexDeviceId = device.id;
       if (!device.lastSeenAt || Date.now() - new Date(device.lastSeenAt).getTime() > 60000) {
@@ -674,9 +748,10 @@ const server = http.createServer(async (request, response) => {
       await handleXiaoZhiIngest(request, response);
       return;
     }
+    if (await handlePublic(request, response, url, extraHelpers)) return;
     if (!isLogin && !isStatic && !checkAccess(request, response)) return;
     if (url.pathname.startsWith('/api/')) {
-      if (!['GET', 'POST', 'PATCH', 'DELETE'].includes(request.method || 'GET')) return sendJson(response, 405, { error: 'Method not allowed.' });
+      if (!['GET', 'POST', 'PATCH', 'PUT', 'DELETE'].includes(request.method || 'GET')) return sendJson(response, 405, { error: 'Method not allowed.' });
       await handleApi(request, response, url);
     } else {
       await serveStatic(request, response, url);
@@ -694,7 +769,7 @@ server.listen(config.port, config.host, () => {
   console.log(`  Data folder: ${config.dataDir}`);
   console.log(`  Password protection: ${config.accessPassword ? 'on' : 'off'}`);
   console.log(`  Voice ingest: ${config.xiaozhiDeviceTokens.length ? `per-device (${config.xiaozhiDeviceTokens.length})` : config.xiaozhiIngestToken ? 'shared token' : 'not configured'}`);
-  console.log(`  AI mode: ${config.apiKey ? `live (${getState().settings.model || config.model})` : 'demo (no API key configured)'}`);
+  console.log(`  AI mode: ${config.apiKey ? `live (${readState().settings.model || config.model})` : 'demo (no API key configured)'}`);
   console.log('  Stop the server with Ctrl+C in this terminal.\n');
 });
 

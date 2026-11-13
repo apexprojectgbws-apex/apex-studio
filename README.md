@@ -6,6 +6,8 @@ This is a working **first software milestone**, not a claim that the ESP32 voice
 
 ## What works in this version
 
+**New in 1.5.0:** live voice status, presentation mode, response-time breakdown, Demo page (script + fallback recording), Hardware checklist, Search, daily summary, conversation export, voice settings, voice commands endpoint, backup restore and Spotify. See `CHANGELOG-1.5.0.md`.
+
 - A responsive overview, assistant chat, XiaoZhi conversation archive, XiaoZhi performance metrics, task list, reminders, notes, separate APEX/XiaoZhi memory views, connections, and settings.
 - Local tasks: create, search, set priority, change status, and delete.
 - Local reminders: create, complete, and delete. When the Node.js server is running, due reminders create in-app alerts. Optional browser notifications work while the browser allows them.

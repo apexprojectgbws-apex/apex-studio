@@ -33,7 +33,7 @@ function publicError(message) {
   return `The Groq AI request failed: ${message.slice(0, 250)}`;
 }
 
-async function requestCompletion(messages, settings, signal) {
+async function requestCompletion(messages, settings, signal, { useTools = true, maxTokens = 1200 } = {}) {
   const model = settings.model || config.model;
   const effort = ['low', 'medium', 'high'].includes(settings.reasoningEffort) ? settings.reasoningEffort : config.reasoningEffort;
   const response = await fetch(`${config.apiBaseUrl}/chat/completions`, {
@@ -42,9 +42,8 @@ async function requestCompletion(messages, settings, signal) {
     body: JSON.stringify({
       model,
       messages,
-      tools: GROQ_TOOLS,
-      tool_choice: 'auto',
-      max_completion_tokens: 1200,
+      ...(useTools ? { tools: GROQ_TOOLS, tool_choice: 'auto' } : {}),
+      max_completion_tokens: maxTokens,
       reasoning_effort: effort,
     }),
     signal,
@@ -148,6 +147,27 @@ export async function testConnection(settings = {}) {
     return { success: true, model: result.model, text: text || 'Connected' };
   } catch (error) {
     if (error.name === 'AbortError') throw new Error('The Groq API connection test timed out after 20 seconds.');
+    throw new Error(publicError(error.message || 'Unknown Groq API error'));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// One plain completion (no tools), used for the daily summary.
+export async function summarizeText(prompt, settings = {}) {
+  if (!config.apiKey) throw new Error('No Groq API key is configured.');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 30000);
+  try {
+    const result = await requestCompletion([
+      { role: 'system', content: 'You write short, friendly daily summaries for a school science-exhibition team building the APEX voice assistant. Use plain language, 4 to 7 short lines, no markdown headings. Only use facts given to you.' },
+      { role: 'user', content: prompt },
+    ], settings, controller.signal, { useTools: false, maxTokens: 700 });
+    const text = extractMessageText(result.message);
+    if (!text) throw new Error('The model returned an empty summary.');
+    return text;
+  } catch (error) {
+    if (error.name === 'AbortError') throw new Error('The summary request took too long.');
     throw new Error(publicError(error.message || 'Unknown Groq API error'));
   } finally {
     clearTimeout(timer);

@@ -63,6 +63,7 @@ async function request(path, options = {}, attempt = 0) {
 const json = (method, body) => ({ method, body: JSON.stringify(body) });
 
 export const api = {
+  request,
   devices: () => request('/api/devices'),
   revokeDevice: (id) => request(`/api/devices/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   requestInstall: (id) => request(`/api/devices/${encodeURIComponent(id)}/install-request`, { method: 'POST', body: '{}' }),

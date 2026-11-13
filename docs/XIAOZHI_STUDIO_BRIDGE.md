@@ -201,3 +201,12 @@ node scripts/verify.js
 ```
 
 The remote verifier signs in using APEX's browser-session login and checks the protected Conversations and Metrics APIs. With the Firebase variables set, it also checks the deployed frontend, its backend URL, and the CORS preflight. It does not insert test transcripts into live data. The isolated `npm run test:xiaozhi` suite is the write-path test; run it locally before every deployment.
+
+
+## 8. Optional fields and endpoints added in 1.5.0
+
+**Stage timings.** Add any of `sttMs`, `llmMs`, `ttsMs` (milliseconds, 0 to 3600000) to a `turn_complete` event, or post `metric` events named `stt_ms`, `llm_ms`, `tts_ms` with `metricValue`. Studio shows the averages under Metrics, "Response time breakdown".
+
+**Settings the device can read.** `GET /api/voice/config` with the same bearer token returns `{ "language": "auto|en|hi", "wakeSensitivity": 0-100, "volume": 0-100, "updatedAt": ... }`. Poll it occasionally (for example once a minute) and apply the values. Studio cannot push values to the board by itself.
+
+**Voice commands.** `POST /api/voice/command` with the bearer token and `{ "text": "add a task to charge the board" }` returns `{ "reply": "...", "toolsUsed": [...] }`. APEX runs its normal tools (tasks, reminders, notes, calculator), so spoken requests change the same data you see in Studio. Speak the `reply` back through text-to-speech.

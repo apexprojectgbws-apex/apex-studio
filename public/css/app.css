@@ -6984,3 +6984,20 @@ input::selection, textarea::selection { background: Highlight; color: HighlightT
 .x-present-stats span { display: block; font: 400 10px "Bitcount", monospace; letter-spacing: .1em; color: #8a8a82; }
 .x-present-stats strong { font: 400 clamp(28px, 4vw, 48px) "Bebas Neue", sans-serif; letter-spacing: .04em; }
 @media (prefers-reduced-motion: reduce) { .x-dot, .x-play-msg { animation: none !important; } }
+
+.x-music-form { display: flex; gap: 8px; margin: 12px 0 6px; }
+.x-music-form input { flex: 1; min-width: 0; }
+.x-music-list { list-style: none; margin: 8px 0 0; padding: 0; max-height: 260px; overflow: auto; }
+.x-music-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.x-music-list li.on strong { text-decoration: underline; }
+.x-music-list strong { display: block; font-size: 13px; overflow-wrap: anywhere; }
+.x-music-list small { color: var(--muted); font-size: 11px; }
+.x-mini { position: fixed; right: 16px; bottom: 16px; z-index: 60; width: 260px; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.35); overflow: hidden; }
+.x-mini[hidden] { display: none; }
+.x-mini-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; }
+.x-mini-head strong { font-size: 12px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.x-mini-x { background: none; border: 0; color: var(--ink); font-size: 18px; cursor: pointer; line-height: 1; }
+.x-mini-video { width: 260px; height: 200px; background: #000; }
+.x-mini-video iframe { width: 100%; height: 100%; border: 0; display: block; }
+.x-mini-ctl { display: flex; justify-content: center; gap: 10px; padding: 8px; }
+@media (max-width: 600px) { .x-mini { right: 8px; bottom: 8px; } }

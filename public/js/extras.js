@@ -1,5 +1,5 @@
 // APEX Studio extras: live voice status, presentation mode, search, hardware checklist,
-// demo script + fallback recording, daily summary, voice settings, backup restore, Spotify,
+// demo script + fallback recording, daily summary, voice settings, backup restore, YouTube music,
 // and conversation export. Wired into app.js through initExtras().
 const REC_KEY = 'apex-demo-recording';
 const STATE_LABEL = { listening: 'LISTENING', thinking: 'THINKING', speaking: 'SPEAKING', idle: 'IDLE', offline: 'NO RECENT EVENTS', error: 'ERROR' };
@@ -17,8 +17,7 @@ const SAMPLE_RECORDING = {
 
 export function initExtras(ctx) {
   const { ui, MAIN, api, escapeHtml: esc, svgIcon, notifyToast, askConfirm, formatRelative, formatDate, pageHead, setPage, state, refreshWorkspace, showModal, brandText } = ctx;
-  const x = { search: { q: '', results: null, loading: false }, live: null, summary: null, summaryBusy: false, spotify: null, spotifyNow: null, spotifyNote: '', restoreMode: 'merge', playId: 0, present: null, spotifyFree: (() => { try { return localStorage.getItem('apex-sp-free') === '1'; } catch { return false; } })() };
-  const setSpotifyFree = (value) => { x.spotifyFree = value; try { if (value) localStorage.setItem('apex-sp-free', '1'); else localStorage.removeItem('apex-sp-free'); } catch { /* optional */ } };
+  const x = { search: { q: '', results: null, loading: false }, live: null, summary: null, summaryBusy: false, music: { configured: null, q: '', items: [], index: -1, loading: false, error: '', title: '' }, restoreMode: 'merge', playId: 0, present: null };
   const send = (path, method, body) => api.request(path, { method, body: JSON.stringify(body ?? {}) });
   const ms = (value) => (Number.isFinite(value) ? (value >= 1000 ? `${(value / 1000).toFixed(2)} s` : `${Math.round(value)} ms`) : '—');
   const sleep = (time) => new Promise((resolve) => setTimeout(resolve, time));
@@ -174,51 +173,136 @@ export function initExtras(ctx) {
     } catch (error) { notifyToast(error.message, 'error', 6000); }
   }
 
-  // ---- Spotify ------------------------------------------------------------------------------------------------
-  function spotifyInner() {
-    const sp = x.spotify;
-    const now = x.spotifyNow;
-    const connected = Boolean(sp?.connected);
-    const state = !sp ? 'CHECKING' : connected ? 'CONNECTED' : sp.configured ? 'NOT CONNECTED' : 'NEEDS SETUP';
-    let copy; let buttons = '';
-    if (!sp) copy = 'Checking Spotify…';
-    else if (!sp.configured) {
-      copy = `Create an app at developer.spotify.com, add this redirect address to it, then put SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET in the backend .env and restart: <code>${esc(sp.redirectUri)}</code>`;
-      buttons = '<button class="button small" data-x="sp-copy">Copy redirect address</button>';
-    } else if (!connected) {
-      copy = 'Sign in to Spotify so APEX can show what is playing and control playback. Controls need Spotify Premium and a device that is open (phone or computer).';
-      buttons = '<button class="button small primary" data-x="sp-login">Connect Spotify</button>';
-    } else {
-      copy = now?.active ? `${now.playing ? 'Playing' : 'Paused'}: <strong>${esc(now.title || 'Unknown track')}</strong>${now.artists ? ` · ${esc(now.artists)}` : ''}${now.device ? ` on ${esc(now.device)}` : ''}` : 'Nothing is playing. Open Spotify on a device and start a song, then press refresh.';
-      if (x.spotifyFree) {
-        copy += '<br><span class="x-sp-note x-sp-free">Free Spotify account: APEX shows what is playing. Spotify only allows play, pause and skip from outside its own app on Premium, so use the Spotify app for those.</span>';
-        buttons = '<button class="button small" data-x="sp-refresh">Refresh</button><button class="button small" data-x="sp-retry">Try controls again</button><button class="button small danger" data-x="sp-disconnect">Disconnect</button>';
-      } else {
-        if (x.spotifyNote) copy += `<br><span class="x-sp-note">${esc(x.spotifyNote)}</span>`;
-        buttons = `<button class="row-icon-button" data-x="sp-prev" aria-label="Previous track" title="Previous">⏮</button><button class="row-icon-button" data-x="sp-toggle" aria-label="${now?.playing ? 'Pause' : 'Play'}" title="${now?.playing ? 'Pause' : 'Play'}">${now?.playing ? '⏸' : '▶'}</button><button class="row-icon-button" data-x="sp-next" aria-label="Next track" title="Next">⏭</button><button class="button small" data-x="sp-refresh">Refresh</button><button class="button small danger" data-x="sp-disconnect">Disconnect</button>`;
-      }
-    }
-    return `<div class="connection-top"><div class="connection-icon">${svgIcon('music', 21)}</div><span class="connection-state ${connected ? 'connected' : ''}">${state}</span></div><h3>Spotify</h3><p>${copy}</p><div class="connection-card-footer"><span class="connection-meta">INTEGRATION / OAUTH</span><div class="button-row">${buttons}</div></div>`;
+  // ---- Music (YouTube) -----------------------------------------------------------------------------------------
+  // Search uses the official YouTube Data API through the backend; playback uses YouTube's own embedded
+  // player in a small floating box that keeps playing while you move between pages.
+  let yt = null; let ytReady = null; let mini = null; let ytLoaded = false; let ytPending = ''; let ytErrors = 0;
+  function loadYouTubeApi() {
+    if (window.YT?.Player) return Promise.resolve();
+    if (ytReady) return ytReady;
+    ytReady = new Promise((resolve, reject) => {
+      const previous = window.onYouTubeIframeAPIReady;
+      window.onYouTubeIframeAPIReady = () => { try { previous?.(); } catch { /* ignore */ } resolve(); };
+      const tag = document.createElement('script');
+      tag.src = 'https://www.youtube.com/iframe_api'; tag.async = true;
+      tag.onerror = () => { ytReady = null; reject(new Error('Could not load the YouTube player. Check the internet connection.')); };
+      document.head.appendChild(tag);
+    });
+    return ytReady;
   }
-  function paintSpotify() { const card = MAIN.querySelector('#xSpotifyCard'); if (card) card.innerHTML = spotifyInner(); }
-  async function loadSpotify() {
+  function ensureMini() {
+    if (mini) return mini;
+    mini = document.createElement('div');
+    mini.className = 'x-mini'; mini.hidden = true;
+    mini.innerHTML = '<div class="x-mini-head"><strong id="xMiniTitle">Music</strong><button type="button" class="x-mini-x" data-xm="close" aria-label="Stop and close player">×</button></div><div class="x-mini-video"><div id="xMiniPlayer"></div></div><div class="x-mini-ctl"><button type="button" class="row-icon-button" data-xm="prev" aria-label="Previous song">⏮</button><button type="button" class="row-icon-button" data-xm="toggle" aria-label="Play or pause">⏯</button><button type="button" class="row-icon-button" data-xm="next" aria-label="Next song">⏭</button></div>';
+    document.body.appendChild(mini);
+    mini.addEventListener('click', (event) => {
+      const t = event.target.closest('[data-xm]'); if (!t) return;
+      const action = t.dataset.xm;
+      if (action === 'close') stopMusic();
+      else if (action === 'prev') playIndex(x.music.index - 1);
+      else if (action === 'next') playIndex(x.music.index + 1);
+      else if (action === 'toggle') toggleMusic();
+    });
+    return mini;
+  }
+  function toggleMusic() { if (!yt) return; try { (yt.getPlayerState() === 1 ? yt.pauseVideo : yt.playVideo).call(yt); } catch { /* player not ready */ } }
+  function stopMusic() {
+    try { yt?.destroy(); } catch { /* ignore */ }
+    yt = null; ytLoaded = false; ytPending = ''; ytErrors = 0;
+    if (mini) { mini.hidden = true; const holder = mini.querySelector('.x-mini-video'); holder.innerHTML = '<div id="xMiniPlayer"></div>'; }
+    x.music.index = -1; x.music.title = ''; paintMusic();
+  }
+  async function playIndex(index) {
+    const m = x.music;
+    if (!m.items.length) return;
+    if (index < 0) index = m.items.length - 1;
+    if (index >= m.items.length) index = 0;
+    const item = m.items[index]; if (!item) return;
+    m.index = index; m.title = item.title; m.error = '';
+    ensureMini().hidden = false;
+    mini.querySelector('#xMiniTitle').textContent = item.title;
+    try { await loadYouTubeApi(); }
+    catch (error) { m.error = error.message; paintMusic(); return; }
+    if (yt && ytLoaded) { yt.loadVideoById(item.id); }
+    else if (yt) { ytPending = item.id; }
+    else {
+      ytLoaded = false;
+      yt = new window.YT.Player('xMiniPlayer', {
+        width: '100%', height: '100%', videoId: item.id,
+        playerVars: { autoplay: 1, playsinline: 1, rel: 0, modestbranding: 1 },
+        events: {
+          onReady: (event) => {
+            ytLoaded = true;
+            try { if (ytPending) { event.target.loadVideoById(ytPending); ytPending = ''; } else event.target.playVideo(); } catch { /* autoplay may need a click */ }
+          },
+          onStateChange: (event) => { if (!yt) return; if (event.data === 1) ytErrors = 0; if (event.data === 0) playIndex(x.music.index + 1); },
+          onError: () => {
+            if (!yt) return; // player was stopped; ignore late events
+            ytErrors += 1;
+            if (ytErrors >= Math.max(1, x.music.items.length)) { x.music.error = 'None of these videos can be played here. Try another search.'; stopMusic(); return; }
+            x.music.error = 'That video cannot be played here, so APEX skipped to the next one.'; paintMusic(); playIndex(x.music.index + 1);
+          },
+        },
+      });
+    }
+    paintMusic();
+  }
+  async function searchMusic(query, { autoplay = false } = {}) {
+    const m = x.music; const q = String(query || '').trim();
+    if (!q) { m.error = 'Type a song or artist first.'; paintMusic(); return { ok: false, text: m.error }; }
+    m.q = q; m.loading = true; m.error = ''; paintMusic();
     try {
-      x.spotify = await api.request('/api/spotify/status');
-      paintSpotify();
-      if (x.spotify.connected) {
-        try { x.spotifyNow = await api.request('/api/spotify/now'); x.spotifyNote = ''; }
-        catch (error) { x.spotifyNote = error.message; if (/connect Spotify again/i.test(error.message)) x.spotify.connected = false; }
-        paintSpotify();
-      }
-    } catch { /* leave the card as it was */ }
+      const data = await api.request(`/api/music/search?q=${encodeURIComponent(q)}`);
+      m.items = data.items || [];
+      m.index = -1; // old position no longer matches the new list
+      if (!m.items.length) m.error = 'No playable results. Try another name.';
+    } catch (error) { m.items = []; m.error = error.message; }
+    m.loading = false; paintMusic();
+    if (m.error) return { ok: false, text: m.error };
+    if (autoplay) { await playIndex(0); return { ok: true, text: `Playing “${m.items[0].title}” from YouTube. The player is at the bottom right of this page.` }; }
+    return { ok: true, text: '' };
   }
-  async function spotifyControl(action) {
-    try { x.spotifyNow = await send('/api/spotify/control', 'POST', { action }); x.spotifyNote = ''; setSpotifyFree(false); }
-    catch (error) {
-      x.spotifyNote = error.message;
-      if (/Premium/i.test(error.message)) { setSpotifyFree(true); x.spotifyNote = ''; }
+  // Typed or dictated chat commands: "play <song>", "pause", "resume", "next song", "stop music".
+  async function musicCommand(text) {
+    const t = String(text || '').trim().replace(/^(hey|ok|okay)\s+apex[,!. ]*/i, '').replace(/[.!?]+$/, '');
+    let match;
+    if ((match = /^play\s+(?!(?:a\s+)?(?:game|quiz)\b)(.{2,})$/i.exec(t))) {
+      if (x.music.configured === false) return { reply: 'YouTube search is not set up yet. Add YOUTUBE_API_KEY to the backend .env and restart, then try again.' };
+      const result = await searchMusic(match[1].replace(/^(the\s+)?(song|music|track)\s+/i, ''), { autoplay: true });
+      return { reply: result.text };
     }
-    paintSpotify();
+    if (/^(stop|close)\s+(the\s+)?(music|song|player)$/i.test(t)) { stopMusic(); return { reply: 'Music stopped.' }; }
+    if (/^(pause|resume)(\s+(the\s+)?(music|song))?$/i.test(t) && yt) { toggleMusic(); return { reply: /^pause/i.test(t) ? 'Paused.' : 'Resumed.' }; }
+    if (/^(next|skip)(\s+(song|track))?$/i.test(t) && x.music.items.length) { await playIndex(x.music.index + 1); return { reply: `Next: “${x.music.title}”.` }; }
+    return null;
+  }
+  function musicInner() {
+    const m = x.music;
+    const configured = m.configured;
+    const state = m.stale ? 'UPDATE SERVER' : configured === null ? 'CHECKING' : configured ? 'READY' : 'NEEDS SETUP';
+    let copy; let body = '';
+    if (m.stale) copy = 'The server files are older than this page. Copy the new <code>src</code> folder from the 1.5.2 zip into your app folder, restart with <code>node server.js</code>, then refresh.';
+    else if (configured === null) copy = 'Checking YouTube…';
+    else if (!configured) copy = 'Free setup: get a YouTube Data API key (steps in the README), add <code>YOUTUBE_API_KEY=your-key</code> to the backend .env, then restart the server.';
+    else {
+      copy = m.title ? `Now playing: <strong>${esc(m.title)}</strong>. Use the player at the bottom right, or type “play song name” in the Assistant chat.` : 'Search a song or artist, then press play. Music plays from this computer through YouTube.';
+      body = `<form class="x-music-form" data-x-form="music"><input id="xMusicInput" type="search" placeholder="Song or artist" maxlength="120" value="${esc(m.q)}" autocomplete="off" /><button class="button small primary" type="submit" data-x="music-search" ${m.loading ? 'disabled' : ''}>${m.loading ? 'Searching…' : 'Search'}</button></form>`;
+      if (m.error) body += `<p class="x-sp-note">${esc(m.error)}</p>`;
+      if (m.items.length) body += `<ul class="x-music-list">${m.items.map((item, i) => `<li class="${i === m.index ? 'on' : ''}"><div><strong>${esc(item.title)}</strong><small>${esc(item.channel)}</small></div><button class="row-icon-button" data-x="music-play" data-i="${i}" aria-label="Play ${esc(item.title)}">${i === m.index ? '♪' : '▶'}</button></li>`).join('')}</ul>`;
+    }
+    return `<div class="connection-top"><div class="connection-icon">${svgIcon('music', 21)}</div><span class="connection-state ${configured ? 'connected' : ''}">${state}</span></div><h3>Music (YouTube)</h3><p>${copy}</p>${body}<div class="connection-card-footer"><span class="connection-meta">INTEGRATION / YOUTUBE</span><div class="button-row">${m.title ? '<button class="button small danger" data-x="music-stop">Stop</button>' : ''}</div></div>`;
+  }
+  function paintMusic() {
+    const card = MAIN.querySelector('#xMusicCard'); if (!card) return;
+    const keep = card.contains(document.activeElement) && document.activeElement.id === 'xMusicInput';
+    card.innerHTML = musicInner();
+    if (keep) { const input = card.querySelector('#xMusicInput'); input?.focus(); input?.setSelectionRange(input.value.length, input.value.length); }
+  }
+  async function loadMusic() {
+    try { x.music.configured = (await api.request('/api/music/status')).configured; x.music.stale = false; }
+    catch { x.music.stale = true; }
+    paintMusic();
   }
 
   // ---- Presentation mode ----------------------------------------------------------------------------------------
@@ -323,14 +407,9 @@ export function initExtras(ctx) {
           await send('/api/voice/settings', 'PUT', body); await refreshWorkspace({ quiet: true }); notifyToast('Voice settings saved.'); break;
         }
         case 'restore-pick': x.restoreMode = t.dataset.mode === 'replace' ? 'replace' : 'merge'; MAIN.querySelector('#xRestoreFile')?.click(); break;
-        case 'sp-copy': try { await navigator.clipboard.writeText(x.spotify?.redirectUri || ''); notifyToast('Redirect address copied.'); } catch { notifyToast('Clipboard blocked. Copy the address from the card.', 'error'); } break;
-        case 'sp-login': { const r = await send('/api/spotify/login', 'POST', {}); if (r.url) location.href = r.url; break; }
-        case 'sp-refresh': await loadSpotify(); break;
-        case 'sp-retry': setSpotifyFree(false); x.spotifyNote = ''; paintSpotify(); break;
-        case 'sp-prev': await spotifyControl('previous'); break;
-        case 'sp-next': await spotifyControl('next'); break;
-        case 'sp-toggle': await spotifyControl(x.spotifyNow?.playing ? 'pause' : 'play'); break;
-        case 'sp-disconnect': if (await askConfirm('Disconnect Spotify from APEX Studio?')) { await send('/api/spotify/disconnect', 'POST', {}); setSpotifyFree(false); x.spotifyNow = null; x.spotifyNote = ''; await loadSpotify(); notifyToast('Spotify disconnected.'); } break;
+        case 'music-search': { await searchMusic(MAIN.querySelector('#xMusicInput')?.value); break; }
+        case 'music-play': await playIndex(Number(t.dataset.i)); break;
+        case 'music-stop': stopMusic(); break;
         default: break;
       }
     } catch (error) { notifyToast(error.message, 'error', 6000); }
@@ -339,7 +418,8 @@ export function initExtras(ctx) {
   document.getElementById('modalBody')?.addEventListener('click', onClick);
   MAIN.addEventListener('input', (event) => {
     const t = event.target;
-    if (t.id === 'xSearchInput') onSearchInput(t.value);
+    if (t.id === 'xMusicInput') x.music.q = t.value;
+    else if (t.id === 'xSearchInput') onSearchInput(t.value);
     else if (t.id === 'xVoiceSens') MAIN.querySelector('#xVoiceSensOut').textContent = t.value;
     else if (t.id === 'xVoiceVol') MAIN.querySelector('#xVoiceVolOut').textContent = t.value;
   });
@@ -350,20 +430,21 @@ export function initExtras(ctx) {
       if (item && item.note !== t.value.trim()) { item.note = t.value.trim(); try { await saveHardware(items); notifyToast('Note saved.'); } catch (error) { notifyToast(error.message, 'error'); } }
     } else if (t.id === 'xRestoreFile') { const file = t.files?.[0]; t.value = ''; await restoreFromFile(file); }
   });
+  MAIN.addEventListener('submit', (event) => { if (event.target.matches('[data-x-form="music"]')) { event.preventDefault(); void searchMusic(MAIN.querySelector('#xMusicInput')?.value); } });
   MAIN.addEventListener('keydown', (event) => { if (event.key === 'Enter' && event.target.id === 'xHwNew') { event.preventDefault(); MAIN.querySelector('[data-x="hw-add"]')?.click(); } });
 
   // Called by app.js after every page render to fill the async slots.
   function mountSlots() {
     if (MAIN.querySelector('#liveCardSlot')) { MAIN.querySelector('#liveCardSlot').innerHTML = liveCardHtml(x.live); void fetchLive(); }
     if (MAIN.querySelector('#xSummarySlot')) paintSummary();
-    if (MAIN.querySelector('#xSpotifyCard')) { paintSpotify(); void loadSpotify(); }
+    if (MAIN.querySelector('#xMusicCard')) { paintMusic(); void loadMusic(); }
     if (ui.page === 'search') MAIN.querySelector('#xSearchInput')?.focus({ preventScroll: true });
   }
 
   return {
     renderers: { search: renderSearch, hardware: renderHardware, demo: renderDemo },
     mountSlots, voiceSettingsCard, backupCard, conversationButtons, openPresent,
-    spotifyCardHtml: '<article class="connection-card" id="xSpotifyCard"></article>',
+    musicCardHtml: '<article class="connection-card" id="xMusicCard"></article>', spotifyCardHtml: '<article class="connection-card" id="xMusicCard"></article>', musicCommand,
     liveSlotHtml: '<section class="panel x-live" id="liveCardSlot" style="margin-bottom:17px"></section>',
     summarySlotHtml: '<section class="panel" id="xSummarySlot" style="margin-top:17px"></section>',
   };

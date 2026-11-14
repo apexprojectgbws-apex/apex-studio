@@ -1,5 +1,6 @@
 import { api } from './api.js';
-import { initExtras } from './extras.js';
+import { initExtras } from './extras.js?v=153';
+const PAGE_VERSION = '1.5.3'; // must match package.json; used to spot old/new files mixed together
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -421,7 +422,7 @@ function renderConnections() {
   const xiaozhiCard = `<article class="connection-card"><div class="connection-top"><div class="connection-icon">${svgIcon('server', 21)}</div><span class="connection-state ${xiaozhiReady ? 'connected' : ''}">${xiaozhiReady ? 'TOKEN CONFIGURED' : 'NEEDS SETUP'}</span></div><h3>Voice server bridge</h3><p>${xiaozhiReady ? 'Studio is ready to accept authenticated event uploads. Connect your self-hosted voice server hook to begin syncing transcripts, timing data, and memory events.' : 'Add a private ingest token to the Studio backend, then configure the voice server to post event data to this instance.'}</p><div class="connection-card-footer"><span class="connection-meta">INGEST / POST · TOKEN AUTH</span><button class="button small ${xiaozhiReady ? 'primary' : ''}" data-action="show-xiaozhi-setup">${xiaozhiReady ? 'Integration guide' : 'Setup instructions'} ${svgIcon('external', 13)}</button></div></article>`;
   return `${pageHead('connections', `<button class="button" data-page="settings">${svgIcon('settings', 15)} Open settings</button>`)}<div class="connections-grid">${aiCard}${xiaozhiCard}
   <article class="connection-card"><div class="connection-top"><div class="connection-icon">${svgIcon('device', 21)}</div><span class="connection-state">NOT CONNECTED</span></div><h3>APEX ESP32-S3</h3><p>The hardware is not yet linked to this workspace. The first step is confirming PSRAM, OLED, microphones, and the amplifier independently.</p><div class="connection-card-footer"><span class="connection-meta">DEVICE / ESP32-S3</span><button class="button small" data-action="device-roadmap">Open device checklist ${svgIcon('external', 13)}</button></div></article>
-  ${extras.spotifyCardHtml}
+  ${extras.musicCardHtml ?? extras.spotifyCardHtml ?? ''}
   <article class="connection-card"><div class="connection-top"><div class="connection-icon">${svgIcon('database', 21)}</div><span class="connection-state connected">LOCAL ONLY</span></div><h3>Workspace data</h3><p>Tasks, reminders, notes, settings, and opt-in memory are saved to the local JSON store on this computer. No cloud sync is used.</p><div class="connection-card-footer"><span class="connection-meta">STORE / data/state.json</span><button class="button small" data-action="export-data">Export workspace ${svgIcon('external', 13)}</button></div></article></div>
   <section class="panel model-settings-panel"><div class="panel-head"><div><h2 class="panel-title">AI runtime settings</h2><span class="panel-meta">EFFECTIVE AFTER SAVE</span></div><span class="panel-meta">GROQ CHAT API</span></div><form id="modelForm" data-form="model"><div class="model-settings-content"><div><div class="field"><label for="modelSelect">Model ID</label><select id="modelSelect" name="model"><option value="openai/gpt-oss-120b" ${model === 'openai/gpt-oss-120b' ? 'selected' : ''}>GPT-OSS 120B — recommended</option><option value="openai/gpt-oss-20b" ${model === 'openai/gpt-oss-20b' ? 'selected' : ''}>GPT-OSS 20B — smaller</option><option value="qwen/qwen3.8-27b" ${model === 'qwen/qwen3.8-27b' ? 'selected' : ''}>Qwen 3.8 27B — alternative</option></select></div><div class="field"><label for="modelReasoning">Reasoning effort</label><select id="modelReasoning" name="reasoningEffort"><option value="low" ${(settings.reasoningEffort || 'low') === 'low' ? 'selected' : ''}>Low — faster replies</option><option value="medium" ${settings.reasoningEffort === 'medium' ? 'selected' : ''}>Medium — balanced</option><option value="high" ${settings.reasoningEffort === 'high' ? 'selected' : ''}>High — deeper reasoning</option></select></div><button class="button primary" type="submit">Save runtime settings ${svgIcon('check', 14)}</button><p class="settings-footnote">Model availability depends on your Groq account. These settings apply on the next assistant turn.</p></div><div><div class="eyebrow">CONNECT THE API</div><div class="api-key-steps"><div class="api-key-step"><div><strong>Create a private backend file</strong><span>Copy <code>.env.example</code> to a new file named <code>.env</code> inside the project folder.</span></div></div><div class="api-key-step"><div><strong>Add your Groq key</strong><span>Set <code>GROQ_API_KEY=your_key</code>. Keep it out of browser code and firmware.</span></div></div><div class="api-key-step"><div><strong>Restart and test</strong><span>Restart APEX Studio, return here, and select “Test connection”. APEX will not store the key in workspace data.</span></div></div><button class="button small" type="button" data-action="show-api-setup">Open setup guide ${svgIcon('external', 13)}</button></div></div></div></form></section>`;
 }
@@ -675,6 +676,7 @@ function scrollChatToBottom(smooth = true) {
 async function refreshWorkspace({ quiet = true, preserveFocus = false } = {}) {
   const [health, workspace] = await Promise.all([api.health(), api.state()]);
   ui.health = health;
+  checkVersion(health);
   // Background polls only redraw when the data really changed; otherwise API-backed pages
   // (Devices, Conversations, Metrics) would flash their loading spinner every 15 seconds.
   const signature = JSON.stringify([health, workspace]);
@@ -857,6 +859,16 @@ async function sendChat(text) {
   // An empty send must not kill an ongoing dictation.
   if (!content || ui.chatSending) return;
   cancelRecording();
+  let music = null;
+  try { music = await extras.musicCommand?.(content); } catch (error) { music = { reply: error.message }; }
+  if (music) {
+    if (!ui.chat.length) ui.chat.push({ id: 'greeting', role: 'assistant', content: 'Hey, I’m APEX. Ask me a question or tell me what you would like to organise.', at: new Date().toISOString() });
+    ui.chat.push({ id: crypto.randomUUID(), role: 'user', content, at: new Date().toISOString() });
+    ui.chat.push({ id: crypto.randomUUID(), role: 'assistant', content: music.reply, at: new Date().toISOString(), mode: 'local', toolsUsed: ['music'] });
+    saveChat(); renderCurrentPage();
+    const input = $('#chatInput'); if (input) { input.value = ''; input.focus(); }
+    return;
+  }
   if (!ui.chat.length) ui.chat.push({ id: 'greeting', role: 'assistant', content: 'Hey, I’m APEX. Ask me a question or tell me what you would like to organise.', at: new Date().toISOString() });
   ui.chat.push({ id: crypto.randomUUID(), role: 'user', content, at: new Date().toISOString() });
   ui.chatSending = true;
@@ -1291,6 +1303,7 @@ async function boot() {
   try {
     const [health, workspace] = await Promise.all([api.health(), api.state()]);
     ui.health = health;
+    checkVersion(health);
     ui.state = workspace;
     setHealthLabels();
     setPage(ui.page, { updateHash: false });
@@ -1355,6 +1368,16 @@ window.addEventListener('apex-installed', () => { void finishInstallRequest(); }
 const extras = initExtras({ ui, MAIN, api, escapeHtml, svgIcon, notifyToast, askConfirm, formatDate, formatRelative, pageHead, setPage, state, refreshWorkspace, showModal, brandText, sendChat });
 
 boot();
+// Version banner: warns when the page files and the server files come from different releases.
+function checkVersion(health) {
+  const mismatch = Boolean(health?.version) && health.version !== PAGE_VERSION;
+  let banner = document.getElementById('versionBanner');
+  if (mismatch && !banner) {
+    banner = document.createElement('div'); banner.id = 'versionBanner'; banner.className = 'offline-banner'; banner.setAttribute('role', 'status');
+    banner.textContent = `This page is version ${PAGE_VERSION} but the server is ${health.version}. Copy the whole new folder, restart node server.js, then press Ctrl+F5.`;
+    document.body.prepend(banner);
+  } else if (!mismatch && banner) banner.remove();
+}
 // Offline banner: shown after two failed background checks, hidden again on the next success.
 let failedPolls = 0;
 function setOfflineBanner(show) {

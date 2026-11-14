@@ -1,5 +1,5 @@
 // Extra APEX Studio features: live voice status, search, daily summary, hardware checklist,
-// demo script/recording, voice settings, backup restore, device-side endpoints and Spotify.
+// demo script/recording, voice settings, backup restore, device-side endpoints and YouTube music search.
 import crypto from 'node:crypto';
 import { config } from './config.js';
 import { readState, getState, updateState, createId, logActivity, DEFAULT_VOICE } from './store.js';
@@ -152,56 +152,37 @@ function cleanBackup(data) {
   return { tasks, reminders, notes, memories };
 }
 
-// ---- Spotify --------------------------------------------------------------------------------
-const SPOTIFY_SCOPES = 'user-read-playback-state user-modify-playback-state user-read-currently-playing';
-const spotifyStates = new Map(); // login nonce -> expiry; one-time, in memory only
-const spotifyConfigured = () => Boolean(config.spotifyClientId && config.spotifyClientSecret);
-const spotifyRedirect = () => config.spotifyRedirectUri || `http://127.0.0.1:${config.port}/api/spotify/callback`;
-
-async function spotifyTokenRequest(params) {
-  const response = await fetch('https://accounts.spotify.com/api/token', {
-    method: 'POST',
-    headers: { Authorization: `Basic ${Buffer.from(`${config.spotifyClientId}:${config.spotifyClientSecret}`).toString('base64')}`, 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams(params),
-    signal: AbortSignal.timeout(15000),
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok || !data.access_token) throw httpError(502, `Spotify sign-in failed: ${data.error_description || data.error || response.status}`);
-  return data;
-}
-async function spotifyAccessToken() {
-  const saved = readState().spotify;
-  if (!saved?.refreshToken) throw httpError(409, 'Spotify is not connected yet.');
-  if (saved.accessToken && saved.expiresAt > Date.now() + 30000) return saved.accessToken;
-  const data = await spotifyTokenRequest({ grant_type: 'refresh_token', refresh_token: saved.refreshToken });
-  await updateState((draft) => { draft.spotify = { ...(draft.spotify || {}), accessToken: data.access_token, expiresAt: Date.now() + (data.expires_in || 3600) * 1000, refreshToken: data.refresh_token || saved.refreshToken }; });
-  return data.access_token;
-}
-async function spotifyApi(method, path, body) {
-  const token = await spotifyAccessToken();
-  let response;
-  try {
-    response = await fetch(`https://api.spotify.com/v1${path}`, { method, headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(15000) });
-  } catch { throw httpError(502, 'Could not reach Spotify. Check the internet connection.'); }
-  if (response.status === 204 || response.status === 202) return {};
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    if (response.status === 404) throw httpError(404, 'No active Spotify device. Open Spotify on a phone or computer, play something once, then try again.');
-    if (response.status === 403) throw httpError(403, 'Spotify refused this. Playback control needs Spotify Premium.');
-    if (response.status === 429) throw httpError(429, 'Spotify rate limit reached. Wait a moment and try again.');
-    if (response.status === 401) { await updateState((draft) => { draft.spotify = null; }); throw httpError(401, 'Spotify access expired. Connect Spotify again.'); }
-    throw httpError(502, `Spotify error: ${data?.error?.message || response.status}`);
-  }
-  return data;
-}
-async function spotifyNow() {
-  const data = await spotifyApi('GET', '/me/player');
-  if (!data?.item && !data?.device) return { active: false };
-  return { active: true, playing: Boolean(data.is_playing), title: data.item?.name || '', artists: (data.item?.artists || []).map((a) => a.name).join(', '), device: data.device?.name || '', volume: data.device?.volume_percent ?? null };
+// ---- YouTube music search (official YouTube Data API v3; playback uses YouTube's embedded player) ----
+const musicCache = new Map();
+const decodeEntities = (value) => String(value || '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+async function youtubeSearch(query) {
+  const key = query.toLowerCase();
+  const hit = musicCache.get(key);
+  if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.items;
+  const run = async (extra) => {
+    const params = new URLSearchParams({ part: 'snippet', type: 'video', videoEmbeddable: 'true', maxResults: '8', safeSearch: 'moderate', q: query, key: config.youtubeApiKey, ...extra });
+    let response;
+    try { response = await fetch(`https://www.googleapis.com/youtube/v3/search?${params}`, { signal: AbortSignal.timeout(15000) }); }
+    catch { throw httpError(502, 'Could not reach YouTube. Check the internet connection.'); }
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const reason = data?.error?.errors?.[0]?.reason || '';
+      if (reason === 'quotaExceeded' || reason === 'dailyLimitExceeded') throw httpError(429, 'The free YouTube search limit for today is used up. It resets tomorrow.');
+      if (reason === 'keyInvalid' || response.status === 400) throw httpError(502, 'YouTube did not accept the API key. Check YOUTUBE_API_KEY in .env.');
+      if (reason === 'accessNotConfigured' || reason === 'forbidden' || response.status === 403) throw httpError(502, 'YouTube Data API v3 is not enabled for this key. Enable it in Google Cloud, then try again.');
+      throw httpError(502, `YouTube error: ${data?.error?.message || response.status}`);
+    }
+    return (data.items || []).map((item) => ({ id: item?.id?.videoId, title: decodeEntities(item?.snippet?.title).slice(0, 140), channel: decodeEntities(item?.snippet?.channelTitle).slice(0, 80) })).filter((item) => /^[\w-]{11}$/.test(item.id || ''));
+  };
+  let items = await run({ videoCategoryId: '10' });
+  if (!items.length) items = await run({});
+  if (musicCache.size > 100) musicCache.clear();
+  musicCache.set(key, { at: Date.now(), items });
+  return items;
 }
 
 // ---- Routers ----------------------------------------------------------------------------------
-// Public (no sign-in header): device-token endpoints and the Spotify redirect.
+// Public (no sign-in header): device-token endpoints.
 export async function handlePublic(request, response, url, h) {
   const { pathname } = url;
   const method = request.method || 'GET';
@@ -219,25 +200,6 @@ export async function handlePublic(request, response, url, h) {
       const result = await chat({ messages: [{ role: 'user', content }], settings: getState().settings });
       h.sendJson(response, 200, { reply: result.text, toolsUsed: result.toolsUsed || [], mode: result.mode });
     } catch (error) { h.sendJson(response, 502, { error: error.message || 'The assistant request failed.' }); }
-    return true;
-  }
-  if (method === 'GET' && pathname === '/api/spotify/callback') {
-    const done = (ok, message) => {
-      const target = `${config.frontendUrl}/#connections`;
-      response.writeHead(ok ? 302 : 400, ok ? { Location: target, 'Cache-Control': 'no-store' } : { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-      response.end(ok ? '' : `<!doctype html><meta charset="utf-8"><title>Spotify</title><body style="font-family:sans-serif;padding:32px"><h2>Spotify was not connected</h2><p>${String(message).replace(/[<>&]/g, '')}</p><p><a href="${target}">Back to APEX Studio</a></p>`);
-    };
-    const nonce = url.searchParams.get('state') || '';
-    const expiry = spotifyStates.get(nonce);
-    spotifyStates.delete(nonce);
-    if (!expiry || expiry < Date.now()) { done(false, 'This sign-in link expired or was not started from APEX Studio. Start again from Connections.'); return true; }
-    if (url.searchParams.get('error') || !url.searchParams.get('code')) { done(false, `Spotify said: ${url.searchParams.get('error') || 'no code returned'}.`); return true; }
-    try {
-      const data = await spotifyTokenRequest({ grant_type: 'authorization_code', code: url.searchParams.get('code'), redirect_uri: spotifyRedirect() });
-      await updateState((draft) => { draft.spotify = { accessToken: data.access_token, refreshToken: data.refresh_token, expiresAt: Date.now() + (data.expires_in || 3600) * 1000, connectedAt: new Date().toISOString() }; });
-      logActivity('system', 'Spotify was connected.');
-      done(true);
-    } catch (error) { done(false, error.message); }
     return true;
   }
   return false;
@@ -305,38 +267,14 @@ export async function handleAuthed(request, response, url, h) {
     return send(200, { ok: true, mode, counts });
   }
 
-  // Spotify
-  if (pathname.startsWith('/api/spotify/')) {
-    try {
-      if (method === 'GET' && pathname === '/api/spotify/status') {
-        const saved = readState().spotify;
-        return send(200, { configured: spotifyConfigured(), connected: Boolean(saved?.refreshToken), redirectUri: spotifyRedirect() });
-      }
-      if (!spotifyConfigured()) return send(409, { error: 'Spotify is not set up. Add SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET to the backend .env, then restart.' });
-      if (method === 'POST' && pathname === '/api/spotify/login') {
-        const now = Date.now();
-        for (const [key, expiry] of spotifyStates) if (expiry < now) spotifyStates.delete(key);
-        const nonce = crypto.randomBytes(16).toString('hex');
-        spotifyStates.set(nonce, now + 10 * 60 * 1000);
-        const query = new URLSearchParams({ response_type: 'code', client_id: config.spotifyClientId, scope: SPOTIFY_SCOPES, redirect_uri: spotifyRedirect(), state: nonce });
-        return send(200, { url: `https://accounts.spotify.com/authorize?${query}` });
-      }
-      if (method === 'POST' && pathname === '/api/spotify/disconnect') {
-        await updateState((draft) => { draft.spotify = null; });
-        logActivity('system', 'Spotify was disconnected.');
-        return send(200, { ok: true });
-      }
-      if (method === 'GET' && pathname === '/api/spotify/now') return send(200, await spotifyNow());
-      if (method === 'POST' && pathname === '/api/spotify/control') {
-        const body = obj(await h.readJson(request));
-        const actions = { play: ['PUT', '/me/player/play'], pause: ['PUT', '/me/player/pause'], next: ['POST', '/me/player/next'], previous: ['POST', '/me/player/previous'] };
-        const action = actions[body.action];
-        if (!action) return h.badRequest(response, 'Unknown Spotify action.'), true;
-        await spotifyApi(action[0], action[1]);
-        await new Promise((resolve) => setTimeout(resolve, 350)); // let Spotify settle before reading state back
-        return send(200, await spotifyNow().catch(() => ({ active: false })));
-      }
-    } catch (error) { return send(error.status || 502, { error: error.message || 'Spotify request failed.' }); }
+  // YouTube music
+  if (method === 'GET' && pathname === '/api/music/status') return send(200, { configured: Boolean(config.youtubeApiKey) });
+  if (method === 'GET' && pathname === '/api/music/search') {
+    if (!config.youtubeApiKey) return send(409, { error: 'YouTube search is not set up. Add YOUTUBE_API_KEY to the backend .env, then restart.' });
+    const q = String(url.searchParams.get('q') || '').trim().slice(0, 120);
+    if (!q) return h.badRequest(response, 'Type a song or artist to search.'), true;
+    try { return send(200, { items: await youtubeSearch(q) }); }
+    catch (error) { return send(error.status || 502, { error: error.message || 'YouTube search failed.' }); }
   }
   return false;
 }

@@ -6,6 +6,8 @@ This is a working **first software milestone**, not a claim that the ESP32 voice
 
 ## What works in this version
 
+**New in 1.5.3:** free YouTube music (Music card and chat command "play <song>"), Spotify removed, a version banner that warns when old and new files are mixed, and a safer zip that never contains your `.env` or `data`. See INSTALL.txt.
+
 **New in 1.5.0:** live voice status, presentation mode, response-time breakdown, Demo page (script + fallback recording), Hardware checklist, Search, daily summary, conversation export, voice settings, voice commands endpoint, backup restore and Spotify. See `CHANGELOG-1.5.0.md`.
 
 - A responsive overview, assistant chat, XiaoZhi conversation archive, XiaoZhi performance metrics, task list, reminders, notes, separate APEX/XiaoZhi memory views, connections, and settings.
@@ -173,3 +175,6 @@ APEX uses Groq's OpenAI-compatible Chat Completions endpoint and function callin
 - [Groq tool use overview](https://console.groq.com/docs/tool-use/overview)
 
 Model names, access, pricing, and account limits can change. Confirm current details in the Groq console before using the app frequently.
+
+## Music (YouTube), new in 1.5.2
+Free. Create an API key: Google Cloud Console > new project > APIs & Services > Library > "YouTube Data API v3" > Enable > Credentials > Create credentials > API key. Put `YOUTUBE_API_KEY=your-key` in `.env`, restart. Use the Music card on Connections, or type "play <song>" in the Assistant. Free quota is about 100 searches a day.

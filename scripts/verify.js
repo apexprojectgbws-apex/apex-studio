@@ -76,11 +76,11 @@ async function main() {
   if (!Array.isArray(live.devices) || !Array.isArray(live.recent)) throw new Error('Live voice status route is incomplete.');
   const search = await (await get('/api/search?q=apex')).json();
   if (!Array.isArray(search.results)) throw new Error('Search route is incomplete.');
-  const spotify = await (await get('/api/spotify/status')).json();
-  if (typeof spotify.configured !== 'boolean') throw new Error('Spotify status route is incomplete.');
+  const music = await (await get('/api/music/status')).json();
+  if (typeof music.configured !== 'boolean') throw new Error('Music status route is incomplete.');
   const metricsNow = await (await get('/api/xiaozhi/metrics?range=7d')).json();
   if (!metricsNow.stages || !('stt' in metricsNow.stages)) throw new Error('Metrics are missing the per-stage timing breakdown.');
-  console.log('✓ Live status, search, Spotify status and stage timings');
+  console.log('✓ Live status, search, music status and stage timings');
 
   const html = await (await get('/')).text();
   if (!html.includes('APEX Studio') || !html.includes('/js/app.js')) throw new Error('App shell could not be found.');

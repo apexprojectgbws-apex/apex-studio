@@ -52,9 +52,7 @@ export const config = {
   reasoningEffort: allowedEfforts.has(process.env.GROQ_REASONING_EFFORT || 'low')
     ? (process.env.GROQ_REASONING_EFFORT || 'low') : 'low',
   demoMode: (process.env.APEX_DEMO_MODE || 'true').toLowerCase() !== 'false',
-  spotifyClientId: process.env.SPOTIFY_CLIENT_ID || '',
-  spotifyClientSecret: process.env.SPOTIFY_CLIENT_SECRET || '',
-  spotifyRedirectUri: process.env.SPOTIFY_REDIRECT_URI || '',
+  youtubeApiKey: (process.env.YOUTUBE_API_KEY || '').trim(),
   frontendUrl: (process.env.APEX_FRONTEND_URL || '').replace(/\/$/, ''),
   requestTimeoutMs: 45000,
   maxRequestBytes: 1024 * 1024,

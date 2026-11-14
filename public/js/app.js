@@ -1,6 +1,6 @@
 import { api } from './api.js';
-import { initExtras } from './extras.js?v=153';
-const PAGE_VERSION = '1.5.3'; // must match package.json; used to spot old/new files mixed together
+import { initExtras } from './extras.js?v=155';
+const PAGE_VERSION = '1.5.5'; // must match package.json; used to spot old/new files mixed together
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];

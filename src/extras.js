@@ -160,7 +160,7 @@ async function youtubeSearch(query) {
   const hit = musicCache.get(key);
   if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.items;
   const run = async (extra) => {
-    const params = new URLSearchParams({ part: 'snippet', type: 'video', videoEmbeddable: 'true', maxResults: '8', safeSearch: 'moderate', q: query, key: config.youtubeApiKey, ...extra });
+    const params = new URLSearchParams({ part: 'snippet', type: 'video', videoEmbeddable: 'true', videoSyndicated: 'true', regionCode: config.youtubeRegion || 'IN', maxResults: '15', safeSearch: 'moderate', q: query, key: config.youtubeApiKey, ...extra });
     let response;
     try { response = await fetch(`https://www.googleapis.com/youtube/v3/search?${params}`, { signal: AbortSignal.timeout(15000) }); }
     catch { throw httpError(502, 'Could not reach YouTube. Check the internet connection.'); }

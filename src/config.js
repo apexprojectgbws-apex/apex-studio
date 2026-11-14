@@ -53,6 +53,7 @@ export const config = {
     ? (process.env.GROQ_REASONING_EFFORT || 'low') : 'low',
   demoMode: (process.env.APEX_DEMO_MODE || 'true').toLowerCase() !== 'false',
   youtubeApiKey: (process.env.YOUTUBE_API_KEY || '').trim(),
+  youtubeRegion: (process.env.YOUTUBE_REGION || 'IN').trim().toUpperCase().slice(0, 2),
   frontendUrl: (process.env.APEX_FRONTEND_URL || '').replace(/\/$/, ''),
   requestTimeoutMs: 45000,
   maxRequestBytes: 1024 * 1024,

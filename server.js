@@ -662,7 +662,7 @@ async function serveStatic(request, response, url) {
     const ext = path.extname(file).toLowerCase();
     const noCache = ext === '.html' || path.basename(file) === 'sw.js' || ext === '.webmanifest';
     const headers = {
-      'Content-Type': MIME_TYPES[ext] || 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin',
+      'Content-Type': MIME_TYPES[ext] || 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin',
       'Cache-Control': noCache ? 'no-cache' : (url.pathname.startsWith('/assets/') ? 'public, max-age=604800' : 'public, max-age=3600'),
       ETag: entry.etag, Vary: 'Accept-Encoding',
     };

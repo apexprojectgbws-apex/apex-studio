@@ -1,4 +1,4 @@
-APEX Studio 1.5.3 - install steps (Windows 10, PowerShell)
+APEX Studio 1.5.5 - install steps (Windows 10, PowerShell)
 
 This zip does NOT contain your .env (keys) or your data folder, so extracting it can never overwrite them.
 

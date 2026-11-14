@@ -210,7 +210,7 @@ export function initExtras(ctx) {
   function stopMusic() {
     try { yt?.destroy(); } catch { /* ignore */ }
     yt = null; ytLoaded = false; ytPending = ''; ytErrors = 0;
-    if (mini) { mini.hidden = true; const holder = mini.querySelector('.x-mini-video'); holder.innerHTML = '<div id="xMiniPlayer"></div>'; }
+    if (mini) { mini.hidden = true; const holder = mini.querySelector('.x-mini-video'); holder.innerHTML = ''; }
     x.music.index = -1; x.music.title = ''; paintMusic();
   }
   async function playIndex(index) {
@@ -218,7 +218,10 @@ export function initExtras(ctx) {
     if (!m.items.length) return;
     if (index < 0) index = m.items.length - 1;
     if (index >= m.items.length) index = 0;
-    const item = m.items[index]; if (!item) return;
+    const dir = index >= m.index ? 1 : -1;
+    for (let tries = 0; m.items[index]?.bad && tries < m.items.length; tries += 1) index = (index + dir + m.items.length) % m.items.length;
+    const item = m.items[index];
+    if (!item || item.bad) { m.error = 'None of these videos can be played here. Try another search.'; stopMusic(); return; }
     m.index = index; m.title = item.title; m.error = '';
     ensureMini().hidden = false;
     mini.querySelector('#xMiniTitle').textContent = item.title;
@@ -228,20 +231,29 @@ export function initExtras(ctx) {
     else if (yt) { ytPending = item.id; }
     else {
       ytLoaded = false;
-      yt = new window.YT.Player('xMiniPlayer', {
-        width: '100%', height: '100%', videoId: item.id,
-        playerVars: { autoplay: 1, playsinline: 1, rel: 0, modestbranding: 1 },
+      // Build the iframe ourselves so we can send the page origin as the referrer (YouTube requires one).
+      const holder = mini.querySelector('.x-mini-video'); holder.innerHTML = '';
+      const frame = document.createElement('iframe');
+      frame.src = `https://www.youtube.com/embed/${item.id}?enablejsapi=1&autoplay=1&playsinline=1&rel=0&modestbranding=1&origin=${encodeURIComponent(location.origin)}`;
+      frame.allow = 'autoplay; encrypted-media; picture-in-picture'; frame.referrerPolicy = 'strict-origin-when-cross-origin'; frame.title = 'YouTube music player';
+      holder.appendChild(frame);
+      yt = new window.YT.Player(frame, {
         events: {
           onReady: (event) => {
             ytLoaded = true;
             try { if (ytPending) { event.target.loadVideoById(ytPending); ytPending = ''; } else event.target.playVideo(); } catch { /* autoplay may need a click */ }
           },
           onStateChange: (event) => { if (!yt) return; if (event.data === 1) ytErrors = 0; if (event.data === 0) playIndex(x.music.index + 1); },
-          onError: () => {
+          onError: (event) => {
             if (!yt) return; // player was stopped; ignore late events
+            const code = event?.data;
+            const reasons = { 2: 'YouTube rejected the video link', 5: 'the browser player failed', 100: 'the video was removed or is private', 101: 'the owner blocks playing it outside YouTube', 150: 'the owner blocks playing it outside YouTube', 153: 'YouTube did not receive a page address (referrer)' };
+            const why = reasons[code] || 'unknown reason';
+            if (code === 2 || code === 5 || code === 153) { x.music.error = `YouTube error ${code}: ${why}. Use the ↗ button to open the song on YouTube.`; stopMusic(); return; }
             ytErrors += 1;
-            if (ytErrors >= Math.max(1, x.music.items.length)) { x.music.error = 'None of these videos can be played here. Try another search.'; stopMusic(); return; }
-            x.music.error = 'That video cannot be played here, so APEX skipped to the next one.'; paintMusic(); playIndex(x.music.index + 1);
+            const failed = x.music.items[x.music.index]; if (failed) failed.bad = true;
+            if (ytErrors >= Math.max(1, x.music.items.length)) { x.music.error = `None of these videos can be played here (last error ${code ?? '?'}: ${why}). Use the ↗ button to open a song on YouTube, or try another search.`; stopMusic(); return; }
+            paintMusic(); playIndex(x.music.index + 1);
           },
         },
       });
@@ -289,7 +301,7 @@ export function initExtras(ctx) {
       copy = m.title ? `Now playing: <strong>${esc(m.title)}</strong>. Use the player at the bottom right, or type “play song name” in the Assistant chat.` : 'Search a song or artist, then press play. Music plays from this computer through YouTube.';
       body = `<form class="x-music-form" data-x-form="music"><input id="xMusicInput" type="search" placeholder="Song or artist" maxlength="120" value="${esc(m.q)}" autocomplete="off" /><button class="button small primary" type="submit" data-x="music-search" ${m.loading ? 'disabled' : ''}>${m.loading ? 'Searching…' : 'Search'}</button></form>`;
       if (m.error) body += `<p class="x-sp-note">${esc(m.error)}</p>`;
-      if (m.items.length) body += `<ul class="x-music-list">${m.items.map((item, i) => `<li class="${i === m.index ? 'on' : ''}"><div><strong>${esc(item.title)}</strong><small>${esc(item.channel)}</small></div><button class="row-icon-button" data-x="music-play" data-i="${i}" aria-label="Play ${esc(item.title)}">${i === m.index ? '♪' : '▶'}</button></li>`).join('')}</ul>`;
+      if (m.items.length) body += `<ul class="x-music-list">${m.items.map((item, i) => `<li class="${i === m.index ? 'on' : ''}${item.bad ? ' bad' : ''}"><div><strong>${esc(item.title)}</strong><small>${esc(item.channel)}${item.bad ? ' · not playable here' : ''}</small></div><a class="row-icon-button" href="https://www.youtube.com/watch?v=${esc(item.id)}" target="_blank" rel="noopener noreferrer" aria-label="Open ${esc(item.title)} on YouTube" title="Open on YouTube">↗</a><button class="row-icon-button" data-x="music-play" data-i="${i}" aria-label="Play ${esc(item.title)}">${i === m.index ? '♪' : '▶'}</button></li>`).join('')}</ul>`;
     }
     return `<div class="connection-top"><div class="connection-icon">${svgIcon('music', 21)}</div><span class="connection-state ${configured ? 'connected' : ''}">${state}</span></div><h3>Music (YouTube)</h3><p>${copy}</p>${body}<div class="connection-card-footer"><span class="connection-meta">INTEGRATION / YOUTUBE</span><div class="button-row">${m.title ? '<button class="button small danger" data-x="music-stop">Stop</button>' : ''}</div></div>`;
   }

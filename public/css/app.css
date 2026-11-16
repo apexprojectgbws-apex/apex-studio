@@ -7078,3 +7078,27 @@ html[data-theme="dark"] .connection-card .x-sp-note { color: #ff8f80; }
   transition: --fade-top .25s ease, --fade-bottom .25s ease;
 }
 @media (prefers-reduced-motion: reduce) { .sidebar-scroll { transition: none; } }
+
+/* ===== v1.5.6: redesigned Quick actions tiles ===== */
+html[data-theme] .quick-actions-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+html[data-theme] .quick-actions-grid > .quick-action {
+  display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 16px;
+  min-height: 0; padding: 14px; border-radius: 14px; text-align: left; cursor: pointer;
+  background: var(--qa-bg); border: 1px solid var(--qa-line); color: var(--qa-ink);
+  --qa-bg: #f8f8f5; --qa-line: #e6e6e0; --qa-ink: #111; --qa-muted: #7b7c76; --qa-chip: #fff; --qa-hover: #efefeb;
+}
+html[data-theme="dark"] .quick-actions-grid > .quick-action { --qa-bg: #1b1b1b; --qa-line: #333330; --qa-ink: #f2f2ec; --qa-muted: #a0a09a; --qa-chip: #262625; --qa-hover: #242423; }
+html[data-theme] .quick-actions-grid > .quick-action:hover { background: var(--qa-hover); border-color: var(--qa-muted); }
+html[data-theme] .quick-actions-grid > .quick-action:focus-visible { outline: 2px solid var(--qa-ink); outline-offset: 2px; }
+.quick-action .qa-top { display: flex; align-items: center; justify-content: space-between; width: 100%; }
+.quick-action .qa-chip { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; background: var(--qa-chip); border: 1px solid var(--qa-line); color: var(--qa-ink); transition: background-color .2s ease, color .2s ease; }
+html[data-theme] .quick-action .qa-chip .qa-icon { display: grid; place-items: center; width: 22px; height: 22px; color: inherit; }
+.quick-action .qa-arrow { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; color: var(--qa-muted); border: 1px solid var(--qa-line); transition: transform .2s ease, color .2s ease, border-color .2s ease; }
+.quick-action .qa-arrow .icon-svg, .quick-action .qa-arrow svg { width: 13px; height: 13px; }
+.quick-action:hover .qa-arrow { transform: translate(2px, -2px); color: var(--qa-ink); border-color: var(--qa-ink); }
+.quick-action:hover .qa-chip { background: var(--qa-ink); color: var(--qa-bg); }
+html[data-theme] .quick-action .qa-text { display: block; min-width: 0; }
+html[data-theme] .quick-action .qa-text strong { display: block; font-size: 14.5px; line-height: 1.25; font-weight: 700; color: var(--qa-ink); overflow-wrap: anywhere; }
+html[data-theme] .quick-action .qa-text small { display: block; margin-top: 3px; font-size: 12.5px; line-height: 1.4; color: var(--qa-muted); overflow-wrap: anywhere; }
+@media (max-width: 339px) { html[data-theme] .quick-actions-grid { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { .quick-action .qa-arrow, .quick-action .qa-chip { transition: none; } .quick-action:hover .qa-arrow { transform: none; } }

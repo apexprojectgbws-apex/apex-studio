@@ -645,6 +645,9 @@ async function serveStatic(request, response, url) {
   try { route = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname); }
   catch { return badRequest(response, 'Malformed address.'); }
   if (route.includes('\0')) return badRequest(response, 'Malformed address.');
+  // Clean addresses for the policy pages (same as Firebase "cleanUrls"): /privacy and /terms.
+  if (route === '/privacy.html' || route === '/terms.html') { response.writeHead(301, { Location: route.slice(0, -5), 'Cache-Control': 'public, max-age=3600' }); return response.end(); }
+  if (route === '/privacy' || route === '/terms') route += '.html';
   const resolved = path.resolve(PUBLIC_DIR, `.${route}`);
   if (!resolved.startsWith(PUBLIC_DIR + path.sep) && resolved !== path.join(PUBLIC_DIR, 'index.html')) return sendJson(response, 403, { error: 'Forbidden.' });
   let file = resolved;

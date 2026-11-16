@@ -7067,3 +7067,14 @@ html[data-theme="dark"] .connection-card .x-sp-note { color: #ff8f80; }
 .footer-links a:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 3px; }
 @media (pointer: coarse) { .footer-links a { display: inline-block; padding: 8px 0; } }
 @media (max-width: 700px) { .app-footer { justify-content: flex-start; } }
+
+/* ===== v1.5.6: soft fade between the fixed sidebar parts and the scrolling menu ===== */
+@property --fade-top { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --fade-bottom { syntax: "<length>"; inherits: false; initial-value: 0px; }
+.sidebar-scroll {
+  --fade-top: 0px; --fade-bottom: 0px;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent 100%);
+  transition: --fade-top .25s ease, --fade-bottom .25s ease;
+}
+@media (prefers-reduced-motion: reduce) { .sidebar-scroll { transition: none; } }

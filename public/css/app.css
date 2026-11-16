@@ -7005,3 +7005,57 @@ input::selection, textarea::selection { background: Highlight; color: HighlightT
 .x-music-list li.bad { opacity: .45; }
 
 .x-music-list li > a.row-icon-button { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; margin-left: auto; margin-right: 6px; }
+
+/* ===== v1.5.6: SEO + every-screen-size fixes ===== */
+/* Button groups wrap instead of running off the screen (Settings > Back up and restore was cut off). */
+.button-row { flex-wrap: wrap; }
+/* Ultra-narrow screens (foldables, 280px): drop the 320px floor so nothing scrolls sideways. */
+@media (max-width: 319px) {
+  html { min-width: 0; }
+  .page-title { font-size: 34px; overflow-wrap: anywhere; }
+  main, .page-head > div { min-width: 0; }
+}
+.connection-card-footer { flex-wrap: wrap; }
+/* Device memory banner uses the light "soft" surface, so its text must not stay white. */
+.xiaozhi-memory-banner { color: var(--ink); }
+.xiaozhi-memory-banner h3 { color: var(--ink); }
+.xiaozhi-memory-banner p { color: var(--muted); }
+.xiaozhi-memory-banner .memory-controls .button { color: var(--ink); }
+html[data-theme="dark"] .xiaozhi-memory-banner .memory-controls .button { color: #f0f0eb; }
+.settings-card .button-row + p { margin-top: 12px; }
+
+/* ===== v1.5.6: fixed sidebar header and footer; only the nav lists scroll ===== */
+.sidebar { overflow: hidden; }
+.sidebar > .brand, .sidebar > .device-mini-card, .sidebar > .sidebar-footer, .sidebar > .sidebar-spacer { flex-shrink: 0; }
+.sidebar > .sidebar-spacer { flex-grow: 0; min-height: 8px; }
+.sidebar-scroll {
+  flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column;
+  overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  margin: 0 -4px; padding: 0 4px;
+  scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .22) transparent;
+}
+html[data-theme="light"] .sidebar-scroll { scrollbar-color: rgba(0, 0, 0, .22) transparent; }
+.sidebar-scroll::-webkit-scrollbar { width: 6px; }
+.sidebar-scroll::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .19); border-radius: 6px; }
+html[data-theme="light"] .sidebar-scroll::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, .2); }
+.sidebar-scroll > * { flex-shrink: 0; }
+/* Short screens: keep the logo and footer, drop the extra status card so the menu keeps room. */
+@media (max-height: 560px) { .device-mini-card { display: none; } }
+
+/* ===== v1.5.6: Music search box matches the rest of the form controls ===== */
+.x-music-form { align-items: stretch; }
+.x-music-form input {
+  -webkit-appearance: none; appearance: none; width: auto;
+  min-height: 41px; padding: 0 13px; border: 1px solid #dedfd8; border-radius: 8px;
+  background: #fff; color: #111; font-size: 13px; outline: none;
+}
+.x-music-form input::placeholder { color: #8a8b85; }
+.x-music-form input:focus { border-color: #111; box-shadow: 0 0 0 3px rgba(17, 17, 17, .08); }
+.x-music-form input::-webkit-search-cancel-button { -webkit-appearance: none; display: none; }
+.x-music-form .button { min-height: 41px; }
+html[data-theme="dark"] .x-music-form input { background: #1b1b1b; color: #f0f0eb; border-color: #383835; }
+html[data-theme="dark"] .x-music-form input::placeholder { color: #777872; }
+html[data-theme="dark"] .x-music-form input:focus { border-color: #8a8a84; box-shadow: 0 0 0 3px rgba(255, 255, 255, .08); }
+.connection-card .x-sp-note { color: #c0392b; margin: 8px 0 0; line-height: 1.6; overflow-wrap: anywhere; }
+html[data-theme="dark"] .connection-card .x-sp-note { color: #ff8f80; }
+@media (max-width: 700px) { .x-music-form input { font-size: 16px; } }

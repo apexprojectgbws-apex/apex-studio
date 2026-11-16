@@ -1,6 +1,8 @@
 // Extra APEX Studio features: live voice status, search, daily summary, hardware checklist,
 // demo script/recording, voice settings, backup restore, device-side endpoints and YouTube music search.
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { config } from './config.js';
 import { readState, getState, updateState, createId, logActivity, DEFAULT_VOICE } from './store.js';
 import { chat, summarizeText } from './assistant.js';
@@ -153,33 +155,92 @@ function cleanBackup(data) {
 }
 
 // ---- YouTube music search (official YouTube Data API v3; playback uses YouTube's embedded player) ----
-const musicCache = new Map();
+// Search results are remembered for 24 hours, in memory and in data/music-cache.json (so they survive
+// restarts). Every search costs 100 of the key's 10,000 daily units; a remembered search costs nothing.
+// When YouTube says the daily quota is used up, an older remembered answer is still served (up to 7 days).
+const MUSIC_FRESH_MS = 24 * 60 * 60 * 1000;
+const MUSIC_STALE_MS = 7 * 24 * 60 * 60 * 1000;
+const MUSIC_CACHE_MAX = 300;
+const musicCacheFile = path.join(config.dataDir, 'music-cache.json');
+let musicCache = null;
+function loadMusicCache() {
+  if (musicCache) return musicCache;
+  musicCache = new Map();
+  try {
+    const saved = JSON.parse(fs.readFileSync(musicCacheFile, 'utf8'));
+    for (const [key, entry] of Object.entries(obj(saved))) {
+      if (entry && Array.isArray(entry.items) && Number.isFinite(entry.at) && Date.now() - entry.at < MUSIC_STALE_MS) musicCache.set(key, { at: entry.at, items: entry.items });
+    }
+  } catch { /* no cache yet, or an unreadable one: start empty */ }
+  return musicCache;
+}
+let musicSaveTimer = null;
+function saveMusicCacheSoon() {
+  if (musicSaveTimer) return;
+  musicSaveTimer = setTimeout(() => {
+    musicSaveTimer = null;
+    try {
+      fs.mkdirSync(config.dataDir, { recursive: true });
+      const tmp = `${musicCacheFile}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(Object.fromEntries(loadMusicCache())));
+      fs.renameSync(tmp, musicCacheFile);
+    } catch { /* the cache is a bonus; never break a search over it */ }
+  }, 400);
+  musicSaveTimer.unref?.();
+}
+const musicKey = (query) => `${(config.youtubeRegion || 'IN')}|${String(query).toLowerCase().replace(/\s+/g, ' ').trim()}`;
+// Keys whose daily quota is used up are skipped for a while (the quota resets at midnight Pacific time).
+const exhaustedKeys = new Map();
+function keyExhaustedFor() { return 3 * 60 * 60 * 1000; }
+const isQuotaProblem = (status, data) => {
+  const reason = data?.error?.errors?.[0]?.reason || '';
+  return ['quotaExceeded', 'dailyLimitExceeded', 'rateLimitExceeded'].includes(reason) || status === 429 || /quota/i.test(String(data?.error?.message || ''));
+};
 const decodeEntities = (value) => String(value || '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
 async function youtubeSearch(query) {
-  const key = query.toLowerCase();
-  const hit = musicCache.get(key);
-  if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.items;
+  const cache = loadMusicCache();
+  const key = musicKey(query);
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < MUSIC_FRESH_MS) return hit.items;
   const run = async (extra) => {
-    const params = new URLSearchParams({ part: 'snippet', type: 'video', videoEmbeddable: 'true', videoSyndicated: 'true', regionCode: config.youtubeRegion || 'IN', maxResults: '15', safeSearch: 'moderate', q: query, key: config.youtubeApiKey, ...extra });
-    let response;
-    try { response = await fetch(`https://www.googleapis.com/youtube/v3/search?${params}`, { signal: AbortSignal.timeout(15000) }); }
-    catch { throw httpError(502, 'Could not reach YouTube. Check the internet connection.'); }
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      const reason = data?.error?.errors?.[0]?.reason || '';
-      if (reason === 'quotaExceeded' || reason === 'dailyLimitExceeded') throw httpError(429, 'The free YouTube search limit for today is used up. It resets tomorrow.');
-      if (reason === 'keyInvalid' || response.status === 400) throw httpError(502, 'YouTube did not accept the API key. Check YOUTUBE_API_KEY in .env.');
-      if (reason === 'accessNotConfigured' || reason === 'forbidden' || response.status === 403) throw httpError(502, 'YouTube Data API v3 is not enabled for this key. Enable it in Google Cloud, then try again.');
-      throw httpError(502, `YouTube error: ${data?.error?.message || response.status}`);
+    const keys = config.youtubeApiKeys || [];
+    const usable = keys.filter((k) => !(exhaustedKeys.get(k) > Date.now()));
+    let failure = keys.length && !usable.length ? httpError(429, 'The free YouTube search limit for today is used up. It resets tomorrow.') : null;
+    for (const apiKey of usable) {
+      const params = new URLSearchParams({ part: 'snippet', type: 'video', videoEmbeddable: 'true', videoSyndicated: 'true', regionCode: config.youtubeRegion || 'IN', maxResults: '15', safeSearch: 'moderate', q: query, key: apiKey, ...extra });
+      let response;
+      try { response = await fetch(`https://www.googleapis.com/youtube/v3/search?${params}`, { signal: AbortSignal.timeout(15000) }); }
+      catch { throw httpError(502, 'Could not reach YouTube. Check the internet connection.'); }
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const reason = data?.error?.errors?.[0]?.reason || '';
+        if (isQuotaProblem(response.status, data)) { exhaustedKeys.set(apiKey, Date.now() + keyExhaustedFor()); failure = httpError(429, 'The free YouTube search limit for today is used up. It resets tomorrow.'); continue; }
+        if (reason === 'keyInvalid' || response.status === 400) { failure = httpError(502, 'YouTube did not accept the API key. Check YOUTUBE_API_KEY in .env.'); continue; }
+        if (reason === 'accessNotConfigured' || reason === 'forbidden' || response.status === 403) { failure = httpError(502, 'YouTube Data API v3 is not enabled for this key. Enable it in Google Cloud, then try again.'); continue; }
+        failure = httpError(502, `YouTube error: ${data?.error?.message || response.status}`); continue;
+      }
+      return (data.items || []).map((item) => ({ id: item?.id?.videoId, title: decodeEntities(item?.snippet?.title).slice(0, 140), channel: decodeEntities(item?.snippet?.channelTitle).slice(0, 80) })).filter((item) => /^[\w-]{11}$/.test(item.id || ''));
     }
-    return (data.items || []).map((item) => ({ id: item?.id?.videoId, title: decodeEntities(item?.snippet?.title).slice(0, 140), channel: decodeEntities(item?.snippet?.channelTitle).slice(0, 80) })).filter((item) => /^[\w-]{11}$/.test(item.id || ''));
+    throw failure || httpError(502, 'YouTube search is not available.');
   };
-  let items = await run({ videoCategoryId: '10' });
-  if (!items.length) items = await run({});
-  if (musicCache.size > 100) musicCache.clear();
-  musicCache.set(key, { at: Date.now(), items });
+  let items;
+  try {
+    items = await run({ videoCategoryId: '10' });
+    if (!items.length) items = await run({});
+  } catch (error) {
+    // Out of quota but we remember this search from earlier: show that instead of an error.
+    if (error.status === 429 && hit) return hit.items;
+    throw error;
+  }
+  cache.set(key, { at: Date.now(), items });
+  if (cache.size > MUSIC_CACHE_MAX) {
+    const oldest = [...cache.entries()].sort((a, b) => a[1].at - b[1].at).slice(0, cache.size - MUSIC_CACHE_MAX);
+    for (const [k] of oldest) cache.delete(k);
+  }
+  saveMusicCacheSoon();
   return items;
 }
+export { youtubeSearch };
 
 // ---- Routers ----------------------------------------------------------------------------------
 // Public (no sign-in header): device-token endpoints.
@@ -268,9 +329,9 @@ export async function handleAuthed(request, response, url, h) {
   }
 
   // YouTube music
-  if (method === 'GET' && pathname === '/api/music/status') return send(200, { configured: Boolean(config.youtubeApiKey) });
+  if (method === 'GET' && pathname === '/api/music/status') return send(200, { configured: Boolean((config.youtubeApiKeys || []).length) });
   if (method === 'GET' && pathname === '/api/music/search') {
-    if (!config.youtubeApiKey) return send(409, { error: 'YouTube search is not set up. Add YOUTUBE_API_KEY to the backend .env, then restart.' });
+    if (!(config.youtubeApiKeys || []).length) return send(409, { error: 'YouTube search is not set up. Add YOUTUBE_API_KEY to the backend .env, then restart.' });
     const q = String(url.searchParams.get('q') || '').trim().slice(0, 120);
     if (!q) return h.badRequest(response, 'Type a song or artist to search.'), true;
     try { return send(200, { items: await youtubeSearch(q) }); }

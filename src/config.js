@@ -52,7 +52,9 @@ export const config = {
   reasoningEffort: allowedEfforts.has(process.env.GROQ_REASONING_EFFORT || 'low')
     ? (process.env.GROQ_REASONING_EFFORT || 'low') : 'low',
   demoMode: (process.env.APEX_DEMO_MODE || 'true').toLowerCase() !== 'false',
-  youtubeApiKey: (process.env.YOUTUBE_API_KEY || '').trim(),
+  // One key, or several separated by commas / semicolons / spaces. When one key's daily quota is used up, the next is tried.
+  youtubeApiKeys: [...new Set((process.env.YOUTUBE_API_KEY || '').split(/[\s,;]+/).map((k) => k.trim()).filter(Boolean))],
+  youtubeApiKey: (process.env.YOUTUBE_API_KEY || '').split(/[\s,;]+/).map((k) => k.trim()).filter(Boolean)[0] || '',
   youtubeRegion: (process.env.YOUTUBE_REGION || 'IN').trim().toUpperCase().slice(0, 2),
   frontendUrl: (process.env.APEX_FRONTEND_URL || '').replace(/\/$/, ''),
   requestTimeoutMs: 45000,

@@ -655,7 +655,10 @@ async function serveStatic(request, response, url) {
     // Only extensionless paths are application routes. Missing assets must not
     // silently return index.html with a successful 200 response.
     if (path.extname(route)) return sendJson(response, 404, { error: 'File not found.' });
-    file = path.join(PUBLIC_DIR, 'index.html');
+    // Studio only uses hash routes (/#tasks). Any other path would be a duplicate of the home
+    // page (a "soft 404" for search engines), so send it to the one canonical address.
+    response.writeHead(301, { Location: '/', 'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff' });
+    return response.end();
   }
   try {
     const entry = await loadStatic(file);

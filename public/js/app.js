@@ -249,7 +249,7 @@ function setSidebar(open, focusTarget = 'menu') {
   if (column) column.inert = active;
   menu?.setAttribute('aria-expanded', String(active));
   menu?.setAttribute('aria-label', active ? 'Close navigation' : 'Open navigation');
-  if (active) window.setTimeout(() => ($('.nav-item.active', sidebar) || $('#sidebarClose'))?.focus({ preventScroll: true }), 30);
+  if (active) window.setTimeout(() => { const target = $('.nav-item.active', sidebar) || $('#sidebarClose'); target?.focus({ preventScroll: true }); target?.scrollIntoView?.({ block: 'nearest' }); }, 30);
   else if (focusTarget === 'menu') menu?.focus({ preventScroll: true });
   else if (focusTarget === 'main') MAIN.focus({ preventScroll: true });
 }
@@ -268,7 +268,10 @@ function setPage(page, { updateHash = true } = {}) {
   document.title = `${pages[page].title} — APEX Studio`;
   const announcer = $('#routeAnnouncer'); if (announcer) announcer.textContent = `${pages[page].title} page`;
   const metaDesc = document.querySelector('meta[name="description"]');
-  if (metaDesc) metaDesc.content = `${pages[page].subtitle} APEX Studio is a local control room for your personal AI assistant.`;
+  const pageDesc = `${pages[page].subtitle} APEX Studio is a local control room for your personal AI assistant.`;
+  const clampedDesc = pageDesc.length <= 160 ? pageDesc : pages[page].subtitle;
+  if (metaDesc) metaDesc.content = clampedDesc;
+  for (const [attr, key, value] of [['property', 'og:title', document.title], ['name', 'twitter:title', document.title], ['property', 'og:description', clampedDesc], ['name', 'twitter:description', clampedDesc]]) { const tag = document.querySelector(`meta[${attr}="${key}"]`); if (tag) tag.content = value; }
   renderCurrentPage();
 }
 function pageHead(page, action = '') {

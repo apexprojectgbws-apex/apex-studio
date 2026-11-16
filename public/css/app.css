@@ -7059,3 +7059,11 @@ html[data-theme="dark"] .x-music-form input:focus { border-color: #8a8a84; box-s
 .connection-card .x-sp-note { color: #c0392b; margin: 8px 0 0; line-height: 1.6; overflow-wrap: anywhere; }
 html[data-theme="dark"] .connection-card .x-sp-note { color: #ff8f80; }
 @media (max-width: 700px) { .x-music-form input { font-size: 16px; } }
+
+/* ===== v1.5.6: legal links in the footer ===== */
+.footer-links { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; }
+.footer-links a { color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
+.footer-links a:hover { color: var(--ink); }
+.footer-links a:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 3px; }
+@media (pointer: coarse) { .footer-links a { display: inline-block; padding: 8px 0; } }
+@media (max-width: 700px) { .app-footer { justify-content: flex-start; } }

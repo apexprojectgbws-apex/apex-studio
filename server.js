@@ -182,6 +182,40 @@ function buildXiaoZhiMetrics(events, range) {
   };
 }
 
+
+async function handleXiaoZhiDeviceCommand(request, response, url) {
+  if (!config.xiaozhiIngestToken && !config.xiaozhiDeviceTokens.length) return sendJson(response, 503, { error: 'XiaoZhi device tokens are not configured.' });
+  if (!deviceAuth(request)) return sendJson(response, 401, { error: 'A valid device bearer token is required.' });
+  const bearer = bearerToken(request);
+  const credential = config.xiaozhiDeviceTokens.find((entry) => safeEqual(bearer, entry.token));
+  if (!credential) return sendJson(response, 403, { error: 'Command polling requires a per-device token, not a shared ingest token.' });
+  if (request.method === 'GET' && url.pathname.endsWith('/next')) {
+    let command = null;
+    await updateState((draft) => {
+      draft.xiaozhiCommands ||= [];
+      const now = Date.now();
+      draft.xiaozhiCommands = draft.xiaozhiCommands.filter((item) => item.status !== 'queued' || new Date(item.expiresAt).getTime() > now);
+      command = draft.xiaozhiCommands.find((item) => item.deviceId === credential.deviceId && item.status === 'queued') || null;
+      if (command) { command.status = 'delivered'; command.deliveredAt = new Date().toISOString(); }
+    });
+    return sendJson(response, 200, { command });
+  }
+  if (request.method === 'POST' && url.pathname.endsWith('/ack')) {
+    const body = ensureObject(await readJson(request));
+    const commandId = cleanText(body.commandId || body.id, 120);
+    const status = body.status === 'failed' ? 'failed' : 'completed';
+    if (!commandId) return badRequest(response, 'commandId is required.');
+    let found = false;
+    await updateState((draft) => {
+      draft.xiaozhiCommands ||= [];
+      const command = draft.xiaozhiCommands.find((item) => item.id === commandId && item.deviceId === credential.deviceId);
+      if (command) { command.status = status; command.completedAt = new Date().toISOString(); command.result = cleanText(body.result, 500) || null; found = true; }
+    });
+    return found ? sendJson(response, 200, { ok: true }) : sendJson(response, 404, { error: 'Command not found for this device.' });
+  }
+  return sendJson(response, 405, { error: 'Method not allowed.' });
+}
+
 async function handleApi(request, response, url) {
   const method = request.method || 'GET';
   const pathname = url.pathname;
@@ -221,6 +255,26 @@ async function handleApi(request, response, url) {
       xiaozhiIngestConfigured: Boolean(config.xiaozhiIngestToken || config.xiaozhiDeviceTokens.length),
       liveInfo: true, searchProvider: config.tavilyApiKey ? 'tavily+free' : 'free',
     });
+  }
+
+  if (method === 'POST' && pathname === '/api/xiaozhi/commands') {
+    const body = ensureObject(await readJson(request));
+    const deviceId = cleanText(body.deviceId || body.device_id, 120);
+    const text = cleanText(body.text || body.command, 1000);
+    if (!deviceId) return badRequest(response, 'deviceId is required.');
+    if (!text) return badRequest(response, 'Command text is required.');
+    const command = { id: createId(), deviceId, text, status: 'queued', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 5 * 60 * 1000).toISOString() };
+    await updateState((draft) => {
+      draft.xiaozhiCommands ||= [];
+      draft.xiaozhiCommands = draft.xiaozhiCommands.filter((item) => item.status === 'queued' && new Date(item.expiresAt).getTime() > Date.now()).slice(-99);
+      draft.xiaozhiCommands.push(command);
+    });
+    return sendJson(response, 202, { ok: true, command });
+  }
+  if (method === 'GET' && pathname === '/api/xiaozhi/commands') {
+    const deviceId = cleanText(url.searchParams.get('deviceId'), 120);
+    const commands = (readState().xiaozhiCommands || []).filter((item) => (!deviceId || item.deviceId === deviceId));
+    return sendJson(response, 200, { commands: commands.slice(-100).reverse() });
   }
   if (method === 'GET' && pathname === '/api/xiaozhi/status') {
     const current = readState();
@@ -750,6 +804,11 @@ const server = http.createServer(async (request, response) => {
     const isLogin = url.pathname === '/api/auth/login' && request.method === 'POST';
     const isStatic = !url.pathname.startsWith('/api/');
     const isXiaoZhiIngest = url.pathname === '/api/ingest/events';
+    const isXiaoZhiCommandDevice = url.pathname === '/api/xiaozhi/device/commands/next' || url.pathname === '/api/xiaozhi/device/commands/ack';
+    if (isXiaoZhiCommandDevice) {
+      await handleXiaoZhiDeviceCommand(request, response, url);
+      return;
+    }
     if (isXiaoZhiIngest) {
       if (request.method !== 'POST') return sendJson(response, 405, { error: 'Method not allowed.' });
       await handleXiaoZhiIngest(request, response);

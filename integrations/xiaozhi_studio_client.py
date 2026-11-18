@@ -81,3 +81,49 @@ async def send_events(
         payload["deviceName"] = resolved_device_name
 
     return await asyncio.to_thread(_post, payload, endpoint, token, timeout)
+
+
+def _request_json(endpoint: str, token: str, *, payload: dict[str, Any] | None = None, timeout: float = 2.0) -> dict[str, Any] | None:
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    request = Request(endpoint, data=data, headers={
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+    }, method="POST" if payload is not None else "GET")
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except (HTTPError, URLError, TimeoutError, OSError, ValueError) as exc:
+        logger.warning("APEX Studio command bridge request failed: %s", type(exc).__name__)
+        return None
+
+
+async def fetch_command(*, timeout: float = 2.0) -> dict[str, Any] | None:
+    """Fetch one queued Studio command for this device, or return None.
+
+    Configure APEX_STUDIO_URL (base URL), APEX_XIAOZHI_INGEST_TOKEN and
+    XIAOZHI_DEVICE_ID. This uses a per-device token; shared ingest tokens
+    deliberately cannot poll commands.
+    """
+    base = (os.getenv("APEX_STUDIO_URL") or "").strip().rstrip("/")
+    token = (os.getenv("APEX_XIAOZHI_INGEST_TOKEN") or "").strip()
+    device_id = (os.getenv("XIAOZHI_DEVICE_ID") or "").strip()
+    if not base or not token or not device_id:
+        return None
+    url = f"{base}/api/xiaozhi/device/commands/next"
+    result = await asyncio.to_thread(_request_json, url, token, timeout=timeout)
+    command = result.get("command") if isinstance(result, dict) else None
+    return command if isinstance(command, dict) else None
+
+
+async def acknowledge_command(command_id: str, *, status: str = "completed", result: str = "", timeout: float = 2.0) -> bool:
+    """Acknowledge a command after the XiaoZhi gateway has actually processed it."""
+    base = (os.getenv("APEX_STUDIO_URL") or "").strip().rstrip("/")
+    token = (os.getenv("APEX_XIAOZHI_INGEST_TOKEN") or "").strip()
+    if not base or not token or not command_id:
+        return False
+    payload = {"commandId": command_id, "status": status, "result": result[:500]}
+    response = await asyncio.to_thread(
+        _request_json, f"{base}/api/xiaozhi/device/commands/ack", token,
+        payload=payload, timeout=timeout,
+    )
+    return bool(response and response.get("ok"))

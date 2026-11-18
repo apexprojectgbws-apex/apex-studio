@@ -76,6 +76,7 @@ export const api = {
   xiaozhiConversations: (offset = 0) => request(`/api/xiaozhi/conversations?limit=50&offset=${Math.max(0, Number(offset) || 0)}`),
   xiaozhiMetrics: (range = '7d') => request(`/api/xiaozhi/metrics?range=${encodeURIComponent(range)}`),
   xiaozhiMemories: () => request('/api/xiaozhi/memories'),
+  sendXiaoZhiCommand: (deviceId, text) => request('/api/xiaozhi/commands', json('POST', { deviceId, text })),
   state: () => request('/api/state'),
   chat: (messages) => request('/api/chat', json('POST', { messages })),
   transcribe: (blob, language = '') => request(`/api/transcribe${language ? `?language=${encodeURIComponent(language)}` : ''}`, { method: 'POST', body: blob, headers: { 'Content-Type': blob.type || 'application/octet-stream' } }),

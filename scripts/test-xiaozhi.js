@@ -125,6 +125,29 @@ try {
     assert(result.accepted === 4 && result.duplicates === 0, 'Unexpected accepted/duplicate counts.');
   }
 
+
+  const queued = await fetch(`${base}/api/xiaozhi/commands`, {
+    method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ deviceId: 'device-a', text: 'Please report your status.' }),
+  });
+  assert(queued.status === 202, 'Studio command enqueue failed.');
+  const queuedBody = await json(queued);
+  assert(queuedBody.command?.status === 'queued', 'Queued command did not return a queued status.');
+  const poll = await fetch(`${base}/api/xiaozhi/device/commands/next`, {
+    headers: { Authorization: `Bearer ${tokens['device-a']}` },
+  });
+  const polled = await json(poll);
+  assert(poll.ok && polled.command?.id === queuedBody.command.id && polled.command.status === 'delivered', 'Per-device command poll failed.');
+  const wrongDevicePoll = await fetch(`${base}/api/xiaozhi/device/commands/next`, {
+    headers: { Authorization: `Bearer ${tokens['device-b']}` },
+  });
+  assert(wrongDevicePoll.ok && (await json(wrongDevicePoll)).command === null, "A device received another device command.");
+  const ack = await fetch(`${base}/api/xiaozhi/device/commands/ack`, {
+    method: 'POST', headers: { Authorization: `Bearer ${tokens['device-a']}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ commandId: queuedBody.command.id, status: 'completed', result: 'Status reported.' }),
+  });
+  assert(ack.ok && (await json(ack)).ok, 'Device command acknowledgement failed.');
+
   // Add older records to prove the time filters are not all-time aliases.
   const historicalEvents = [
     { eventId: 'historic-10d-user', type: 'user_transcript', conversationId: 'historic-10d', text: 'Older user message', timestamp: new Date(Date.now() - 10 * 86400000).toISOString() },
@@ -187,6 +210,7 @@ try {
   console.log('✓ Conversation grouping, same-ID device isolation, and pagination');
   console.log('✓ Metrics 24h / 7d / 30d / all, averages, and p95');
   console.log('✓ Conversation and metrics data persistence across restart');
+  console.log('✓ Per-device command queue, polling isolation, and acknowledgement');
   console.log('\nXiaoZhi Conversations/Metrics integration tests passed.');
 } catch (error) {
   console.error(`\nXiaoZhi integration test failed: ${error.message}`);

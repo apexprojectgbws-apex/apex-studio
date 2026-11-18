@@ -184,3 +184,8 @@ Model names, access, pricing, and account limits can change. Confirm current det
 
 ## Music (YouTube), new in 1.5.2
 Free. Create an API key: Google Cloud Console > new project > APIs & Services > Library > "YouTube Data API v3" > Enable > Credentials > Create credentials > API key. Put `YOUTUBE_API_KEY=your-key` in `.env`, restart. Use the Music card on Connections, or type "play <song>" in the Assistant. Free quota is about 100 searches a day per Google Cloud project. Playing songs does not use the quota; only searching does. Searches are remembered for 24 hours (saved in `data/music-cache.json`), so repeating a search costs nothing. For more searches, make a key in a second Google Cloud project and put both in `.env` separated by a comma (`YOUTUBE_API_KEY=key1,key2`); APEX switches to the next key when one runs out. See `docs/YOUTUBE_KEYS.md`.
+
+
+## XiaoZhi integration (1.6.1)
+
+See [`docs/XIAOZHI_STUDIO_BRIDGE.md`](docs/XIAOZHI_STUDIO_BRIDGE.md) for event sync and command queue setup, and [`docs/XIAOZHI_GATEWAY_ADAPTER.md`](docs/XIAOZHI_GATEWAY_ADAPTER.md) for the required gateway-side adapter. The ESP32 firmware ZIP is not the cloud/server gateway.

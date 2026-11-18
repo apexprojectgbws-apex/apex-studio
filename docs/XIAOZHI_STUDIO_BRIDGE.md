@@ -210,3 +210,49 @@ The remote verifier signs in using APEX's browser-session login and checks the p
 **Settings the device can read.** `GET /api/voice/config` with the same bearer token returns `{ "language": "auto|en|hi", "wakeSensitivity": 0-100, "volume": 0-100, "updatedAt": ... }`. Poll it occasionally (for example once a minute) and apply the values. Studio cannot push values to the board by itself.
 
 **Voice commands.** `POST /api/voice/command` with the bearer token and `{ "text": "add a task to charge the board" }` returns `{ "reply": "...", "toolsUsed": [...] }`. APEX runs its normal tools (tasks, reminders, notes, calculator), so spoken requests change the same data you see in Studio. Speak the `reply` back through text-to-speech.
+
+
+## 9. Studio-to-XiaoZhi command relay (1.6.1)
+
+Studio now has a protected command queue API. A signed-in Studio client can enqueue
+plain-text commands for a specific `deviceId`:
+
+```http
+POST /api/xiaozhi/commands
+Authorization: Bearer YOUR_APEX_BROWSER_SESSION
+Content-Type: application/json
+
+{"deviceId":"esp32-s3-lab-unit-01","text":"What time is it?"}
+```
+
+The response is `202` with a command ID. The self-hosted XiaoZhi gateway polls
+`GET /api/xiaozhi/device/commands/next` using that device's **per-device bearer
+token**, executes the text through its normal conversation/LLM path, and then
+posts the result to `POST /api/xiaozhi/device/commands/ack`. Shared ingest tokens
+cannot poll or acknowledge commands. Commands expire after five minutes.
+
+The helper exposes `fetch_command()` and `acknowledge_command()`. Example gateway
+loop (adapt the `submit_text_to_xiaozhi` call to the actual gateway API; that
+function is intentionally not guessed here):
+
+```python
+from integrations.xiaozhi_studio_client import fetch_command, acknowledge_command
+
+async def apex_command_worker():
+    command = await fetch_command()
+    if not command:
+        return
+    try:
+        reply = await submit_text_to_xiaozhi(command["text"])
+        await acknowledge_command(command["id"], result=str(reply))
+    except Exception as exc:
+        await acknowledge_command(command["id"], status="failed", result=type(exc).__name__)
+```
+
+**Important boundary:** `xiaozhi-esp32-main` is the ESP32 firmware repository,
+not the self-hosted XiaoZhi server/gateway. Firmware communicates with its gateway
+using WebSocket or MQTT/UDP and exposes device tools through MCP. This Studio
+release supplies the queue and Python bridge helpers, but does not itself connect
+to `xiaozhi.me`, inject a message into the cloud conversation, or execute MCP calls.
+The gateway-side worker must be integrated and tested against the exact server
+implementation before commands can reach the bot. See `docs/XIAOZHI_GATEWAY_ADAPTER.md`.

@@ -57,6 +57,11 @@ export const config = {
   youtubeApiKey: (process.env.YOUTUBE_API_KEY || '').split(/[\s,;]+/).map((k) => k.trim()).filter(Boolean)[0] || '',
   youtubeRegion: (process.env.YOUTUBE_REGION || 'IN').trim().toUpperCase().slice(0, 2),
   frontendUrl: (process.env.APEX_FRONTEND_URL || '').replace(/\/$/, ''),
+  // Live information (news, weather, web search). Everything works without any key; Tavily is optional and makes general search more reliable.
+  tavilyApiKey: (process.env.TAVILY_API_KEY || '').trim(),
+  defaultLocation: (process.env.APEX_DEFAULT_LOCATION || '').trim().slice(0, 100),
+  newsRegion: /^[A-Za-z]{2}$/.test((process.env.NEWS_REGION || '').trim()) ? process.env.NEWS_REGION.trim().toUpperCase() : 'IN',
+  hosted: onPlatform,
   requestTimeoutMs: 45000,
   maxRequestBytes: 1024 * 1024,
 };

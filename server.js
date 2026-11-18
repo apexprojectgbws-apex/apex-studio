@@ -219,6 +219,7 @@ async function handleApi(request, response, url) {
       app: 'APEX Studio', version: APP_VERSION, host: config.host, port: config.port,
       api: config.apiKey ? 'connected-by-configuration' : 'not-configured',
       xiaozhiIngestConfigured: Boolean(config.xiaozhiIngestToken || config.xiaozhiDeviceTokens.length),
+      liveInfo: true, searchProvider: config.tavilyApiKey ? 'tavily+free' : 'free',
     });
   }
   if (method === 'GET' && pathname === '/api/xiaozhi/status') {

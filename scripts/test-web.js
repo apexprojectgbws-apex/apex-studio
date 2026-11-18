@@ -1,0 +1,420 @@
+// Tests for the live-information tools (web search, news, weather, places).
+//
+//   node scripts/test-web.js          Offline tests with pretend internet answers. No key or internet needed.
+//   node scripts/test-web.js --live   Real requests to the real services (needs internet), to prove it works on this computer.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+
+const live = process.argv.includes('--live');
+
+// Never touch the real workspace or the real API key while testing.
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'apex-web-test-'));
+if (!live) {
+  process.env.APEX_DATA_DIR = tmpDir;
+  process.env.GROQ_API_KEY = 'test-key-not-real';
+  process.env.APEX_DEMO_MODE = 'true';
+  process.env.TAVILY_API_KEY = '';
+  process.env.APEX_DEFAULT_LOCATION = '';
+  delete process.env.PORT;
+}
+
+const web = await import('../src/web.js');
+const { config } = await import('../src/config.js');
+
+let passed = 0;
+let failed = 0;
+async function test(name, fn) {
+  try { await fn(); passed += 1; console.log(`✓ ${name}`); }
+  catch (error) { failed += 1; console.log(`✗ ${name}\n    ${error.stack?.split('\n').slice(0, 3).join('\n    ') || error}`); }
+}
+
+// ---------------------------------------------------------------------------------------------
+if (live) {
+  console.log('LIVE test: contacting the real services. This needs internet access.\n');
+  config.hosted = false;
+  await test('LIVE news: top headlines', async () => {
+    const r = await web.webSearch({ query: 'top headlines', topic: 'news' });
+    assert.ok(r.results.length > 0, 'no headlines came back');
+    console.log(`    via ${r.searched_with}: ${r.results[0].title} (${r.results[0].source || '?'})`);
+  });
+  await test('LIVE news: a topic (Nvidia)', async () => {
+    const r = await web.webSearch({ query: 'Nvidia', topic: 'news', timeRange: 'week' });
+    assert.ok(r.results.length > 0, 'no results came back');
+    console.log(`    via ${r.searched_with}: ${r.results[0].title}`);
+  });
+  await test('LIVE general web search', async () => {
+    const r = await web.webSearch({ query: 'who is the prime minister of India', topic: 'general' });
+    assert.ok(r.results.length > 0, 'no results came back');
+    console.log(`    via ${r.searched_with}: ${r.results[0].title}`);
+  });
+  await test('LIVE weather: Delhi', async () => {
+    const w = await web.getWeather({ location: 'Delhi' });
+    assert.ok(Number.isFinite(w.current.temperature_c));
+    console.log(`    ${web.formatWeatherText(w).split('\n')[0]}`);
+  });
+  await test('LIVE place lookup: Jaipur', async () => {
+    const p = await web.findPlace({ query: 'Jaipur' });
+    assert.ok(p.places.length > 0);
+    console.log(`    ${p.places[0].name} (${p.places[0].latitude}, ${p.places[0].longitude})`);
+  });
+  await test('LIVE my location (approximate)', async () => {
+    const p = await web.getMyLocation();
+    console.log(`    ${p.location} - ${p.source}`);
+  });
+  console.log(`\n${passed} passed, ${failed} failed.`);
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+  process.exit(failed ? 1 : 0);
+}
+
+// ---- pretend internet ---------------------------------------------------------------------------
+const realFetch = globalThis.fetch;
+const calls = [];
+let handler = () => new Response('not stubbed', { status: 599 });
+globalThis.fetch = async (url, init = {}) => { calls.push({ url: String(url), init }); return handler(String(url), init); };
+const reply = (body, status = 200, type = 'application/json') => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { 'Content-Type': type } });
+const hoursAgo = (h) => new Date(Date.now() - h * 3600000).toUTCString();
+
+const googleFeed = (items) => `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>"x" - Google News</title><link>https://news.google.com/</link>${items.map((i) => `<item><title>${i.title}</title><link>https://news.google.com/rss/articles/${i.id}?oc=5</link><guid isPermaLink="false">${i.id}</guid><pubDate>${i.date}</pubDate><description>&lt;a href="https://news.google.com/rss/articles/${i.id}?oc=5" target="_blank"&gt;${i.title}&lt;/a&gt;&amp;nbsp;&amp;nbsp;&lt;font color="#6f6f6f"&gt;${i.source}&lt;/font&gt;</description><source url="https://example.com">${i.source}</source></item>`).join('')}</channel></rss>`;
+const NVIDIA_FEED = googleFeed([
+  { id: 'A1', title: 'Nvidia posts record revenue &amp; lifts outlook - Reuters', source: 'Reuters', date: hoursAgo(3) },
+  { id: 'A2', title: 'Nvidia shares rise - Mint', source: 'Mint', date: hoursAgo(26) },
+  { id: 'A1b', title: 'Nvidia posts record revenue &amp; lifts outlook - Reuters', source: 'Reuters', date: hoursAgo(3) },
+  { id: 'A3', title: 'Chip stocks rally on AI demand', source: 'The Hindu', date: hoursAgo(60) },
+]);
+const DDG_HTML = `<html><body>
+<div class="result results_links results_links_deep web-result result--ad"><a rel="nofollow" class="result__a" href="//duckduckgo.com/y.js?ad_domain=shop.example&amp;u3=x">Buy cheap stuff</a><a class="result__snippet" href="#">Sponsored thing</a></div>
+<div class="result results_links results_links_deep web-result"><h2 class="result__title"><a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fen.wikipedia.org%2Fwiki%2FNarendra_Modi&amp;rut=abc">Narendra Modi - <b>Wikipedia</b></a></h2><a class="result__snippet" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fen.wikipedia.org%2Fwiki%2FNarendra_Modi&amp;rut=abc">Narendra Modi is the <b>14th and current prime minister of India</b> &amp; MP.</a></div>
+<div class="result results_links results_links_deep web-result"><h2 class="result__title"><a rel="nofollow" class="result__a" href="https://www.pmindia.gov.in/en/">Prime Minister of India</a></h2><a class="result__snippet" href="https://www.pmindia.gov.in/en/">Official website.</a></div>
+</body></html>`;
+const GEO_DELHI = { results: [
+  { id: 1273294, name: 'Delhi', latitude: 28.65195, longitude: 77.23149, country_code: 'IN', timezone: 'Asia/Kolkata', population: 11034555, country: 'India', admin1: 'NCT' },
+  { id: 5116472, name: 'Delhi', latitude: 42.27814, longitude: -74.91599, country_code: 'US', timezone: 'America/New_York', population: 3157, country: 'United States', admin1: 'New York' },
+] };
+const FORECAST = {
+  latitude: 28.65, longitude: 77.23, timezone: 'Asia/Kolkata',
+  current: { time: '2026-11-18T11:30', interval: 900, temperature_2m: 24.36, relative_humidity_2m: 58, apparent_temperature: 25.1, precipitation: 0, weather_code: 3, wind_speed_10m: 7.9 },
+  daily: { time: ['2026-11-18', '2026-11-19', '2026-11-20'], weather_code: [3, 1, 61], temperature_2m_max: [27.4, 28.1, 26.0], temperature_2m_min: [15.2, 16.0, 17.5], precipitation_probability_max: [5, 0, 60] },
+};
+const defaultHandler = (url) => {
+  if (url.includes('news.google.com')) return reply(NVIDIA_FEED, 200, 'application/rss+xml');
+  if (url.includes('geocoding-api.open-meteo.com')) return reply(GEO_DELHI);
+  if (url.startsWith('https://api.open-meteo.com/')) return reply(FORECAST);
+  if (url.includes('ipwho.is')) return reply({ ip: '1.2.3.4', success: true, city: 'Mumbai', region: 'Maharashtra', country: 'India', latitude: 19.07, longitude: 72.87, timezone: { id: 'Asia/Kolkata' } });
+  if (url.includes('html.duckduckgo.com')) return reply(DDG_HTML, 200, 'text/html');
+  return reply('nope', 404);
+};
+const reset = (fn = defaultHandler) => { calls.length = 0; handler = fn; web.clearWebCache(); config.tavilyApiKey = ''; config.defaultLocation = ''; config.hosted = false; config.newsRegion = 'IN'; };
+
+// ---- parsing ------------------------------------------------------------------------------------
+await test('decodeEntities handles named, decimal and hex entities', () => {
+  assert.equal(web.decodeEntities('Tom &amp; Jerry &#8217;s &#x41; &quot;ok&quot; &unknown; &#99999999999;'), 'Tom & Jerry ’s A "ok" &unknown; &#99999999999;');
+});
+await test('newsFromRss: strips source suffix, de-duplicates, adds recency', () => {
+  const items = web.newsFromRss(NVIDIA_FEED, 6);
+  assert.equal(items.length, 3);
+  assert.equal(items[0].title, 'Nvidia posts record revenue & lifts outlook');
+  assert.equal(items[0].source, 'Reuters');
+  assert.equal(items[0].hours_ago, 3);
+  assert.match(items[0].published, /IST$/);
+  assert.equal(items[2].title, 'Chip stocks rally on AI demand');
+});
+await test('newsFromRss respects the limit and tolerates junk', () => {
+  assert.equal(web.newsFromRss(NVIDIA_FEED, 1).length, 1);
+  assert.deepEqual(web.newsFromRss('<html>not rss</html>', 5), []);
+  assert.deepEqual(web.newsFromRss(undefined, 5), []);
+});
+await test('parseRss reads CDATA titles', () => {
+  const items = web.parseRss('<rss><channel><item><title><![CDATA[Hello & <b>world</b>]]></title><link>https://a.example/x</link><description><![CDATA[Some <i>text</i>]]></description></item></channel></rss>');
+  assert.equal(items.length, 1);
+  assert.equal(items[0].link, 'https://a.example/x');
+  assert.equal(items[0].description, 'Some text');
+});
+await test('isGenericNews recognises "today\'s news" style requests only', () => {
+  for (const q of ['news', 'Latest news', "today's news", 'top headlines', 'breaking news today', 'the latest news?']) assert.ok(web.isGenericNews(q), q);
+  for (const q of ['Nvidia news', 'news about Nvidia', 'India vs Australia score', 'cricket news']) assert.ok(!web.isGenericNews(q), q);
+});
+await test('parseDdgHtml: skips ads, decodes real addresses, pairs snippets', () => {
+  const r = web.parseDdgHtml(DDG_HTML, 5);
+  assert.equal(r.length, 2);
+  assert.equal(r[0].title, 'Narendra Modi - Wikipedia');
+  assert.equal(r[0].url, 'https://en.wikipedia.org/wiki/Narendra_Modi');
+  assert.equal(r[0].source, 'en.wikipedia.org');
+  assert.equal(r[0].snippet, 'Narendra Modi is the 14th and current prime minister of India & MP.');
+  assert.equal(r[1].url, 'https://www.pmindia.gov.in/en/');
+  assert.equal(r[1].snippet, 'Official website.');
+});
+await test('parseDdgHtml reports a human-check page instead of "no results"', () => {
+  assert.throws(() => web.parseDdgHtml('<div class="anomaly-modal">Unfortunately, bots use DuckDuckGo too.</div>', 5), /human check/);
+  assert.deepEqual(web.parseDdgHtml('<html></html>', 5), []);
+});
+
+// ---- search ---------------------------------------------------------------------------------------
+await test('webSearch: "top headlines" uses the Google News top-stories feed', async () => {
+  reset();
+  const r = await web.webSearch({ query: "today's news", topic: 'news' });
+  assert.equal(r.searched_with, 'Google News');
+  assert.ok(r.results.length >= 3);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].url, /^https:\/\/news\.google\.com\/rss\?hl=en-IN&gl=IN&ceid=IN:en$/);
+});
+await test('webSearch: a news topic searches the last week by default', async () => {
+  reset();
+  const r = await web.webSearch({ query: 'Nvidia', topic: 'news', timeRange: 'any' });
+  assert.equal(r.results[0].title, 'Nvidia posts record revenue & lifts outlook');
+  const url = decodeURIComponent(calls[0].url);
+  assert.match(url, /q=Nvidia when:7d/);
+});
+await test('webSearch: day range, region and caching', async () => {
+  reset();
+  config.newsRegion = 'US';
+  await web.webSearch({ query: 'Nvidia', topic: 'news', timeRange: 'day' });
+  assert.match(decodeURIComponent(calls[0].url), /Nvidia when:1d&hl=en-US&gl=US&ceid=US:en/);
+  await web.webSearch({ query: 'nvidia', topic: 'news', timeRange: 'day' });
+  assert.equal(calls.length, 1, 'the repeated question should come from the cache');
+});
+await test('webSearch: a quiet week falls back to no date limit', async () => {
+  reset((url) => (url.includes('when:7d') || url.includes('when%3A7d') ? reply(googleFeed([]), 200, 'application/rss+xml') : defaultHandler(url)));
+  const r = await web.webSearch({ query: 'obscure topic', topic: 'news' });
+  assert.ok(r.results.length > 0);
+  assert.equal(calls.length, 2);
+  assert.ok(!decodeURIComponent(calls[1].url).includes('when:'));
+});
+await test('webSearch: falls back to DuckDuckGo when Google News fails', async () => {
+  reset((url) => (url.includes('news.google.com') ? reply('boom', 503) : defaultHandler(url)));
+  const r = await web.webSearch({ query: 'Narendra Modi', topic: 'news', timeRange: 'week' });
+  assert.equal(r.searched_with, 'DuckDuckGo');
+  assert.equal(r.results[0].url, 'https://en.wikipedia.org/wiki/Narendra_Modi');
+});
+await test('webSearch: general search posts a form to DuckDuckGo', async () => {
+  reset();
+  const r = await web.webSearch({ query: 'who is the prime minister of India', topic: 'general' });
+  assert.equal(r.searched_with, 'DuckDuckGo');
+  assert.equal(calls[0].init.method, 'POST');
+  assert.match(String(calls[0].init.body), /q=who\+is\+the\+prime\+minister\+of\+India/);
+  assert.match(String(calls[0].init.body), /kl=in-en/);
+});
+await test('webSearch: falls back to Bing when DuckDuckGo is blocked', async () => {
+  const bing = '<?xml version="1.0"?><rss><channel><item><title>Result One</title><link>https://www.example.org/one</link><description>First &amp; best</description></item></channel></rss>';
+  reset((url) => (url.includes('duckduckgo') ? reply('<div class="anomaly-modal"></div>', 200, 'text/html') : url.includes('bing.com') ? reply(bing, 200, 'application/rss+xml') : defaultHandler(url)));
+  const r = await web.webSearch({ query: 'anything', topic: 'general' });
+  assert.equal(r.searched_with, 'Bing');
+  assert.equal(r.results[0].snippet, 'First & best');
+  assert.equal(r.results[0].source, 'example.org');
+});
+await test('webSearch: a Tavily key is used first, and a bad key falls back safely', async () => {
+  reset((url, init) => {
+    if (url.includes('api.tavily.com')) return reply({ results: [{ title: 'Tavily hit', url: 'https://www.site.com/a', content: 'Body text', score: 0.9, published_date: new Date().toISOString() }] });
+    return defaultHandler(url, init);
+  });
+  config.tavilyApiKey = 'tvly-test';
+  const r = await web.webSearch({ query: 'something', topic: 'general' });
+  assert.equal(r.searched_with, 'Tavily');
+  assert.equal(calls[0].init.headers.Authorization, 'Bearer tvly-test');
+  assert.deepEqual(JSON.parse(calls[0].init.body), { query: 'something', topic: 'general', max_results: 5, include_answer: false });
+  assert.equal(r.results[0].source, 'site.com');
+  reset((url) => (url.includes('api.tavily.com') ? reply({ detail: 'bad key' }, 401) : defaultHandler(url)));
+  config.tavilyApiKey = 'tvly-bad';
+  const r2 = await web.webSearch({ query: 'something else', topic: 'general' });
+  assert.equal(r2.searched_with, 'DuckDuckGo');
+});
+await test('webSearch: reports a clear error when nothing can be reached', async () => {
+  reset(() => { throw new TypeError('fetch failed'); });
+  await assert.rejects(() => web.webSearch({ query: 'x', topic: 'general' }), (error) => error instanceof web.WebError && /couldn't reach any search service/.test(error.message));
+  await assert.rejects(() => web.webSearch({ query: '   ', topic: 'general' }), /what to search for/);
+});
+await test('webSearch: reports "no results" without inventing any', async () => {
+  reset((url) => (url.includes('duckduckgo') ? reply('<html></html>', 200, 'text/html') : reply('<rss><channel></channel></rss>', 200, 'application/rss+xml')));
+  const r = await web.webSearch({ query: 'zzzz qqqq', topic: 'general' });
+  assert.deepEqual(r.results, []);
+  assert.match(r.note, /No results/);
+});
+
+// ---- weather and places ---------------------------------------------------------------------------
+await test('getWeather: looks up a city and shapes the answer', async () => {
+  reset();
+  const w = await web.getWeather({ location: 'Delhi' });
+  assert.equal(w.location, 'Delhi, NCT, India');
+  assert.equal(w.current.condition, 'Overcast');
+  assert.equal(w.current.temperature_c, 24.4);
+  assert.equal(w.current.humidity_percent, 58);
+  assert.equal(w.current.wind_kmh, 8);
+  assert.equal(w.forecast.length, 3);
+  assert.deepEqual(w.forecast[2], { date: '2026-11-20', condition: 'Light rain', max_c: 26, min_c: 18, rain_chance_percent: 60 });
+  assert.match(calls.find((c) => c.url.startsWith('https://api.open-meteo.com/')).url, /latitude=28.6519.*longitude=77.2315/);
+  const text = web.formatWeatherText(w);
+  assert.match(text, /Weather in Delhi, NCT, India: Overcast, 24.4°C/);
+  assert.match(text, /Tomorrow: Mainly clear, 16–28°C, rain chance 0%/);
+});
+await test('getWeather: a country/region hint picks the right city', async () => {
+  reset();
+  const w = await web.getWeather({ location: 'Delhi, United States' });
+  assert.equal(w.location, 'Delhi, New York, United States');
+  assert.match(calls.find((c) => c.url.startsWith('https://api.open-meteo.com/')).url, /latitude=42.2781/);
+});
+await test('getWeather: unknown place gives a clear error', async () => {
+  reset((url) => (url.includes('geocoding') ? reply({ generationtime_ms: 0.2 }) : defaultHandler(url)));
+  await assert.rejects(() => web.getWeather({ location: 'Qwertyville' }), /couldn't find a place called "Qwertyville"/);
+});
+await test('getWeather: no place uses the default location setting', async () => {
+  reset();
+  config.defaultLocation = 'Delhi';
+  const w = await web.getWeather({ location: '' });
+  assert.equal(w.location, 'Delhi, NCT, India');
+  assert.ok(!('location_source' in w));
+});
+await test('getWeather: with no setting it uses the approximate IP location when run locally', async () => {
+  reset();
+  const w = await web.getWeather({ location: 'my location' });
+  assert.equal(w.location, 'Mumbai, Maharashtra, India');
+  assert.match(w.location_source, /approximate/);
+  assert.match(calls.find((c) => c.url.startsWith('https://api.open-meteo.com/')).url, /latitude=19.07/);
+  assert.match(web.formatWeatherText(w), /Location taken from this computer/);
+});
+await test('getWeather: when hosted online and no setting, it asks instead of guessing', async () => {
+  reset();
+  config.hosted = true;
+  await assert.rejects(() => web.getWeather({ location: '' }), /Ask which city|APEX_DEFAULT_LOCATION/);
+  assert.ok(!calls.some((c) => c.url.includes('ipwho.is')), 'must not use the server\'s own IP when hosted');
+});
+await test('getWeather: second IP service is used when the first fails', async () => {
+  reset((url) => (url.includes('ipwho.is') ? reply('x', 500) : url.includes('ipapi.co') ? reply({ city: 'Pune', region: 'Maharashtra', country_name: 'India', latitude: 18.52, longitude: 73.85, timezone: 'Asia/Kolkata' }) : defaultHandler(url)));
+  const p = await web.getMyLocation();
+  assert.equal(p.location, 'Pune, Maharashtra, India');
+  assert.equal(p.approximate, true);
+});
+await test('getWeather: weather service errors become readable errors', async () => {
+  reset((url) => (url.startsWith('https://api.open-meteo.com/') ? reply('down', 500) : defaultHandler(url)));
+  await assert.rejects(() => web.getWeather({ location: 'Delhi' }), /weather service returned HTTP 500/);
+});
+await test('findPlace: returns candidates with country, coordinates and timezone', async () => {
+  reset();
+  const r = await web.findPlace({ query: 'Delhi' });
+  assert.equal(r.places.length, 2);
+  assert.deepEqual(r.places[0], { name: 'Delhi, NCT, India', region: 'NCT', country: 'India', latitude: 28.6519, longitude: 77.2315, timezone: 'Asia/Kolkata', population: 11034555 });
+});
+
+// ---- demo-mode phrases ----------------------------------------------------------------------------------
+await test('detectLiveRequest: weather phrases', () => {
+  assert.deepEqual(web.detectLiveRequest("What's the weather in Delhi today?"), { type: 'weather', location: 'Delhi' });
+  assert.deepEqual(web.detectLiveRequest('weather in New York'), { type: 'weather', location: 'New York' });
+  assert.deepEqual(web.detectLiveRequest('what is the weather like'), { type: 'weather', location: '' });
+  assert.deepEqual(web.detectLiveRequest('weather forecast for tomorrow'), { type: 'weather', location: '' });
+  assert.deepEqual(web.detectLiveRequest('How hot is the temperature in Chennai right now?'), { type: 'weather', location: 'Chennai' });
+});
+await test('detectLiveRequest: news phrases', () => {
+  assert.deepEqual(web.detectLiveRequest('Tell the recent news about Nvidia'), { type: 'news', query: 'Nvidia' });
+  assert.deepEqual(web.detectLiveRequest("what's the latest news today?"), { type: 'news', query: 'top headlines' });
+  assert.deepEqual(web.detectLiveRequest('latest Nvidia news'), { type: 'news', query: 'Nvidia' });
+  assert.deepEqual(web.detectLiveRequest('any news'), { type: 'news', query: 'top headlines' });
+});
+await test('detectLiveRequest: leaves other commands alone', () => {
+  for (const text of ['Add a task to check the weather', 'Remind me to read the news in 10 minutes', 'Save a note called News with content: hi', 'Calculate (12 + 8) / 4', 'play Despacito', 'help', '']) {
+    assert.equal(web.detectLiveRequest(text), null, text);
+  }
+});
+
+// ---- tools and the full assistant loop --------------------------------------------------------------------
+const { executeTool, TOOL_DEFINITIONS } = await import('../src/tools.js');
+const assistant = await import('../src/assistant.js');
+
+await test('tools: the four new tools are registered with valid schemas', () => {
+  for (const name of ['web_search', 'get_weather', 'find_place', 'get_my_location']) {
+    const tool = TOOL_DEFINITIONS.find((t) => t.name === name);
+    assert.ok(tool, name);
+    assert.equal(tool.parameters.type, 'object');
+    assert.equal(tool.parameters.additionalProperties, false);
+    for (const key of Object.keys(tool.parameters.properties)) assert.ok(tool.parameters.required.includes(key), `${name}.${key} must be required`);
+  }
+  assert.equal(new Set(TOOL_DEFINITIONS.map((t) => t.name)).size, TOOL_DEFINITIONS.length, 'tool names must be unique');
+});
+await test('tools: executeTool runs each new tool', async () => {
+  reset();
+  assert.equal((await executeTool('web_search', { query: 'Nvidia', topic: 'news', time_range: 'week' })).results.length, 3);
+  assert.equal((await executeTool('get_weather', { location: 'Delhi' })).current.condition, 'Overcast');
+  assert.equal((await executeTool('find_place', { query: 'Delhi' })).places.length, 2);
+  assert.equal((await executeTool('get_my_location', {})).location, 'Mumbai, Maharashtra, India');
+});
+
+const completion = (message) => reply({ choices: [{ message }] });
+const toolCall = (id, name, args) => ({ role: 'assistant', content: null, tool_calls: [{ id, type: 'function', function: { name, arguments: JSON.stringify(args) } }] });
+const groqBodies = () => calls.filter((c) => c.url.includes('api.groq.com')).map((c) => JSON.parse(c.init.body));
+
+await test('assistant: searches, feeds the results back, and answers (and drops an old refusal)', async () => {
+  let step = 0;
+  reset((url, init) => {
+    if (!url.includes('api.groq.com')) return defaultHandler(url, init);
+    step += 1;
+    return step === 1 ? completion(toolCall('call_1', 'web_search', { query: 'Nvidia', topic: 'news', time_range: 'week' }))
+      : completion({ role: 'assistant', content: 'Nvidia posted record revenue, per Reuters, about 3 hours ago.' });
+  });
+  const result = await assistant.chat({
+    messages: [
+      { role: 'user', content: 'Tell the recent news about Nvidia' },
+      { role: 'assistant', content: 'I’m not able to pull live news updates, so I can’t give you the latest about Nvidia. You can check a news site.' },
+      { role: 'user', content: 'Tell the recent news about Nvidia' },
+    ],
+    settings: {},
+  });
+  assert.equal(result.text, 'Nvidia posted record revenue, per Reuters, about 3 hours ago.');
+  assert.deepEqual(result.toolsUsed, ['web_search']);
+  assert.equal(result.mode, 'live');
+  const [first, second] = groqBodies();
+  assert.ok(first.tools.some((t) => t.function.name === 'web_search'));
+  assert.equal(first.tool_choice, 'auto');
+  assert.match(first.messages[0].content, /Right now it is .*\(India time\)/);
+  assert.match(first.messages[0].content, /LIVE INFORMATION/);
+  assert.ok(!first.messages.some((m) => m.role === 'assistant' && /not able to pull live news/.test(m.content || '')), 'the old refusal must not reach the model');
+  const toolMessage = second.messages.find((m) => m.role === 'tool');
+  assert.equal(toolMessage.tool_call_id, 'call_1');
+  assert.match(toolMessage.content, /Nvidia posts record revenue/);
+});
+await test('assistant: a failing search is reported to the model, not thrown', async () => {
+  let step = 0;
+  reset((url, init) => {
+    if (url.includes('api.groq.com')) { step += 1; return step === 1 ? completion(toolCall('c1', 'get_weather', { location: 'Delhi' })) : completion({ role: 'assistant', content: 'The weather service is down right now.' }); }
+    if (url.startsWith('https://api.open-meteo.com/')) return reply('down', 500);
+    return defaultHandler(url, init);
+  });
+  const result = await assistant.chat({ messages: [{ role: 'user', content: 'weather in Delhi' }], settings: {} });
+  assert.equal(result.text, 'The weather service is down right now.');
+  assert.deepEqual(result.toolsUsed, [], 'a failed tool must not be listed as used');
+  assert.match(groqBodies()[1].messages.find((m) => m.role === 'tool').content, /weather service returned HTTP 500/);
+});
+await test('assistant: a model that keeps calling tools is stopped and made to answer', async () => {
+  reset((url, init) => {
+    if (!url.includes('api.groq.com')) return defaultHandler(url, init);
+    const body = JSON.parse(init.body);
+    return body.tool_choice === 'none' ? completion({ role: 'assistant', content: 'Here is what I found.' }) : completion(toolCall(`c${calls.length}`, 'web_search', { query: 'loop', topic: 'general', time_range: 'any' }));
+  });
+  const result = await assistant.chat({ messages: [{ role: 'user', content: 'keep searching' }], settings: {} });
+  assert.equal(result.text, 'Here is what I found.');
+  const bodies = groqBodies();
+  assert.equal(bodies.length, 6);
+  assert.equal(bodies.at(-1).tool_choice, 'none');
+});
+await test('assistant: demo mode (no AI key) answers weather and news by itself', async () => {
+  reset();
+  const saved = config.apiKey;
+  config.apiKey = '';
+  try {
+    const weather = await assistant.chat({ messages: [{ role: 'user', content: "What's the weather in Delhi today?" }], settings: {} });
+    assert.equal(weather.mode, 'demo');
+    assert.deepEqual(weather.toolsUsed, ['get_weather']);
+    assert.match(weather.text, /Weather in Delhi, NCT, India: Overcast/);
+    const news = await assistant.chat({ messages: [{ role: 'user', content: 'Tell the recent news about Nvidia' }], settings: {} });
+    assert.deepEqual(news.toolsUsed, ['web_search']);
+    assert.match(news.text, /1\. Nvidia posts record revenue & lifts outlook — Reuters · 3 h ago/);
+    reset((url) => { throw new TypeError('fetch failed'); });
+    const offline = await assistant.chat({ messages: [{ role: 'user', content: 'latest news' }], settings: {} });
+    assert.match(offline.text, /I couldn't get that information: I couldn't reach any search service/);
+    const calc = await assistant.chat({ messages: [{ role: 'user', content: 'Calculate (12 + 8) / 4' }], settings: {} });
+    assert.match(calc.text, /= 5/, 'the old demo commands must still work');
+  } finally { config.apiKey = saved; }
+});
+
+globalThis.fetch = realFetch;
+console.log(`\n${passed} passed, ${failed} failed.`);
+fs.rmSync(tmpDir, { recursive: true, force: true });
+process.exit(failed ? 1 : 0);

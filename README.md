@@ -6,6 +6,8 @@ This is a working **first software milestone**, not a claim that the ESP32 voice
 
 ## What works in this version
 
+**New in 1.6.0:** live information. APEX can search the internet for news, weather, places and facts (`web_search`, `get_weather`, `find_place`, `get_my_location`). It needs no extra key; see `CHANGELOG-1.6.0.md` and the optional `TAVILY_API_KEY`, `APEX_DEFAULT_LOCATION` and `NEWS_REGION` settings in `.env.example`.
+
 **New in 1.5.3-1.5.5:** free YouTube music (Music card and chat command "play <song>"), Spotify removed, a version banner that warns when old and new files are mixed, and a safer zip that never contains your `.env` or `data`. See INSTALL.txt.
 
 **New in 1.5.0:** live voice status, presentation mode, response-time breakdown, Demo page (script + fallback recording), Hardware checklist, Search, daily summary, conversation export, voice settings, voice commands endpoint, backup restore and Spotify. See `CHANGELOG-1.5.0.md`.
@@ -88,6 +90,9 @@ In demo mode, open **Assistant** and try:
 - `Remind me to test audio in 10 minutes`
 - `Save a note called Wiring with content: check I2S pins`
 - `What time is it?`
+- `What's the weather in Delhi?`
+- `Tell me the latest news about Nvidia`
+- `Today's news`
 
 The demo command list is intentionally small. Live AI mode uses tool calling to understand natural-language requests more flexibly.
 
@@ -104,7 +109,8 @@ apex-studio/
   src/
     config.js                loads settings and private environment variables
     store.js                 local workspace data and persistence
-    tools.js                 task/reminder/note/memory tools and safe calculator
+    tools.js                 task/reminder/note/memory tools, safe calculator, and the search tools
+    web.js                   live information: news, weather, places and web search
     assistant.js             demo mode and Groq Chat Completions API integration
   integrations/
     xiaozhi_studio_client.py  async, dependency-free sender for the XiaoZhi Python server

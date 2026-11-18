@@ -18,6 +18,10 @@ services:
         sync: false          # Firebase site address(es), see docs/FIREBASE_DEPLOYMENT.md (leave blank if not using Firebase)
       - key: APEX_XIAOZHI_DEVICE_TOKENS
         sync: false          # per-device id:token entries, see docs/XIAOZHI_STUDIO_BRIDGE.md
+      - key: TAVILY_API_KEY
+        sync: false          # optional: free key from app.tavily.com for better web search (news and weather work without it)
+      - key: APEX_DEFAULT_LOCATION
+        sync: false          # recommended online: the city to use for "weather" when none is named, e.g. Jaipur, India
       - key: APEX_ACCESS_USER
         value: apex
       - key: GROQ_MODEL

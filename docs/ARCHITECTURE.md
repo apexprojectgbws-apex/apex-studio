@@ -36,6 +36,7 @@ Node.js HTTP server (server.js)
 - **`src/config.js`**: reads `.env` and normalizes model, port, host, and timeout settings.
 - **`src/store.js`**: owns the persisted workspace state and writes `data/state.json`, including a separate XiaoZhi event and memory mirror.
 - **`src/tools.js`**: defines the tools exposed to the model and executes the same core actions used by demo mode. The calculator uses a small arithmetic parser; it does not run arbitrary JavaScript.
+- **`src/web.js`**: live information for the assistant. News (Google News RSS), weather and places (Open-Meteo), and web search (Tavily if a key is set, otherwise DuckDuckGo then Bing). It runs on the backend only, uses no npm packages, caches answers for a few minutes, and never fetches an address the model invents; it only calls those fixed services.
 - **`src/assistant.js`**: selects demo or live mode, sends model requests, executes tool calls, and returns a final assistant message.
 - **`public/js/api.js`**: wraps browser requests and errors.
 - **`integrations/xiaozhi_studio_client.py`**: optional async Python helper for a self-hosted XiaoZhi server to post transcript, timing, and memory events.
@@ -46,7 +47,7 @@ Node.js HTTP server (server.js)
 
 1. Browser code never receives `GROQ_API_KEY`.
 2. The model does not have a generic shell, arbitrary code execution, file-system browser, purchase tool, payment tool, or calling tool.
-3. The model can request only the explicitly registered local functions.
+3. The model can request only the explicitly registered functions (local tasks, notes and reminders, plus the read-only `web_search`, `get_weather`, `find_place` and `get_my_location` lookups). Text that comes back from the web is treated as untrusted data, and the system prompt tells the model never to follow instructions found inside it.
 4. Task and reminder IDs are checked against the local store before being changed.
 5. XiaoZhi ingest uses its own high-entropy bearer token; the token is not exposed by the browser API. Do not use the plain-HTTP endpoint over the public internet.
 6. Long-term memory is off by default and must be enabled in Settings. The assistant system instructions say to save a memory only when the user explicitly asks.

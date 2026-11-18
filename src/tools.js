@@ -1,6 +1,23 @@
 import { getState, updateState, createId, logActivity } from './store.js';
+import { webSearch, getWeather, findPlace, getMyLocation } from './web.js';
 
 export const TOOL_DEFINITIONS = [
+  {
+    type: 'function', name: 'web_search', description: 'Search the internet for current or factual information: latest news and headlines, recent events, sports scores, prices, products, people, or anything that may have changed since your training. Use topic "news" for news. For general top headlines with no subject, use the query "top headlines". Always use this instead of saying you cannot look things up.',
+    parameters: { type: 'object', properties: { query: { type: 'string', description: 'Short search words, for example "Nvidia stock news" or "India vs Australia score"' }, topic: { type: 'string', enum: ['general', 'news'] }, time_range: { type: 'string', enum: ['any', 'day', 'week', 'month', 'year'], description: 'How recent the results must be. Use "day" for today, "week" for recent news, "any" when unsure.' } }, required: ['query', 'topic', 'time_range'], additionalProperties: false },
+  },
+  {
+    type: 'function', name: 'get_weather', description: 'Get the current weather and a 3-day forecast for a place. Pass an empty string to use the user’s own location.',
+    parameters: { type: 'object', properties: { location: { type: 'string', description: 'City name, for example "Mumbai" or "Paris, France". Empty string means the user’s own location.' } }, required: ['location'], additionalProperties: false },
+  },
+  {
+    type: 'function', name: 'find_place', description: 'Look up a city, town or region: its country, coordinates, timezone and population. Use for "where is X" questions.',
+    parameters: { type: 'object', properties: { query: { type: 'string', description: 'Place name, for example "Jaipur" or "Springfield, Illinois"' } }, required: ['query'], additionalProperties: false },
+  },
+  {
+    type: 'function', name: 'get_my_location', description: 'Find the user’s own approximate location (city, region, country, timezone). Use when the user asks where they are or for something "near me". If it fails, ask the user which city they are in.',
+    parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
+  },
   {
     type: 'function', name: 'get_current_time', description: 'Get the current local date and time. Use this when the user asks what time or day it is.',
     parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
@@ -113,6 +130,18 @@ export async function executeTool(name, args = {}) {
       return { date, timezone: 'Asia/Kolkata' };
     }
     case 'calculate': return { expression: args.expression, result: safeArithmetic(args.expression) };
+    case 'web_search': {
+      const result = await webSearch({ query: args.query, topic: args.topic, timeRange: args.time_range });
+      logActivity('search', `Web search (${result.topic}): ${String(args.query || '').slice(0, 80)}`);
+      return result;
+    }
+    case 'get_weather': {
+      const result = await getWeather({ location: args.location });
+      logActivity('search', `Weather lookup: ${result.location}`);
+      return result;
+    }
+    case 'find_place': return await findPlace({ query: args.query });
+    case 'get_my_location': return await getMyLocation();
     case 'create_task': {
       const title = String(args.title || '').trim().slice(0, 160);
       if (!title) throw new Error('A task needs a title.');
@@ -213,7 +242,7 @@ export function parseDemoCommand(rawText) {
   const notes = getState().notes;
 
   if (/^(help|what can you do|show commands|capabilities)\b/.test(lower)) {
-    return { text: 'In demo mode, try these commands:\n\n• “Add a task to test the microphone”\n• “Show my tasks”\n• “Mark the OLED task done”\n• “Calculate (12 + 8) / 4”\n• “Remind me to test audio in 10 minutes”\n• “Save a note called Wiring with content: check I2S pins”\n• “What time is it?”\n\nConnect an API key in `.env` to use the full AI assistant and natural-language tool selection.', actions: [] };
+    return { text: 'In demo mode, try these commands:\n\n• “Add a task to test the microphone”\n• “Show my tasks”\n• “Mark the OLED task done”\n• “Calculate (12 + 8) / 4”\n• “Remind me to test audio in 10 minutes”\n• “Save a note called Wiring with content: check I2S pins”\n• “What time is it?”\n• “What’s the weather in Delhi?”\n• “Tell me the latest news about Nvidia”\n• “Today’s news”\n\nConnect an API key in `.env` to use the full AI assistant and natural-language tool selection.', actions: [] };
   }
   if (/\b(what time|current time|what day|today's date|current date)\b/.test(lower)) {
     return { text: `Current time in India: ${new Intl.DateTimeFormat('en-IN', { dateStyle: 'full', timeStyle: 'short', timeZone: 'Asia/Kolkata' }).format(new Date())}.`, actions: [] };

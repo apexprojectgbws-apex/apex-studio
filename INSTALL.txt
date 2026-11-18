@@ -1,4 +1,6 @@
-APEX Studio 1.5.5 - install steps (Windows 10, PowerShell)
+APEX Studio 1.6.0 - install steps (Windows 10, PowerShell)
+
+NEW in 1.6.0: APEX can search the internet (news, weather, places, facts). No new key is needed.
 
 This zip does NOT contain your .env (keys) or your data folder, so extracting it can never overwrite them.
 
@@ -8,18 +10,24 @@ A) Upgrade an existing copy (recommended)
 3. Copy your own .env and data folder into the new apex-studio folder:
    Copy-Item "D:\Users\Public\APEX Studio\apex-studio\.env" "D:\Users\Public\APEX-new\apex-studio\.env" -Force
    Copy-Item "D:\Users\Public\APEX Studio\apex-studio\data" "D:\Users\Public\APEX-new\apex-studio\" -Recurse -Force
-4. Add your free YouTube key (see below) to the new .env:
+   (Adjust the first path if your current copy lives somewhere else.)
+4. Optional (search already works without these). Open the new .env:
    cd "D:\Users\Public\APEX-new\apex-studio"
    notepad .env
-   Add one line at the bottom:  YOUTUBE_API_KEY=your-key
-5. Start it:  node server.js
-6. Open http://127.0.0.1:4374/#connections , press F12 > Application > Service workers > Unregister,
+   and add any of these lines at the bottom:
+     APEX_DEFAULT_LOCATION=Your City, India     (used when someone asks for "the weather" without a city)
+     TAVILY_API_KEY=your-free-key               (free key from https://app.tavily.com, makes general web search more reliable)
+5. Check that search works on this computer (needs internet):
+   node scripts/test-web.js --live
+6. Start it:  node server.js
+7. Open http://127.0.0.1:4374/#connections , press F12 > Application > Service workers > Unregister,
    then Clear site data, close the tools and press Ctrl + F5.
+8. In Assistant, try: "Tell the recent news about Nvidia", "Today's news", "What's the weather in Delhi?"
 
 B) First-time install
 Copy .env.example to .env, fill in GROQ_API_KEY (and the other lines you need), then run node server.js
 
-Free YouTube key (about 3 minutes)
+Free YouTube key (about 3 minutes)  [only for the Music card]
 1. console.cloud.google.com > sign in > project picker > New project > name it APEX > Create.
 2. APIs & Services > Library > YouTube Data API v3 > Enable.
 3. Credentials > Create credentials > API key > copy it.

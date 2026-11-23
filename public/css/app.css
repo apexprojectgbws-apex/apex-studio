@@ -7102,3 +7102,16 @@ html[data-theme] .quick-action .qa-text strong { display: block; font-size: 14.5
 html[data-theme] .quick-action .qa-text small { display: block; margin-top: 3px; font-size: 12.5px; line-height: 1.4; color: var(--qa-muted); overflow-wrap: anywhere; }
 @media (max-width: 339px) { html[data-theme] .quick-actions-grid { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { .quick-action .qa-arrow, .quick-action .qa-chip { transition: none; } .quick-action:hover .qa-arrow { transform: none; } }
+
+/* ---- Voice replies (speaker) button ---- */
+.speaker-button.off { opacity: .55 }
+.speaker-button.speaking {
+  background: #111;
+  border-color: #111;
+  color: #fff
+}
+html[data-theme="dark"] .speaker-button.speaking {
+  background: #f2f2ee;
+  border-color: #f2f2ee;
+  color: #111
+}

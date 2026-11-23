@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { chat, testConnection } from './src/assistant.js';
 import { transcribeAudio } from './src/transcribe.js';
+import { synthesize, ttsStatus, warmUpTts, stopTts } from './src/tts.js';
 import { handlePublic, handleAuthed } from './src/extras.js';
 
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -254,6 +255,7 @@ async function handleApi(request, response, url) {
       api: config.apiKey ? 'connected-by-configuration' : 'not-configured',
       xiaozhiIngestConfigured: Boolean(config.xiaozhiIngestToken || config.xiaozhiDeviceTokens.length),
       liveInfo: true, searchProvider: config.tavilyApiKey ? 'tavily+free' : 'free',
+      tts: ttsStatus(),
     });
   }
 
@@ -428,10 +430,22 @@ async function handleApi(request, response, url) {
     }
   }
 
+  // Spoken replies: the browser sends a short sentence, Piper turns it into a WAV file.
+  if (method === 'POST' && pathname === '/api/tts') {
+    const body = ensureObject(await readJson(request, 64 * 1024));
+    try {
+      const audio = await synthesize(body.text);
+      response.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': audio.length, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+      return response.end(audio);
+    } catch (error) {
+      return sendJson(response, error.status || 502, { error: error.message || 'Could not create the spoken reply.' });
+    }
+  }
+
   if (method === 'POST' && pathname === '/api/chat') {
     const body = ensureObject(await readJson(request));
     try {
-      const result = await chat({ messages: body.messages, settings: getState().settings });
+      const result = await chat({ messages: body.messages, settings: getState().settings, voice: body.voice === true });
       return sendJson(response, 200, result);
     } catch (error) {
       return sendJson(response, 502, { error: error.message || 'The assistant request failed.' });
@@ -836,10 +850,13 @@ server.listen(config.port, config.host, () => {
   console.log(`  Password protection: ${config.accessPassword ? 'on' : 'off'}`);
   console.log(`  Voice ingest: ${config.xiaozhiDeviceTokens.length ? `per-device (${config.xiaozhiDeviceTokens.length})` : config.xiaozhiIngestToken ? 'shared token' : 'not configured'}`);
   console.log(`  AI mode: ${config.apiKey ? `live (${readState().settings.model || config.model})` : 'demo (no API key configured)'}`);
+  const tts = ttsStatus();
+  console.log(`  Voice replies: ${!tts.enabled ? 'off (APEX_TTS=false)' : tts.ready ? `Piper (${tts.voice}${tts.hindiReady ? ` + ${tts.hindiVoice}` : ''})` : 'browser voice only (Piper files not found in models/piper)'}`);
   console.log('  Stop the server with Ctrl+C in this terminal.\n');
+  void warmUpTts();
 });
 
 setInterval(() => { void checkDueReminders(); }, 15000).unref();
 
-process.on('SIGINT', () => { console.log('\nAPEX Studio stopped.'); server.close(() => process.exit(0)); });
-process.on('SIGTERM', () => { server.close(() => process.exit(0)); });
+process.on('SIGINT', () => { console.log('\nAPEX Studio stopped.'); stopTts(); server.close(() => process.exit(0)); });
+process.on('SIGTERM', () => { stopTts(); server.close(() => process.exit(0)); });

@@ -78,7 +78,20 @@ export const api = {
   xiaozhiMemories: () => request('/api/xiaozhi/memories'),
   sendXiaoZhiCommand: (deviceId, text) => request('/api/xiaozhi/commands', json('POST', { deviceId, text })),
   state: () => request('/api/state'),
-  chat: (messages) => request('/api/chat', json('POST', { messages })),
+  chat: (messages, { voice = false } = {}) => request('/api/chat', json('POST', { messages, voice })),
+  // Spoken reply: returns a WAV Blob made by Piper on the server.
+  speak: async (text) => {
+    const headers = { 'Content-Type': 'application/json' };
+    const token = readToken(); if (token) headers.Authorization = `Bearer ${token}`;
+    let response;
+    try { response = await fetch(`${API_BASE}/api/tts`, { method: 'POST', headers, body: JSON.stringify({ text }) }); }
+    catch { throw new Error('Cannot reach the APEX server to speak.'); }
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      throw Object.assign(new Error(payload.error || `Speech request failed (${response.status}).`), { status: response.status });
+    }
+    return response.blob();
+  },
   transcribe: (blob, language = '') => request(`/api/transcribe${language ? `?language=${encodeURIComponent(language)}` : ''}`, { method: 'POST', body: blob, headers: { 'Content-Type': blob.type || 'application/octet-stream' } }),
   testAI: () => request('/api/test-ai', json('POST', {})),
   settings: (settings) => request('/api/settings', json('PATCH', settings)),

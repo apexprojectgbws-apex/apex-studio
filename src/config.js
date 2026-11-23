@@ -61,6 +61,13 @@ export const config = {
   tavilyApiKey: (process.env.TAVILY_API_KEY || '').trim(),
   defaultLocation: (process.env.APEX_DEFAULT_LOCATION || '').trim().slice(0, 100),
   newsRegion: /^[A-Za-z]{2}$/.test((process.env.NEWS_REGION || '').trim()) ? process.env.NEWS_REGION.trim().toUpperCase() : 'IN',
+  // Spoken replies (Piper, runs on this computer). Put the voice files in models/piper/.
+  ttsEnabled: (process.env.APEX_TTS || 'true').toLowerCase() !== 'false',
+  piperPython: (process.env.PIPER_PYTHON || '').trim() || (process.platform === 'win32' ? 'python' : 'python3'),
+  piperModelsDir: path.resolve(ROOT, (process.env.PIPER_MODELS_DIR || '').trim() || path.join('models', 'piper')),
+  piperVoice: (process.env.PIPER_VOICE || '').trim() || 'en_US-lessac-medium',
+  piperHindiVoice: (process.env.PIPER_HINDI_VOICE || '').trim() || 'hi_IN-priyamvada-medium',
+  piperLengthScale: Number.parseFloat(process.env.PIPER_LENGTH_SCALE || '') > 0 ? Number.parseFloat(process.env.PIPER_LENGTH_SCALE) : 1,
   hosted: onPlatform,
   requestTimeoutMs: 45000,
   maxRequestBytes: 1024 * 1024,

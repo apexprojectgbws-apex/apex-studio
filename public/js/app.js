@@ -1,6 +1,6 @@
 import { api } from './api.js';
 import { initExtras } from './extras.js?v=155';
-const PAGE_VERSION = '1.6.1'; // must match package.json; used to spot old/new files mixed together
+const PAGE_VERSION = '1.6.2'; // must match package.json; used to spot old/new files mixed together
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -95,6 +95,8 @@ const SVG_PATHS = {
   download: '<path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/>',
   mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>',
   stopsq: '<rect x="7" y="7" width="10" height="10" rx="2"/>',
+  volume: '<path d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4H4Z"/><path d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/>',
+  volumeoff: '<path d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4H4Z"/><path d="m16 9.5 5 5M21 9.5l-5 5"/>',
   arrowup: '<path d="M12 19V5M6 11l6-6 6 6"/>',
   musicoff: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/><path d="M3 3l18 18"/>',
   calc: '<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M8.5 8h7M8.5 12.5h2M13.5 12.5h2M8.5 16.5h2M13.5 16.5h2"/>',
@@ -343,7 +345,7 @@ function renderAssistant() {
   return `${pageHead('assistant', `<button class="button" data-action="clear-chat"><span class="button-icon">${svgIcon('refresh', 15)}</span> New conversation</button>`)}
   <div class="assistant-layout"><section class="chat-panel"><div class="chat-panel-head"><div class="assistant-profile"><div class="assistant-avatar"><img src="/assets/apex-logo-white.png" alt="APEX" /></div><div><div class="assistant-name">APEX ASSISTANT</div><div class="assistant-status ${ui.health?.aiConfigured ? 'is-live' : ''}"><span class="live-indicator"></span>${ui.health?.aiConfigured ? 'AI key configured · tool access enabled' : 'Demo mode · local actions only'}</div></div></div><div class="chat-head-actions"><button class="icon-button tiny" data-action="scroll-chat-bottom" aria-label="Scroll to latest message">${svgIcon('arrowdown', 16)}</button><button class="icon-button tiny" data-action="clear-chat" aria-label="New conversation">${svgIcon('plus', 16)}</button></div></div>
   <div class="chat-scroll" id="chatScroll"><div class="chat-date-line">SESSION / ${escapeHtml(new Intl.DateTimeFormat('en-US', { month: 'short', day: '2-digit', year: 'numeric' }).format(new Date()).toUpperCase())}</div>${ui.chat.map(renderChatMessage).join('')}${ui.chatSending ? '<div class="typing-row" id="typingRow"><span class="message-avatar"><img src="/assets/apex-logo-white.png" alt="" /></span><span>APEX is working</span><span class="typing-dots"><i></i><i></i><i></i></span></div>' : ''}</div>
-  ${chatSuggestions()}<div class="chat-composer-wrap"><form id="chatForm"><div class="chat-composer"><textarea id="chatInput" rows="1" aria-label="Message APEX" placeholder="${micPlaceholder()}" ${ui.chatSending ? 'disabled' : ''}></textarea>${micButtonHtml()}<button class="send-button" id="sendButton" type="submit" aria-label="Send message" ${ui.chatSending ? 'disabled' : ''}>${svgIcon('arrowup', 18)}</button></div><div class="composer-foot"><span><strong>${ui.health?.aiConfigured ? 'LIVE AI' : 'DEMO MODE'}</strong> · YOUR DATA STAYS LOCAL</span></div></form></div></section>
+  ${chatSuggestions()}<div class="chat-composer-wrap"><form id="chatForm"><div class="chat-composer"><textarea id="chatInput" rows="1" aria-label="Message APEX" placeholder="${micPlaceholder()}" ${ui.chatSending ? 'disabled' : ''}></textarea>${speakerButtonHtml()}${micButtonHtml()}<button class="send-button" id="sendButton" type="submit" aria-label="Send message" ${ui.chatSending ? 'disabled' : ''}>${svgIcon('arrowup', 18)}</button></div><div class="composer-foot"><span><strong>${ui.health?.aiConfigured ? 'LIVE AI' : 'DEMO MODE'}</strong> · YOUR DATA STAYS LOCAL${ui.health?.tts?.ready && voiceRepliesOn() ? ' · PIPER VOICE' : ''}</span></div></form></div></section>
   <aside class="chat-side"><section class="side-card"><div class="side-card-head"><h3 class="side-card-title">What APEX can do</h3><span class="panel-meta">TOOLS / 08</span></div><div class="side-card-body"><div class="tool-list"><div class="tool-row"><span class="tool-icon">${svgIcon('tasks', 18)}</span><div><strong>Organise tasks</strong><small>Create, list, and update work items.</small></div></div><div class="tool-row"><span class="tool-icon">${svgIcon('reminders', 18)}</span><div><strong>Manage reminders</strong><small>Schedule a future nudge and mark it done.</small></div></div><div class="tool-row"><span class="tool-icon">${svgIcon('calc', 18)}</span><div><strong>Calculate</strong><small>Run safe arithmetic without executing code.</small></div></div><div class="tool-row"><span class="tool-icon">${svgIcon('notes', 18)}</span><div><strong>Save project notes</strong><small>Keep details in your local workspace.</small></div></div><div class="tool-row"><span class="tool-icon">${svgIcon('search', 18)}</span><div><strong>Search the internet</strong><small>News, weather, places and quick facts.</small></div></div><div class="tool-row"><span class="tool-icon">${svgIcon('shield', 18)}</span><div><strong>Opt-in memory</strong><small>Only saves a fact when you ask.</small></div></div></div></div></section>
   <section class="side-card"><div class="side-card-head"><h3 class="side-card-title">Workspace context</h3><span class="panel-meta">NOW</span></div><div class="side-card-body"><div class="side-stat-row"><span>Open tasks</span><strong>${openTasks().length}</strong></div><div class="side-stat-row"><span>Upcoming reminders</span><strong>${activeReminders().length}</strong></div><div class="side-stat-row"><span>Notes</span><strong>${state().notes.length}</strong></div><div class="side-stat-row"><span>Memory</span><strong>${settings.memoryEnabled ? 'ON' : 'OFF'}</strong></div><div class="side-stat-row"><span>Model</span><strong>${escapeHtml(settings.model || ui.health?.model || 'not set')}</strong></div></div></section>
   <div class="side-callout"><span class="eyebrow">NEXT MILESTONE</span><p>Get text chat and local tools reliable before moving into microphones, wake word, and audio.</p><button class="button" data-page="tasks">View build tasks ${svgIcon('arrow', 15)}</button></div></aside></div>`;
@@ -704,6 +706,118 @@ async function refreshWorkspace({ quiet = true, preserveFocus = false } = {}) {
   }
 }
 
+// ---- Voice replies: APEX speaks its answer with the Piper voice (browser voice as a backup) ----
+// When you speak to APEX with the mic, the answer comes back short and is read aloud.
+// The speaker button next to the mic turns voice replies on or off, and stops APEX mid-sentence.
+const VOICE_REPLY_KEY = 'apex-voice-replies';
+const SPEECH_MAX_CHARS = 450;
+const SILENT_WAV = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+const speech = { audio: null, url: '', state: 'idle', epoch: 0, unlocked: false, warned: false };
+function voiceRepliesOn() { try { return localStorage.getItem(VOICE_REPLY_KEY) !== '0'; } catch { return true; } }
+function setVoiceReplies(on) { try { localStorage.setItem(VOICE_REPLY_KEY, on ? '1' : '0'); } catch { /* storage unavailable */ } }
+// Make the text easy to listen to: no markdown, links, tables or emoji, and never a long speech.
+function speechText(value) {
+  let text = String(value || '');
+  text = text.replace(/```[\s\S]*?```/g, ' ').replace(/`([^`]*)`/g, '$1');
+  text = text.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1');
+  text = text.replace(/https?:\/\/\S+|www\.\S+/gi, ' ');
+  text = text.replace(/^[\s|:-]{3,}$/gm, ' ');
+  text = text.replace(/\|/g, ', ');
+  text = text.replace(/^\s{0,3}(?:#{1,6}|>|[-*•]|\d{1,2}[.)])\s+/gm, '');
+  text = text.replace(/[*_~#>]+/g, '');
+  text = text.replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}️]/gu, '');
+  text = text.replace(/([.!?।:;,])?[ \t]*\n+[ \t]*/g, (match, mark) => (mark ? `${mark} ` : '. '));
+  text = text.replace(/\s{2,}/g, ' ').replace(/,\s*,/g, ',').trim();
+  if (text.length > SPEECH_MAX_CHARS) {
+    const head = text.slice(0, SPEECH_MAX_CHARS);
+    const stop = Math.max(head.lastIndexOf('. '), head.lastIndexOf('! '), head.lastIndexOf('? '), head.lastIndexOf('।'));
+    text = stop > 120 ? head.slice(0, stop + 1) : head;
+  }
+  return text;
+}
+function speakerButtonHtml() {
+  const on = voiceRepliesOn();
+  const busy = speech.state === 'loading';
+  const speaking = speech.state === 'speaking';
+  const label = speaking || busy ? 'Stop speaking' : on ? 'Voice replies are on. Click to turn off' : 'Voice replies are off. Click to turn on';
+  const icon = speaking ? svgIcon('stopsq', 18) : busy ? '<span class="mic-spinner" aria-hidden="true"></span>' : svgIcon(on ? 'volume' : 'volumeoff', 18);
+  return `<button class="mic-button speaker-button${on ? '' : ' off'}${speaking ? ' speaking' : ''}${busy ? ' busy' : ''}" id="speakerButton" type="button" title="${label}" aria-label="${label}" aria-pressed="${on ? 'true' : 'false'}">${icon}</button>`;
+}
+function syncSpeakerUi() {
+  const button = $('#speakerButton');
+  if (button) button.outerHTML = speakerButtonHtml();
+  const input = $('#chatInput');
+  if (input && mic.state === 'idle') input.placeholder = micPlaceholder();
+}
+// Browsers only allow sound after a click. Calling this from the mic click prepares the player.
+function unlockAudio() {
+  if (speech.unlocked) return;
+  speech.unlocked = true;
+  try {
+    speech.audio = speech.audio || new Audio();
+    speech.audio.src = SILENT_WAV;
+    const played = speech.audio.play();
+    if (played && played.catch) played.catch(() => { /* silent clip; nothing to report */ });
+  } catch { /* audio unavailable */ }
+}
+function endSpeaking(epoch) {
+  if (epoch !== speech.epoch) return;
+  if (speech.url) { URL.revokeObjectURL(speech.url); speech.url = ''; }
+  if (speech.state !== 'idle') { speech.state = 'idle'; syncSpeakerUi(); }
+}
+function stopSpeaking() {
+  speech.epoch += 1;
+  try { window.speechSynthesis?.cancel(); } catch { /* not available */ }
+  if (speech.audio) { try { speech.audio.pause(); } catch { /* not playing */ } }
+  if (speech.url) { URL.revokeObjectURL(speech.url); speech.url = ''; }
+  if (speech.state !== 'idle') { speech.state = 'idle'; syncSpeakerUi(); }
+}
+// Backup voice built into the browser, used when the Piper voice cannot be reached.
+function browserSpeak(text, epoch) {
+  const synth = window.speechSynthesis;
+  if (!synth || typeof SpeechSynthesisUtterance === 'undefined') { endSpeaking(epoch); return false; }
+  const hindi = /[ऀ-ॿ]/.test(text);
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.lang = hindi ? 'hi-IN' : 'en-IN';
+  const voice = synth.getVoices().find((item) => item.lang === utterance.lang) || synth.getVoices().find((item) => item.lang.startsWith(hindi ? 'hi' : 'en'));
+  if (voice) utterance.voice = voice;
+  utterance.onend = utterance.onerror = () => endSpeaking(epoch);
+  speech.state = 'speaking'; syncSpeakerUi();
+  synth.speak(utterance);
+  return true;
+}
+async function speakReply(value) {
+  const text = speechText(value);
+  if (!text) return;
+  stopSpeaking();
+  const epoch = speech.epoch;
+  speech.state = 'loading'; syncSpeakerUi();
+  try {
+    const blob = await api.speak(text);
+    if (epoch !== speech.epoch) return;
+    const audio = speech.audio || (speech.audio = new Audio());
+    speech.url = URL.createObjectURL(blob);
+    audio.onended = () => endSpeaking(epoch);
+    audio.onerror = () => endSpeaking(epoch);
+    audio.src = speech.url;
+    await audio.play();
+    if (epoch !== speech.epoch) return;
+    speech.state = 'speaking'; syncSpeakerUi();
+  } catch (error) {
+    if (epoch !== speech.epoch) return;
+    if (error?.name === 'NotAllowedError') {
+      endSpeaking(epoch);
+      notifyToast('Your browser blocked the sound. Click the microphone once, then try again.', 'error', 6000);
+      return;
+    }
+    if (!speech.warned) {
+      speech.warned = true;
+      notifyToast(`${error?.message || 'The Piper voice is not available.'} Using the browser voice for now.`, 'error', 9000);
+    }
+    browserSpeak(text, epoch);
+  }
+}
+
 // ---- Voice input: record with the microphone, transcribe on the server (Groq Whisper) ----
 // Same idea as voice input in the Claude app: no browser speech service. Click the mic, speak,
 // click again; the recording is sent to the APEX backend, transcribed, and the text lands in the box.
@@ -726,6 +840,7 @@ function micButtonHtml() {
 function micPlaceholder() {
   if (mic.state === 'recording') return `Recording ${formatClock(Date.now() - mic.startedAt)} — click the red button to transcribe · Esc to cancel`;
   if (mic.state === 'transcribing') return 'Transcribing…';
+  if (speech.state === 'speaking') return 'APEX is speaking… click the speaker button to stop';
   return 'Ask anything, or tell APEX what to do…';
 }
 function syncMicUi() {
@@ -838,6 +953,8 @@ async function finishRecording(epoch) {
     const spoken = String(text || '').trim();
     if (!spoken) { notifyToast('I could not make out any words. Try again a little closer to the microphone.', 'error', 5000); return; }
     const field = $('#chatInput');
+    // Voice in, voice out: when the box is empty and voice replies are on, the question is sent straight away.
+    if (voiceRepliesOn() && field && !field.disabled && !field.value.trim()) { void sendChat(spoken, { viaVoice: true }); return; }
     if (field && !field.disabled) {
       const current = field.value.replace(/\s+$/, '');
       field.value = current ? `${current} ${spoken}` : spoken;
@@ -852,16 +969,20 @@ async function finishRecording(epoch) {
   }
 }
 function toggleListening() {
+  unlockAudio();
+  stopSpeaking();
   if (mic.state === 'recording') stopRecording();
   else if (mic.state === 'idle') void startRecording();
 }
 document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && mic.state === 'recording') { event.preventDefault(); cancelRecording(); } });
 
-async function sendChat(text) {
+async function sendChat(text, { viaVoice = false } = {}) {
   const content = String(text ?? $('#chatInput')?.value ?? '').trim();
   // An empty send must not kill an ongoing dictation.
   if (!content || ui.chatSending) return;
   cancelRecording();
+  stopSpeaking();
+  const speakIt = viaVoice && voiceRepliesOn();
   let music = null;
   try { music = await extras.musicCommand?.(content); } catch (error) { music = { reply: error.message }; }
   if (music) {
@@ -870,6 +991,7 @@ async function sendChat(text) {
     ui.chat.push({ id: crypto.randomUUID(), role: 'assistant', content: music.reply, at: new Date().toISOString(), mode: 'local', toolsUsed: ['music'] });
     saveChat(); renderCurrentPage();
     const input = $('#chatInput'); if (input) { input.value = ''; input.focus(); }
+    if (speakIt) void speakReply(music.reply);
     return;
   }
   if (!ui.chat.length) ui.chat.push({ id: 'greeting', role: 'assistant', content: 'Hey, I’m APEX. Ask me a question or tell me what you would like to organise.', at: new Date().toISOString() });
@@ -878,15 +1000,17 @@ async function sendChat(text) {
   saveChat();
   renderCurrentPage();
   try {
-    const response = await api.chat(ui.chat.slice(-16).map(({ role, content: message }) => ({ role, content: message })));
+    const response = await api.chat(ui.chat.slice(-16).map(({ role, content: message }) => ({ role, content: message })), { voice: speakIt });
     ui.chat.push({ id: crypto.randomUUID(), role: 'assistant', content: response.text, at: new Date().toISOString(), mode: response.mode, toolsUsed: response.toolsUsed || [] });
     saveChat();
+    if (speakIt) void speakReply(response.text);
     await refreshWorkspace({ quiet: true });
   } catch (error) {
     ui.chat.push({ id: crypto.randomUUID(), role: 'assistant', content: `I couldn't complete that request.\n\n${error.message}\n\nYour message is still here. Check the system status and try again.`, at: new Date().toISOString(), error: true });
     saveChat();
     renderCurrentPage();
     notifyToast(error.message, 'error', 5500);
+    if (speakIt) void speakReply('Sorry, I could not do that. Please try again.');
   } finally {
     ui.chatSending = false;
     if (ui.page === 'assistant') renderCurrentPage();
@@ -1094,7 +1218,7 @@ async function handleClick(event) {
         if (state().memories.length && await askConfirm('Delete every saved memory? This cannot be undone.')) { await api.deleteAllMemories(); await refreshWorkspace({ quiet: true }); notifyToast('All saved memories deleted.'); }
         break;
       case 'clear-chat':
-        if (await askConfirm('Start a new conversation? The saved chat history in this browser will be cleared.')) { ui.chat = []; ui.chatSending = false; saveChat(); closeModal(); renderCurrentPage(); }
+        if (await askConfirm('Start a new conversation? The saved chat history in this browser will be cleared.')) { stopSpeaking(); ui.chat = []; ui.chatSending = false; saveChat(); closeModal(); renderCurrentPage(); }
         break;
       case 'scroll-chat-bottom': scrollChatToBottom(); break;
       case 'test-ai': {
@@ -1269,7 +1393,16 @@ MAIN.addEventListener('input', (event) => {
     textarea.style.height = `${Math.min(textarea.scrollHeight, 130)}px`;
   }
 });
-MAIN.addEventListener('click', (event) => { if (event.target.closest('#micButton')) toggleListening(); });
+function onSpeakerClick() {
+  // While APEX is talking (or fetching its voice) the button simply stops it; otherwise it switches voice replies on or off.
+  if (speech.state !== 'idle') { stopSpeaking(); return; }
+  const next = !voiceRepliesOn();
+  setVoiceReplies(next);
+  if (next) unlockAudio();
+  syncSpeakerUi();
+  notifyToast(next ? 'Voice replies on. Speak with the mic and APEX will answer out loud.' : 'Voice replies off. APEX will only answer in text.', 'success', 3500);
+}
+MAIN.addEventListener('click', (event) => { if (event.target.closest('#micButton')) toggleListening(); else if (event.target.closest('#speakerButton')) onSpeakerClick(); });
 MAIN.addEventListener('submit', handleSubmit);
 MAIN.addEventListener('click', handleClick);
 MAIN.addEventListener('change', handleChange);

@@ -391,7 +391,7 @@ await test('assistant: a model that keeps calling tools is stopped and made to a
   const result = await assistant.chat({ messages: [{ role: 'user', content: 'keep searching' }], settings: {} });
   assert.equal(result.text, 'Here is what I found.');
   const bodies = groqBodies();
-  assert.equal(bodies.length, 6);
+  assert.equal(bodies.length, 4); // the tool loop is capped at 4 rounds to save Groq tokens
   assert.equal(bodies.at(-1).tool_choice, 'none');
 });
 await test('assistant: demo mode (no AI key) answers weather and news by itself', async () => {

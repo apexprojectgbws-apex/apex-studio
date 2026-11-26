@@ -10,7 +10,6 @@ import { config, ROOT } from './config.js';
 // The browser posts the sentence to POST /api/tts and gets a WAV file back to play.
 
 const WORKER_SCRIPT = path.join(ROOT, 'scripts', 'piper_worker.py');
-const DEVANAGARI = /[ऀ-ॿ]/;
 const MAX_CHARS = 600;
 const START_TIMEOUT_MS = 60000; // the first start imports Piper and can be slow
 const SPEAK_TIMEOUT_MS = 45000;
@@ -25,15 +24,58 @@ const voiceFilesExist = (voice) => {
   return fs.existsSync(model) && fs.existsSync(`${model}.json`);
 };
 
-export function ttsStatus() {
+// Female is the default. "male" is used after the user asks for it.
+export const VOICES = {
+  female: { en: config.piperVoice, hi: config.piperHindiVoice },
+  male: { en: config.piperMaleVoice, hi: config.piperMaleHindiVoice },
+};
+export const normalizeGender = (value) => (value === 'male' ? 'male' : 'female');
+
+export function ttsStatus(gender = 'female') {
+  const g = normalizeGender(gender);
   return {
     engine: 'piper',
     enabled: config.ttsEnabled,
-    ready: config.ttsEnabled && voiceFilesExist(config.piperVoice),
-    voice: config.piperVoice,
-    hindiReady: config.ttsEnabled && voiceFilesExist(config.piperHindiVoice),
-    hindiVoice: config.piperHindiVoice,
+    gender: g,
+    // ready = the English voice of the chosen gender (or the other gender as a backup) exists
+    ready: config.ttsEnabled && Boolean(resolveVoice('en', g)),
+    voice: VOICES[g].en,
+    hindiReady: config.ttsEnabled && Boolean(resolveVoice('hi', g)),
+    hindiVoice: VOICES[g].hi,
+    femaleReady: voiceFilesExist(VOICES.female.en),
+    femaleHindiReady: voiceFilesExist(VOICES.female.hi),
+    maleReady: voiceFilesExist(VOICES.male.en),
+    maleHindiReady: voiceFilesExist(VOICES.male.hi),
   };
+}
+
+// The voice of the wanted gender if its files exist, otherwise the other gender, otherwise null.
+export function resolveVoice(lang, gender = 'female') {
+  const first = normalizeGender(gender);
+  const order = [first, first === 'male' ? 'female' : 'male'];
+  for (const g of order) {
+    const name = VOICES[g][lang === 'hi' ? 'hi' : 'en'];
+    if (voiceFilesExist(name)) return name;
+  }
+  return null;
+}
+
+// Splits the text into sentences and gives each the right language: Devanagari sentences are spoken by
+// the Hindi voice, everything else by the English voice, so mixed answers sound right.
+export function splitSegments(text) {
+  const parts = text.match(/[\s\S]+?(?:[.!?\u0964\u0965]+(?=\s|$)|$)/g) || [text]; // a dot inside 28.5 does not end a sentence
+  const segments = [];
+  for (const part of parts) {
+    const sentence = part.trim();
+    if (!sentence) continue;
+    const dev = (sentence.match(/[\u0900-\u097F]/g) || []).length;
+    const lat = (sentence.match(/[A-Za-z]/g) || []).length;
+    const lang = dev === 0 && lat === 0 ? (segments.at(-1)?.lang || 'en') : (dev > 0 && dev >= lat ? 'hi' : 'en');
+    const last = segments.at(-1);
+    if (last && last.lang === lang) last.text += ` ${sentence}`;
+    else segments.push({ lang, text: sentence });
+  }
+  return segments;
 }
 
 function spawnError(error) {
@@ -120,12 +162,17 @@ async function waitReady(w) {
   }
 }
 
-async function speakOnce(text) {
+async function speakOnce(text, gender) {
   if (!config.ttsEnabled) throw fail('Voice replies are switched off (APEX_TTS=false in .env).');
-  const voice = DEVANAGARI.test(text) ? config.piperHindiVoice : config.piperVoice;
-  if (!voiceFilesExist(voice)) {
-    throw fail(`The Piper voice "${voice}" was not found. Copy ${voice}.onnx and ${voice}.onnx.json into the models/piper folder of APEX Studio.`);
-  }
+  const segments = splitSegments(text).map((item) => {
+    const voice = resolveVoice(item.lang, gender);
+    if (!voice) {
+      const wanted = VOICES[normalizeGender(gender)][item.lang === 'hi' ? 'hi' : 'en'];
+      throw fail(`The Piper voice "${wanted}" was not found. Copy ${wanted}.onnx and ${wanted}.onnx.json into the models/piper folder of APEX Studio.`);
+    }
+    return { text: item.text, voice };
+  });
+  if (!segments.length) throw fail('There is nothing to say.', 400);
   if (!worker || worker.dead) worker = startWorker();
   const w = worker;
   await waitReady(w);
@@ -144,7 +191,7 @@ async function speakOnce(text) {
         resolve: () => { clearTimeout(timer); resolve(); },
         reject: (error) => { clearTimeout(timer); reject(error); },
       });
-      try { w.child.stdin.write(`${JSON.stringify({ id, text, voice, out })}\n`); }
+      try { w.child.stdin.write(`${JSON.stringify({ id, segments, out })}\n`); }
       catch (error) { clearTimeout(timer); w.pending.delete(id); reject(fail(`Could not talk to Piper: ${error.message}`)); }
     });
     return await fs.promises.readFile(out);
@@ -153,20 +200,25 @@ async function speakOnce(text) {
   }
 }
 
-// Returns a Buffer holding a WAV file.
-export function synthesize(rawText) {
+// Returns a Buffer holding a WAV file. gender is "female" (default) or "male".
+export function synthesize(rawText, { gender = 'female' } = {}) {
   const text = String(rawText ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_CHARS);
   if (!text) return Promise.reject(fail('There is nothing to say.', 400));
-  const result = queue.then(() => speakOnce(text));
+  const g = normalizeGender(gender);
+  const result = queue.then(() => speakOnce(text, g));
   queue = result.catch(() => {});
   return result;
 }
 
-// Loads the English voice ahead of time so the first spoken answer is not slow.
-export async function warmUpTts() {
-  if (!ttsStatus().ready) return false;
-  try { await synthesize('Hello.'); return true; }
-  catch (error) { console.warn(`  Piper warm-up failed: ${error.message}`); return false; }
+// Loads the voices ahead of time so the first spoken answer is not slow.
+export async function warmUpTts(gender = 'female') {
+  const status = ttsStatus(gender);
+  if (!status.ready) return false;
+  try {
+    await synthesize('Hello.', { gender });
+    if (status.hindiReady) await synthesize('\u0928\u092e\u0938\u094d\u0924\u0947\u0964', { gender });
+    return true;
+  } catch (error) { console.warn(`  Piper warm-up failed: ${error.message}`); return false; }
 }
 
 export function stopTts() {

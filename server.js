@@ -255,7 +255,7 @@ async function handleApi(request, response, url) {
       api: config.apiKey ? 'connected-by-configuration' : 'not-configured',
       xiaozhiIngestConfigured: Boolean(config.xiaozhiIngestToken || config.xiaozhiDeviceTokens.length),
       liveInfo: true, searchProvider: config.tavilyApiKey ? 'tavily+free' : 'free',
-      tts: ttsStatus(),
+      tts: ttsStatus(readState().settings.voiceGender),
     });
   }
 
@@ -405,6 +405,7 @@ async function handleApi(request, response, url) {
       if (typeof body.model === 'string' && /^[a-zA-Z0-9._/-]{2,100}$/.test(body.model)) draft.settings.model = body.model;
       if (allowedEfforts.includes(body.reasoningEffort)) draft.settings.reasoningEffort = body.reasoningEffort;
       if (typeof body.memoryEnabled === 'boolean') draft.settings.memoryEnabled = body.memoryEnabled;
+      if (['male', 'female'].includes(body.voiceGender)) draft.settings.voiceGender = body.voiceGender;
       next = draft.settings;
     });
     logActivity('settings', 'Workspace settings updated.');
@@ -423,7 +424,7 @@ async function handleApi(request, response, url) {
   if (method === 'POST' && pathname === '/api/transcribe') {
     const audio = await readBuffer(request, 10 * 1024 * 1024);
     try {
-      const result = await transcribeAudio({ audio, contentType: request.headers['content-type'], language: (url.searchParams.get('language') || '').toLowerCase() });
+      const result = await transcribeAudio({ audio, contentType: request.headers['content-type'], language: (url.searchParams.get('language') || '').toLowerCase() || (['en', 'hi'].includes(readState().settings.voice?.language) ? readState().settings.voice.language : '') });
       return sendJson(response, 200, result);
     } catch (error) {
       return sendJson(response, error.status || 502, { error: error.message || 'Voice transcription failed.' });
@@ -434,7 +435,7 @@ async function handleApi(request, response, url) {
   if (method === 'POST' && pathname === '/api/tts') {
     const body = ensureObject(await readJson(request, 64 * 1024));
     try {
-      const audio = await synthesize(body.text);
+      const audio = await synthesize(body.text, { gender: readState().settings.voiceGender });
       response.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': audio.length, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
       return response.end(audio);
     } catch (error) {
@@ -850,10 +851,10 @@ server.listen(config.port, config.host, () => {
   console.log(`  Password protection: ${config.accessPassword ? 'on' : 'off'}`);
   console.log(`  Voice ingest: ${config.xiaozhiDeviceTokens.length ? `per-device (${config.xiaozhiDeviceTokens.length})` : config.xiaozhiIngestToken ? 'shared token' : 'not configured'}`);
   console.log(`  AI mode: ${config.apiKey ? `live (${readState().settings.model || config.model})` : 'demo (no API key configured)'}`);
-  const tts = ttsStatus();
+  const tts = ttsStatus(readState().settings.voiceGender);
   console.log(`  Voice replies: ${!tts.enabled ? 'off (APEX_TTS=false)' : tts.ready ? `Piper (${tts.voice}${tts.hindiReady ? ` + ${tts.hindiVoice}` : ''})` : 'browser voice only (Piper files not found in models/piper)'}`);
   console.log('  Stop the server with Ctrl+C in this terminal.\n');
-  void warmUpTts();
+  void warmUpTts(readState().settings.voiceGender);
 });
 
 setInterval(() => { void checkDueReminders(); }, 15000).unref();

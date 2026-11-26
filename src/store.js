@@ -50,7 +50,7 @@ function initialState() {
     xiaozhiDevices: [],
     devices: [],
     activity: [{ id: randomUUID(), type: 'system', message: 'APEX Studio workspace created with example items.', at: now }],
-    settings: { model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b', reasoningEffort: process.env.GROQ_REASONING_EFFORT || 'low', memoryEnabled: false },
+    settings: { model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b', reasoningEffort: process.env.GROQ_REASONING_EFFORT || 'low', memoryEnabled: false, voiceGender: 'female' },
   };
 }
 
@@ -73,6 +73,7 @@ if (!state.demo || typeof state.demo !== 'object') state.demo = structuredClone(
 if (!state.spotify || typeof state.spotify !== 'object') state.spotify = null;
 if (!state.settings) state.settings = { model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b', reasoningEffort: 'low', memoryEnabled: false };
 if (!state.settings.voice || typeof state.settings.voice !== 'object') state.settings.voice = { ...DEFAULT_VOICE };
+if (!['male', 'female'].includes(state.settings.voiceGender)) state.settings.voiceGender = 'female'; // spoken voice: female unless the user asks for male
 if (!state.settings.model || /^gpt-6/i.test(state.settings.model)) {
   state.settings.model = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
   state.settings.reasoningEffort = 'low';

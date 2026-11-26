@@ -67,6 +67,9 @@ export const config = {
   piperModelsDir: path.resolve(ROOT, (process.env.PIPER_MODELS_DIR || '').trim() || path.join('models', 'piper')),
   piperVoice: (process.env.PIPER_VOICE || '').trim() || 'en_US-lessac-medium',
   piperHindiVoice: (process.env.PIPER_HINDI_VOICE || '').trim() || 'hi_IN-priyamvada-medium',
+  // Default voice is female. The male voices are used after the user says "change your voice to male".
+  piperMaleVoice: (process.env.PIPER_MALE_VOICE || '').trim() || 'en_US-ryan-medium',
+  piperMaleHindiVoice: (process.env.PIPER_MALE_HINDI_VOICE || '').trim() || 'hi_IN-pratham-medium',
   piperLengthScale: Number.parseFloat(process.env.PIPER_LENGTH_SCALE || '') > 0 ? Number.parseFloat(process.env.PIPER_LENGTH_SCALE) : 1,
   hosted: onPlatform,
   requestTimeoutMs: 45000,

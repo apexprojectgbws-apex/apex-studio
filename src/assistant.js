@@ -1,7 +1,9 @@
 import { config } from './config.js';
-import { logActivity } from './store.js';
+import { logActivity, readState, updateState } from './store.js';
 import { TOOL_DEFINITIONS, executeTool, parseDemoCommand, executeDemoCommand } from './tools.js';
 import { detectLiveRequest, runLiveRequest } from './web.js';
+import { ttsStatus } from './tts.js';
+import { detectVoiceCommand, voiceCommandReply } from './voicecmd.js';
 
 const SYSTEM_INSTRUCTIONS = `You are APEX, a helpful assistant inside APEX Studio. Use plain, friendly language and keep spoken-style answers concise unless the user asks for depth. The user is building a school science-exhibition assistant. Be honest about what you have and have not done. Use available tools when they genuinely help; never claim a task, note, reminder, calculation, or memory was saved unless the tool succeeded. If the time for a reminder is unclear, ask one brief question instead of guessing. The current local timezone for the user is Asia/Kolkata (UTC+05:30). Convert reminder times to ISO 8601 with the correct offset. Save a memory only when the user explicitly asks you to remember something; do not store credentials or sensitive secrets. For money transfers, purchases, phone calls, or other external high-impact actions, do not pretend they are implemented. APEX can manage local tasks, reminders, notes, and opt-in memories, and it CAN look up live information on the internet.
 
@@ -11,9 +13,9 @@ LIVE INFORMATION: You have web_search, get_weather, find_place and get_my_locati
 const VOICE_INSTRUCTIONS = `VOICE MODE: the user spoke to you and your answer will be read aloud by a text-to-speech voice. Reply in one to three short, plain spoken sentences (about 40 words at most); this overrides any earlier length guidance. Use no markdown, tables, lists, headings, emojis or web addresses. For news, say the top two or three items in one short sentence each, naming the source. Say numbers and times the way a person would say them aloud. Reply in the language the user spoke; if that is Hindi, write the reply in Devanagari script so the Hindi voice can read it.`;
 
 // The model does not know today's date by itself, so it is added fresh to every request.
-function systemInstructions(voice = false) {
+function systemInstructions(voice = false, gender = 'female') {
   const now = new Intl.DateTimeFormat('en-IN', { dateStyle: 'full', timeStyle: 'short', timeZone: 'Asia/Kolkata' }).format(new Date());
-  return `${SYSTEM_INSTRUCTIONS}\n\nRight now it is ${now} (India time).${voice ? `\n\n${VOICE_INSTRUCTIONS}` : ''}`;
+  return `${SYSTEM_INSTRUCTIONS}\n\nRight now it is ${now} (India time). Your spoken voice is currently ${gender === 'male' ? 'male' : 'female'}; the user can change it by saying "change your voice to male" or "change your voice to female" (that is handled for you).${voice ? `\n\n${VOICE_INSTRUCTIONS}` : ''}`;
 }
 
 // Groq uses the OpenAI-compatible Chat Completions tool schema.
@@ -39,48 +41,179 @@ function parsePayload(raw) {
   catch { return { error: { message: raw.slice(0, 500) } }; }
 }
 
-function publicError(message) {
+// ---- Groq limits -------------------------------------------------------------------------------
+// The free Groq plan gives every model its own small daily and per-minute token allowance. When one model is
+// used up, APEX moves to the next model instead of failing, and remembers for how long it is used up.
+const FALLBACK_MODELS = (process.env.GROQ_FALLBACK_MODELS || 'openai/gpt-oss-20b,llama-3.3-70b-versatile,llama-3.1-8b-instant')
+  .split(',').map((item) => item.trim()).filter(Boolean);
+const cooldowns = new Map(); // model -> time (ms) before which APEX does not try it again (at most 10 minutes, then it asks Groq again)
+const resets = new Map();    // model -> time (ms) when Groq said the allowance is really back (used for the message)
+const announcedSwitch = new Set();
+const isGptOss = (model) => /^openai\/gpt-oss/i.test(model);
+
+function modelChain(selected) {
+  return [...new Set([selected || config.model, ...FALLBACK_MODELS])];
+}
+
+// "Please try again in 7m12.5s" or the retry-after header (seconds) -> milliseconds.
+export function parseWaitMs(message, retryAfterHeader) {
+  const header = Number.parseFloat(retryAfterHeader);
+  if (Number.isFinite(header) && header > 0) return Math.round(header * 1000);
+  const match = /try again in\s+([0-9hms.\s]+?)(?:\.\s|\.$|,|\s+need|$)/i.exec(String(message || ''));
+  if (match) {
+    let total = 0;
+    for (const [, amount, unit] of match[1].matchAll(/(\d+(?:\.\d+)?)\s*(ms|h|m|s)/g)) {
+      total += Number(amount) * { ms: 1, s: 1000, m: 60000, h: 3600000 }[unit];
+    }
+    if (total > 0) return Math.round(total);
+  }
+  return 60000;
+}
+
+export function humanWait(ms) {
+  const seconds = Math.max(1, Math.round(ms / 1000));
+  if (seconds < 90) return `${seconds} second${seconds === 1 ? '' : 's'}`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 90) return `${minutes} minutes`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return `${hours} hour${hours === 1 ? '' : 's'}${rest ? ` ${rest} minutes` : ''}`;
+}
+
+function classifyError(error) {
+  const message = String(error.message || '');
+  if (error.status === 429 || error.status === 413 || /rate limit|too many requests|tokens per (?:minute|day)|requests per (?:minute|day)|insufficient_quota|request too large/i.test(message)) return 'limit';
+  if (error.status === 404 || /model.*(?:not found|does not exist|decommissioned|not supported)|model_not_found|model_decommissioned/i.test(message)) return 'missing';
+  if (error.status === 400 && /tool_use_failed|failed to call a function|failed_generation/i.test(message)) return 'toolfail';
+  return 'other';
+}
+
+function publicError(message, error) {
   if (/fetch failed|ENOTFOUND|ECONNRESET|ETIMEDOUT|networkerror|failed to fetch/i.test(message)) return 'APEX could not reach Groq. Check that this computer has internet access, then use Connections → Test connection again.';
   if (/incorrect api key|invalid api key|authentication|unauthorized|invalid_api_key/i.test(message)) return 'Groq rejected the API key. Check GROQ_API_KEY in your private .env file; do not paste the key into chat or browser code.';
-  if (/quota|billing|insufficient_quota|payment required/i.test(message)) return 'Your Groq account may have reached a usage or billing limit. Check the Groq console and account limits.';
+  if (error?.limit || /rate limit|too many requests|tokens per (?:minute|day)|requests per (?:minute|day)|insufficient_quota/i.test(message)) {
+    const wait = error?.retryAfterMs ? ` It should be back in about ${humanWait(error.retryAfterMs)}.` : ' Try again in a few minutes.';
+    return `Groq's free allowance is used up for every model APEX can use, so I can't answer that one with AI right now.${wait} Tasks, reminders, calculations, news and weather still work.`;
+  }
+  if (/payment required|billing/i.test(message)) return 'Your Groq account has a billing problem. Check the Groq console and account limits.';
   if (/model.*not found|does not exist|decommissioned/i.test(message)) return 'That model is not available on Groq. Open Settings and choose an active model, such as openai/gpt-oss-120b.';
-  if (/rate limit|too many requests/i.test(message)) return 'Groq rate limit reached. Wait briefly and try again.';
   if (/tool|function/i.test(message) && /invalid|unsupported|schema/i.test(message)) return `Groq rejected a tool definition: ${message.slice(0, 180)}`;
   return `The Groq AI request failed: ${message.slice(0, 250)}`;
 }
 
-async function requestCompletion(messages, settings, signal, { useTools = true, toolChoice = 'auto', maxTokens = 2000 } = {}) {
-  const model = settings.model || config.model;
+async function requestCompletion(messages, settings, signal, { useTools = true, toolChoice = 'auto', maxTokens = 1500, preferred } = {}) {
+  const selected = preferred || settings.model || config.model;
   const effort = ['low', 'medium', 'high'].includes(settings.reasoningEffort) ? settings.reasoningEffort : config.reasoningEffort;
-  const response = await fetch(`${config.apiBaseUrl}/chat/completions`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model,
-      messages,
-      ...(useTools ? { tools: GROQ_TOOLS, tool_choice: toolChoice } : {}),
-      max_completion_tokens: maxTokens,
-      reasoning_effort: effort,
-    }),
-    signal,
-  });
-  const payload = parsePayload(await response.text());
-  if (!response.ok) {
+  const chain = modelChain(selected);
+  const now = Date.now();
+  const available = chain.filter((model) => (cooldowns.get(model) || 0) <= now);
+  if (!available.length) {
+    const soonest = Math.min(...chain.map((model) => resets.get(model) || cooldowns.get(model) || now));
+    throw Object.assign(new Error('Rate limit reached for every model.'), { limit: true, retryAfterMs: Math.max(1000, soonest - now) });
+  }
+
+  let lastError = null;
+  let soonestWait = Infinity;
+  let onlyLimits = true;
+  for (const model of available) {
+    const response = await fetch(`${config.apiBaseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model,
+        messages,
+        ...(useTools ? { tools: GROQ_TOOLS, tool_choice: toolChoice } : {}),
+        max_completion_tokens: maxTokens,
+        ...(isGptOss(model) ? { reasoning_effort: effort } : {}),
+      }),
+      signal,
+    });
+    const payload = parsePayload(await response.text());
+    if (response.ok) {
+      const message = payload?.choices?.[0]?.message;
+      if (!message) throw new Error('Groq returned an empty completion. Try a shorter prompt or another model.');
+      if (model !== selected && !announcedSwitch.has(model)) {
+        announcedSwitch.add(model);
+        console.warn(`  [APEX] ${selected} is limited or unavailable, so APEX is using ${model} instead.`);
+      }
+      return { message, model };
+    }
+
     const error = new Error(payload?.error?.message || `Groq returned HTTP ${response.status}.`);
     error.status = response.status;
+    lastError = error;
+    const kind = classifyError(error);
+    if (kind === 'limit') {
+      const wait = parseWaitMs(error.message, response.headers.get('retry-after'));
+      soonestWait = Math.min(soonestWait, wait);
+      // 413 means "this request is too big for the per-minute allowance": not a reason to block the model for long.
+      resets.set(model, Date.now() + wait);
+      cooldowns.set(model, Date.now() + (error.status === 413 ? Math.min(wait, 15000) : Math.min(wait, 10 * 60000)));
+      continue;
+    }
+    if (kind === 'missing') { cooldowns.set(model, Date.now() + 3600000); continue; }
+    onlyLimits = false;
+    if (kind === 'toolfail') continue; // some models fumble a tool call; try the next one for this request
     throw error;
   }
-  const message = payload?.choices?.[0]?.message;
-  if (!message) throw new Error('Groq returned an empty completion. Try a shorter prompt or another model.');
-  return { message, model };
+  if (lastError && onlyLimits && Number.isFinite(soonestWait)) { lastError.limit = true; lastError.retryAfterMs = soonestWait; }
+  throw lastError || new Error('No Groq model could answer.');
+}
+
+// Free Groq plans allow only about 8,000 tokens per minute per model, so every request stays small:
+// a short history, and shorter still when the user is speaking.
+const HISTORY_LIMITS = { text: { messages: 10, chars: 1500 }, voice: { messages: 6, chars: 600 } };
+const TOOL_OUTPUT_LIMIT = 3500;
+
+// "Change your voice to male / female": handled here, before any AI call, so it is instant and costs no tokens.
+async function handleVoiceCommand(content, settings) {
+  const command = detectVoiceCommand(content);
+  if (!command) return null;
+  const current = readState().settings.voiceGender === 'male' ? 'male' : 'female';
+  const gender = command.gender === 'toggle' ? (current === 'male' ? 'female' : 'male') : command.gender;
+  const base = { mode: 'local', toolsUsed: ['voice'], settings: { model: settings.model || config.model }, voiceGender: current };
+  if (gender === current) return { ...base, text: voiceCommandReply('already', { hindi: command.hindi, gender }) };
+
+  // Piper needs the voice files of that gender. If Piper is not installed at all (e.g. a hosted copy), the choice is still saved.
+  const status = ttsStatus(gender);
+  const names = { male: ['en_US-ryan-medium', 'hi_IN-pratham-medium'], female: ['en_US-lessac-medium', 'hi_IN-priyamvada-medium'] }[gender];
+  const missing = [];
+  if (status.ready || status.femaleReady || status.maleReady) {
+    const haveEnglish = gender === 'male' ? status.maleReady : status.femaleReady;
+    const haveHindi = gender === 'male' ? status.maleHindiReady : status.femaleHindiReady;
+    if (!haveEnglish && !haveHindi) return { ...base, text: voiceCommandReply('unavailable', { hindi: command.hindi, gender, missing: [names[0], names[1]] }) };
+    if (!haveEnglish) missing.push(names[0]);
+    if (!haveHindi) missing.push(names[1]);
+  }
+  await updateState((draft) => { draft.settings.voiceGender = gender; });
+  logActivity('settings', `Spoken voice changed to ${gender}.`);
+  return { ...base, voiceGender: gender, text: voiceCommandReply('changed', { hindi: command.hindi, gender, missing }) };
+}
+
+// When Groq is out of allowance, APEX still answers what it can without AI: news, weather and the built-in commands.
+async function answerWithoutAi(content) {
+  const live = detectLiveRequest(content);
+  if (live) {
+    const answer = await runLiveRequest(live);
+    return { text: answer.text, toolsUsed: [answer.tool] };
+  }
+  const parsed = parseDemoCommand(content);
+  if (!(parsed.actions || []).length && /^I.m running in demo mode/.test(parsed.text)) return null;
+  const results = await executeDemoCommand(parsed);
+  const failed = results.find((item) => item?.error);
+  return { text: failed ? `${failed.error}\n\nPlease check the task or reminder time and try again.` : parsed.text, toolsUsed: (parsed.actions || []).map((item) => item.type) };
 }
 
 export async function chat({ messages, settings = {}, voice = false }) {
-  const cleaned = (Array.isArray(messages) ? messages : []).slice(-16).map((message) => ({
+  const limits = voice ? HISTORY_LIMITS.voice : HISTORY_LIMITS.text;
+  const cleaned = (Array.isArray(messages) ? messages : []).slice(-limits.messages).map((message) => ({
     role: message.role === 'assistant' ? 'assistant' : 'user',
-    content: String(message.content || '').slice(0, 12000),
+    content: String(message.content || '').slice(0, limits.chars),
   })).filter((message) => message.content.trim() && !(message.role === 'assistant' && isLiveRefusal(message.content)));
   if (!cleaned.length || cleaned.at(-1).role !== 'user') throw new Error('Send a message to start a chat.');
+
+  const voiceChange = await handleVoiceCommand(cleaned.at(-1).content, settings);
+  if (voiceChange) return voiceChange;
 
   if (!config.apiKey) {
     if (!config.demoMode) throw new Error('No Groq API key is configured. Add GROQ_API_KEY to .env, then restart APEX Studio.');
@@ -102,16 +235,16 @@ export async function chat({ messages, settings = {}, voice = false }) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), config.requestTimeoutMs);
   try {
-    const conversation = [{ role: 'system', content: systemInstructions(voice) }, ...cleaned];
+    const conversation = [{ role: 'system', content: systemInstructions(voice, readState().settings.voiceGender) }, ...cleaned];
     const toolsUsed = [];
     let finalText = '';
     let usedModel = settings.model || config.model;
 
     // Run a bounded tool-call loop so a model cannot trigger an endless action chain.
     // On the last round tool_choice is set to "none" so the model has to write its answer.
-    const maxRounds = 6;
+    const maxRounds = 4;
     for (let round = 0; round < maxRounds; round += 1) {
-      const result = await requestCompletion(conversation, settings, controller.signal, { toolChoice: round < maxRounds - 1 ? 'auto' : 'none' });
+      const result = await requestCompletion(conversation, settings, controller.signal, { toolChoice: round < maxRounds - 1 ? 'auto' : 'none', maxTokens: voice ? 900 : 1500 });
       const assistantMessage = result.message;
       usedModel = result.model;
       const calls = Array.isArray(assistantMessage.tool_calls) ? assistantMessage.tool_calls : [];
@@ -143,16 +276,26 @@ export async function chat({ messages, settings = {}, voice = false }) {
         } catch (error) {
           output = { error: error.message || 'Tool execution failed.' };
         }
-        conversation.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(output) });
+        const outputText = JSON.stringify(output);
+        conversation.push({ role: 'tool', tool_call_id: call.id, content: outputText.length > TOOL_OUTPUT_LIMIT ? `${outputText.slice(0, TOOL_OUTPUT_LIMIT)} …[shortened]` : outputText });
       }
     }
 
     if (!finalText) throw new Error('Groq did not return a final text response after tool use. Try a shorter request.');
     logActivity('chat', `Groq AI conversation turn completed${toolsUsed.length ? ` (tools: ${toolsUsed.join(', ')})` : ''}.`);
-    return { text: finalText, mode: 'live', toolsUsed, settings: { model: usedModel } };
+    return { text: finalText, mode: 'live', toolsUsed, settings: { model: usedModel }, voiceGender: readState().settings.voiceGender };
   } catch (error) {
     if (error.name === 'AbortError') throw new Error('The AI request took too long. Try a shorter message or a faster model.');
-    throw new Error(publicError(error.message || 'Unknown Groq API error'));
+    if (error.limit) {
+      try {
+        const fallback = await answerWithoutAi(cleaned.at(-1).content);
+        if (fallback) {
+          logActivity('chat', 'Groq allowance was used up; the request was answered with built-in tools.');
+          return { text: fallback.text, mode: 'limited', toolsUsed: fallback.toolsUsed, settings: { model: settings.model || config.model }, notice: `Groq's free allowance is used up${error.retryAfterMs ? ` (back in about ${humanWait(error.retryAfterMs)})` : ''}, so APEX answered with its built-in tools.` };
+        }
+      } catch { /* fall through to the clear error below */ }
+    }
+    throw new Error(publicError(error.message || 'Unknown Groq API error', error));
   } finally {
     clearTimeout(timer);
   }
@@ -172,7 +315,7 @@ export async function testConnection(settings = {}) {
     return { success: true, model: result.model, text: text || 'Connected' };
   } catch (error) {
     if (error.name === 'AbortError') throw new Error('The Groq API connection test timed out after 20 seconds.');
-    throw new Error(publicError(error.message || 'Unknown Groq API error'));
+    throw new Error(publicError(error.message || 'Unknown Groq API error', error));
   } finally {
     clearTimeout(timer);
   }
@@ -193,7 +336,7 @@ export async function summarizeText(prompt, settings = {}) {
     return text;
   } catch (error) {
     if (error.name === 'AbortError') throw new Error('The summary request took too long.');
-    throw new Error(publicError(error.message || 'Unknown Groq API error'));
+    throw new Error(publicError(error.message || 'Unknown Groq API error', error));
   } finally {
     clearTimeout(timer);
   }

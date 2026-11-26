@@ -5,7 +5,8 @@ The Studio server (src/tts.js) starts this script once and keeps it running, so 
 voice model is loaded a single time and every answer is spoken quickly.
 
 Protocol (one JSON object per line):
-  Studio -> worker : {"id": "...", "text": "...", "voice": "en_US-lessac-medium", "out": "C:\\...\\speech.wav"}
+  Studio -> worker : {"id": "...", "segments": [{"text": "...", "voice": "en_US-lessac-medium"}, ...], "out": "C:\\...\\speech.wav"}
+                     (the older single form {"id", "text", "voice", "out"} still works)
   worker -> Studio : {"ready": true}                      once, after Piper has been imported
                      {"id": "...", "ok": true}            the WAV file was written
                      {"id": "...", "ok": false, "error": "..."}
@@ -13,11 +14,47 @@ Protocol (one JSON object per line):
 
 Usage: python piper_worker.py <models_dir> [length_scale]
 """
+import array
+import io
 import json
 import os
 import sys
 import wave
 from pathlib import Path
+
+
+def resample(frames: bytes, source_rate: int, target_rate: int) -> bytes:
+    """Linear resampling of 16-bit mono audio (only needed if two voices use different sample rates)."""
+    if source_rate == target_rate or not frames:
+        return frames
+    samples = array.array("h")
+    samples.frombytes(frames)
+    if sys.byteorder == "big":
+        samples.byteswap()
+    count = len(samples)
+    target_count = max(1, int(count * target_rate / source_rate))
+    out = array.array("h", [0]) * target_count
+    ratio = source_rate / target_rate
+    for index in range(target_count):
+        position = index * ratio
+        low = int(position)
+        fraction = position - low
+        first = samples[min(low, count - 1)]
+        second = samples[min(low + 1, count - 1)]
+        out[index] = int(first + (second - first) * fraction)
+    if sys.byteorder == "big":
+        out.byteswap()
+    return out.tobytes()
+
+
+def synthesize_pcm(voice, text, syn_config):
+    """Speak one piece of text and return (channels, sample_width, rate, raw_pcm)."""
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as writer:
+        voice.synthesize_wav(text, writer, syn_config=syn_config)
+    buffer.seek(0)
+    with wave.open(buffer, "rb") as reader:
+        return reader.getnchannels(), reader.getsampwidth(), reader.getframerate(), reader.readframes(reader.getnframes())
 
 
 def main() -> int:
@@ -65,22 +102,40 @@ def main() -> int:
         try:
             request = json.loads(line)
             request_id = request.get("id")
-            name = str(request["voice"])
-            text = str(request["text"]).strip()
             out_path = Path(request["out"])
-            if not text:
+            segments = request.get("segments")
+            if not segments:
+                segments = [{"text": request.get("text", ""), "voice": request.get("voice", "")}]
+            segments = [
+                {"text": str(item.get("text", "")).strip(), "voice": str(item.get("voice", ""))}
+                for item in segments
+                if str(item.get("text", "")).strip()
+            ]
+            if not segments:
                 raise ValueError("Nothing to say: the text is empty.")
 
-            if name not in voices:
-                model = models_dir / f"{name}.onnx"
-                if not model.is_file() or not Path(f"{model}.json").is_file():
-                    raise FileNotFoundError(f"Voice files for '{name}' were not found in {models_dir}")
-                voices[name] = PiperVoice.load(str(model))
+            syn_config = SynthesisConfig(length_scale=length_scale)
+            pieces = []
+            for item in segments:
+                name = item["voice"]
+                if name not in voices:
+                    model = models_dir / f"{name}.onnx"
+                    if not model.is_file() or not Path(f"{model}.json").is_file():
+                        raise FileNotFoundError(f"Voice files for '{name}' were not found in {models_dir}")
+                    voices[name] = PiperVoice.load(str(model))
+                pieces.append(synthesize_pcm(voices[name], item["text"], syn_config))
+
+            channels, width, rate, _ = pieces[0]
+            if any(piece[0] != channels or piece[1] != width for piece in pieces):
+                raise RuntimeError("The voices use different audio formats and cannot be joined.")
+            frames = b"".join(resample(piece[3], piece[2], rate) if width == 2 else piece[3] for piece in pieces)
 
             out_path.parent.mkdir(parents=True, exist_ok=True)
-            syn_config = SynthesisConfig(length_scale=length_scale)
             with wave.open(str(out_path), "wb") as wav_file:
-                voices[name].synthesize_wav(text, wav_file, syn_config=syn_config)
+                wav_file.setnchannels(channels)
+                wav_file.setsampwidth(width)
+                wav_file.setframerate(rate)
+                wav_file.writeframes(frames)
 
             if not out_path.is_file() or out_path.stat().st_size == 0:
                 raise RuntimeError("Piper did not create a WAV file.")

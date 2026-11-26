@@ -1,6 +1,6 @@
 import { api } from './api.js';
 import { initExtras } from './extras.js?v=155';
-const PAGE_VERSION = '1.6.2'; // must match package.json; used to spot old/new files mixed together
+const PAGE_VERSION = '1.6.3'; // must match package.json; used to spot old/new files mixed together
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -334,7 +334,7 @@ function renderChatMessage(message) {
 function chatSuggestions() {
   return `<div class="suggestion-row"><button class="suggestion-chip" data-prompt="Help me plan the next three steps for APEX.">Plan the APEX build</button><button class="suggestion-chip" data-prompt="Add a task to test the ESP32-S3 microphone wiring">Create a task</button><button class="suggestion-chip" data-prompt="Calculate (12 + 8) / 4">Try a calculation</button><button class="suggestion-chip" data-prompt="What is the latest news today?">Today’s news</button><button class="suggestion-chip" data-prompt="What is the weather like today?">Weather</button><button class="suggestion-chip" data-prompt="help">Show demo commands</button></div>`;
 }
-const mic = { state: 'idle', stream: null, recorder: null, chunks: [], ctx: null, raf: 0, tick: 0, startedAt: 0, peak: 0, cancelled: false, mime: '', epoch: 0 };
+const mic = { auto: false, heard: false, lastVoice: 0, floor: 0, state: 'idle', stream: null, recorder: null, chunks: [], ctx: null, raf: 0, tick: 0, startedAt: 0, peak: 0, cancelled: false, mime: '', epoch: 0 };
 function renderAssistant() {
   if (!ui.chat.length) {
     ui.chat = [{ id: 'greeting', role: 'assistant', content: `Hey, I'm APEX. ${ui.health?.aiConfigured ? 'The AI key is configured, so I can use your connected model and local tools.' : 'I’m ready to help. Demo mode is active, so try a small command or connect an AI API key in Settings.'}\n\nI can organise tasks, create reminders, do basic calculations, keep project notes, and look up news, weather and facts on the internet. Nothing here can purchase items or make calls.` , at: new Date().toISOString() }];
@@ -779,7 +779,13 @@ function browserSpeak(text, epoch) {
   const hindi = /[ऀ-ॿ]/.test(text);
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.lang = hindi ? 'hi-IN' : 'en-IN';
-  const voice = synth.getVoices().find((item) => item.lang === utterance.lang) || synth.getVoices().find((item) => item.lang.startsWith(hindi ? 'hi' : 'en'));
+  const wantMale = state().settings?.voiceGender === 'male';
+  const FEMALE_NAME = /female|woman|zira|heera|neerja|swara|kalpana|aria|jenny|samantha|susan|hazel|veena|lekha|priya|aditi/i;
+  const MALE_NAME = /\bmale\b|\bman\b|david|mark|ravi|hemant|prabhat|madhur|guy|ryan|george|james|daniel|rishi/i;
+  const matching = synth.getVoices().filter((item) => item.lang === utterance.lang || item.lang.startsWith(hindi ? 'hi' : 'en'));
+  const sameLang = matching.filter((item) => item.lang === utterance.lang);
+  const pool = sameLang.length ? sameLang : matching;
+  const voice = pool.find((item) => (wantMale ? MALE_NAME.test(item.name) && !FEMALE_NAME.test(item.name) : FEMALE_NAME.test(item.name))) || pool[0];
   if (voice) utterance.voice = voice;
   utterance.onend = utterance.onerror = () => endSpeaking(epoch);
   speech.state = 'speaking'; syncSpeakerUi();
@@ -825,6 +831,8 @@ const STT_LANG_KEY = 'apex-stt-lang'; // optional language hint such as 'en' or 
 const MIC_MAX_MS = 5 * 60 * 1000;
 const MIC_MIN_MS = 500;
 const MIC_SILENCE_PEAK = 0.02;
+const AUTO_STOP_SILENCE_MS = 1400; // voice conversation: recording ends by itself after this much quiet
+const AUTO_NO_SPEECH_MS = 8000;    // ...or gives up if nothing was said
 function micSupported() { return Boolean(navigator.mediaDevices?.getUserMedia && window.MediaRecorder); }
 function micLang() {
   try { const hint = (localStorage.getItem(STT_LANG_KEY) || '').split('-')[0].toLowerCase(); return /^[a-z]{2,3}$/.test(hint) ? hint : ''; } catch { return ''; }
@@ -838,6 +846,7 @@ function micButtonHtml() {
   return `<button class="mic-button${recording ? ' listening' : ''}${busy ? ' busy' : ''}" id="micButton" type="button" title="${label}" aria-label="${label}" aria-pressed="${recording ? 'true' : 'false'}" ${ui.chatSending || busy ? 'disabled' : ''}>${icon}</button>`;
 }
 function micPlaceholder() {
+  if (mic.state === 'recording' && mic.auto) return `Listening ${formatClock(Date.now() - mic.startedAt)} — I will answer when you stop talking · click the red button to finish now · Esc to cancel`;
   if (mic.state === 'recording') return `Recording ${formatClock(Date.now() - mic.startedAt)} — click the red button to transcribe · Esc to cancel`;
   if (mic.state === 'transcribing') return 'Transcribing…';
   if (speech.state === 'speaking') return 'APEX is speaking… click the speaker button to stop';
@@ -894,11 +903,14 @@ async function startRecording() {
   if (epoch !== mic.epoch || !$('#chatInput')) { stream.getTracks().forEach((track) => track.stop()); if (epoch === mic.epoch) { mic.state = 'idle'; syncMicUi(); } return; }
   const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].find((type) => window.MediaRecorder.isTypeSupported?.(type)) || '';
   let recorder;
-  try { recorder = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 64000 } : undefined); }
+  try { recorder = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 96000 } : undefined); }
   catch { stream.getTracks().forEach((track) => track.stop()); mic.state = 'idle'; syncMicUi(); notifyToast('This browser cannot record audio.', 'error', 5000); return; }
   mic.stream = stream; mic.recorder = recorder; mic.chunks = []; mic.peak = 0; mic.cancelled = false;
   mic.mime = recorder.mimeType || mime || 'audio/webm';
   mic.startedAt = Date.now();
+  // Voice conversation: when the box is empty and voice replies are on, recording stops by itself when you stop talking.
+  mic.auto = voiceRepliesOn() && !$('#chatInput')?.value.trim();
+  mic.heard = false; mic.lastVoice = 0; mic.floor = 0;
   recorder.ondataavailable = (event) => { if (event.data && event.data.size) mic.chunks.push(event.data); };
   recorder.onstop = () => { void finishRecording(epoch); };
   recorder.onerror = () => { cancelRecording(); notifyToast('Recording failed. Try again.', 'error', 4500); };
@@ -925,6 +937,16 @@ async function startRecording() {
       for (let i = 0; i < samples.length; i += 1) peak = Math.max(peak, Math.abs(samples[i] - 128) / 128);
       mic.peak = Math.max(mic.peak, peak);
       $('#micButton')?.style.setProperty('--level', Math.min(1, peak * 2.5).toFixed(2));
+      if (mic.auto) {
+        const elapsed = Date.now() - mic.startedAt;
+        if (elapsed < 400) mic.floor = Math.min(0.12, Math.max(mic.floor, peak)); // background noise level
+        else {
+          const threshold = Math.min(0.2, Math.max(0.06, mic.floor * 2.5 + 0.02));
+          if (peak > threshold) { mic.heard = true; mic.lastVoice = Date.now(); }
+          else if (mic.heard && Date.now() - mic.lastVoice > AUTO_STOP_SILENCE_MS) { stopRecording(); return; }
+          else if (!mic.heard && elapsed > AUTO_NO_SPEECH_MS) { cancelRecording(); notifyToast('I did not hear anything. Click the mic and try again.', 'error', 4500); return; }
+        }
+      }
       mic.raf = requestAnimationFrame(loop);
     };
     loop();
@@ -1003,6 +1025,7 @@ async function sendChat(text, { viaVoice = false } = {}) {
     const response = await api.chat(ui.chat.slice(-16).map(({ role, content: message }) => ({ role, content: message })), { voice: speakIt });
     ui.chat.push({ id: crypto.randomUUID(), role: 'assistant', content: response.text, at: new Date().toISOString(), mode: response.mode, toolsUsed: response.toolsUsed || [] });
     saveChat();
+    if (response.notice) notifyToast(response.notice, 'error', 7000);
     if (speakIt) void speakReply(response.text);
     await refreshWorkspace({ quiet: true });
   } catch (error) {

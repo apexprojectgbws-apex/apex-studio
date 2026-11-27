@@ -837,6 +837,9 @@ function micSupported() { return Boolean(navigator.mediaDevices?.getUserMedia &&
 function micLang() {
   try { const hint = (localStorage.getItem(STT_LANG_KEY) || '').split('-')[0].toLowerCase(); return /^[a-z]{2,3}$/.test(hint) ? hint : ''; } catch { return ''; }
 }
+function setMicLang(value) {
+  try { if (value === 'en' || value === 'hi') localStorage.setItem(STT_LANG_KEY, value); else localStorage.removeItem(STT_LANG_KEY); } catch { /* storage may be unavailable */ }
+}
 function formatClock(ms) { const total = Math.floor(ms / 1000); return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`; }
 function micButtonHtml() {
   const recording = mic.state === 'recording';
@@ -1003,7 +1006,7 @@ function toggleListening() {
 document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && mic.state === 'recording') { event.preventDefault(); cancelRecording(); } });
 
 // live = the hands-free voice overlay is asking: the overlay speaks the answer itself, so sendChat only returns it as { text, error }.
-async function sendChat(text, { viaVoice = false, live = false } = {}) {
+async function sendChat(text, { viaVoice = false, live = false, replyLanguage = 'auto' } = {}) {
   const content = String(text ?? $('#chatInput')?.value ?? '').trim();
   // An empty send must not kill an ongoing dictation.
   if (!content || ui.chatSending) return { text: '', error: true };
@@ -1028,7 +1031,10 @@ async function sendChat(text, { viaVoice = false, live = false } = {}) {
   renderCurrentPage();
   let outcome = { text: '', error: true };
   try {
-    const response = await api.chat(ui.chat.slice(-16).map(({ role, content: message }) => ({ role, content: message })), { voice: speakIt || live });
+    const chatMessages = ui.chat.slice(-16).map(({ role, content: message }) => ({ role, content: message }));
+    if (live && replyLanguage === 'hi') chatMessages.unshift({ role: 'system', content: 'For this live voice conversation, reply naturally in Hindi using Devanagari script. Keep the answer concise and speakable. Preserve names, URLs, and technical terms when appropriate.' });
+    else if (live && replyLanguage === 'en') chatMessages.unshift({ role: 'system', content: 'For this live voice conversation, reply naturally in English. Keep the answer concise and speakable.' });
+    const response = await api.chat(chatMessages, { voice: speakIt || live });
     ui.chat.push({ id: crypto.randomUUID(), role: 'assistant', content: response.text, at: new Date().toISOString(), mode: response.mode, toolsUsed: response.toolsUsed || [] });
     saveChat();
     if (response.notice) notifyToast(response.notice, 'error', 7000);

@@ -7187,3 +7187,22 @@ body.apex-live-open .toast-region { z-index: 9600; }
   .apex-live, .apex-live.is-open { transition: none; }
   .apex-live-btn { transition: none; }
 }
+
+
+/* v1.7.2: live voice language chips and lower-cost overlay compositing */
+.apex-live {
+  background: rgba(3, 3, 5, .92);
+  -webkit-backdrop-filter: blur(12px) saturate(1.08);
+  backdrop-filter: blur(12px) saturate(1.08);
+}
+.apex-live-controls { flex-wrap: wrap; justify-content: center; }
+.apex-live-languages { display: inline-flex; align-items: center; gap: 4px; padding: 4px; border: 1px solid rgba(255,255,255,.18); border-radius: 999px; background: rgba(255,255,255,.06); }
+.apex-live-lang { min-height: 34px; padding: 0 11px; border: 0; border-radius: 999px; color: rgba(255,255,255,.72); background: transparent; font: inherit; font-size: 11px; cursor: pointer; transition: color .15s ease, background .15s ease; }
+.apex-live-lang:hover { color: #fff; background: rgba(255,255,255,.1); }
+.apex-live-lang.is-selected { color: #111; background: #f4f4f0; font-weight: 700; }
+.apex-live-lang:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+@media (max-width: 460px) {
+  .apex-live-controls { gap: 9px; }
+  .apex-live-languages { order: 2; flex-basis: 100%; justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) { .apex-live-lang { transition: none; } }

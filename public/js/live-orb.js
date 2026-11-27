@@ -20,17 +20,17 @@ function makeSprite() {
 }
 
 export function createOrb(canvas, { getLevel }) {
-  const g = canvas.getContext('2d');
+  const g = canvas.getContext('2d', { alpha: false, desynchronized: true });
   const sprite = makeSprite();
   const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   let size = 0; let dpr = 1; let count = 0; let spacingPx = 5;
   let bx; let by; let bz; let rnd; let phase; let star;
   let bucketPos = []; const bucketN = new Int32Array(BUCKETS);
-  let raf = 0; let last = 0; let rot = 0; let level = 0; let state = 'idle'; let swirl = 0; let dim = 1; let dimTarget = 1;
+  let raf = 0; let last = 0; let lastPaint = 0; let rot = 0; let level = 0; let state = 'idle'; let swirl = 0; let dim = 1; let dimTarget = 1;
 
   function build(R) {
     const rCss = R / dpr;
-    const step = Math.min(0.05, Math.max(0.021, 6.3 / rCss)); // angle between neighbouring dots
+    const step = Math.min(0.055, Math.max(0.026, 7.6 / rCss)); // angle between neighbouring dots
     spacingPx = step * R;
     const rings = Math.max(8, Math.round(Math.PI / step));
     const xs = []; const ys = []; const zs = [];
@@ -53,15 +53,17 @@ export function createOrb(canvas, { getLevel }) {
   function resize() {
     const rect = canvas.getBoundingClientRect();
     const css = Math.max(120, Math.round(Math.min(rect.width, rect.height) || 300));
-    dpr = Math.min(2, window.devicePixelRatio || 1);
+    dpr = Math.min(1.5, window.devicePixelRatio || 1);
     const next = css * dpr;
     if (next !== size || !count) { size = next; canvas.width = size; canvas.height = size; build(size * 0.335); }
   }
 
   function frame(now) {
     raf = requestAnimationFrame(frame);
-    const dt = Math.min(0.05, (now - last) / 1000 || 0.016);
+    if (now - lastPaint < 16.5) return;
+    const dt = Math.min(0.04, (now - last) / 1000 || 0.016);
     last = now;
+    lastPaint = now;
     const t = now / 1000;
     const target = Math.max(0, Math.min(1, Number(getLevel()) || 0));
     level += (target - level) * (1 - Math.exp(-dt * (target > level ? 28 : 6)));

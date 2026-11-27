@@ -2,18 +2,18 @@
 // The microphone stays open while the blurred overlay is showing. A small voice-activity detector
 // notices when you start and stop talking, the clip is transcribed on the server, APEX answers,
 // speaks the answer, and then goes straight back to listening. No mic button clicks in between.
-import { createOrb } from './live-orb.js?v=171';
+import { createOrb } from './live-orb.js?v=172';
 
 const PREROLL_MS = 450;       // audio kept from just before speech was noticed, so the first word is not clipped
 const BARGE_PREROLL_MS = 1400; // audio kept while APEX is talking, so an interruption keeps its first words
 const START_MS = 90;          // how long the voice must be above the threshold before a phrase starts
 const BARGE_MS = 320;         // ...and while APEX is talking (so a cough or an echo does not interrupt it)
-const SILENCE_MS = 1100;      // quiet this long = you finished talking
+const SILENCE_MS = 760;      // quiet this long = you finished talking
 const TAIL_MS = 300;          // silence kept at the end of a clip
 const MIN_VOICED_MS = 260;    // clips with less speech than this are thrown away (clicks, bumps)
 const MIN_PEAK = 0.03;        // ...and clips that never got this loud
 const MAX_UTTER_MS = 30000;   // a single phrase is cut after 30 seconds
-const CALIBRATE_MS = 600;     // measure the room's background noise first
+const CALIBRATE_MS = 850;     // measure the room's background noise first
 const TARGET_RATE = 16000;
 const SORRY_LINE = 'Sorry, I could not do that. Please try again.';
 
@@ -53,7 +53,7 @@ export function encodeWav(frames, inRate) {
 }
 
 export function initLive(deps) {
-  const { api, notifyToast, speechText, makeUtterance, getLang, runTurn } = deps;
+  const { api, notifyToast, speechText, makeUtterance, getLang, setLang, runTurn } = deps;
   let s = null; // the running session, or null when live mode is closed
   let overlay = null;
   let els = {};
@@ -81,6 +81,15 @@ export function initLive(deps) {
   }
   function setUser(text) { if (els.user) { els.user.textContent = text ? `You: ${text}` : ''; } }
   function setApex(text) { if (els.apex) { els.apex.textContent = text || ''; els.apex.scrollTop = 0; } }
+  function syncLanguageButtons() {
+    if (!els.languages) return;
+    const current = getLang() || 'auto';
+    for (const button of els.languages.querySelectorAll('[data-lang]')) {
+      const active = button.dataset.lang === current;
+      button.classList.toggle('is-selected', active);
+      button.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
+  }
 
   // ---- sound level shown by the sphere: your voice while you talk, APEX's voice while it talks ----
   function levelNow() {
@@ -134,8 +143,8 @@ export function initLive(deps) {
       if (s.calMs >= CALIBRATE_MS) { s.floor = clamp(s.calSum / s.calMs, 0.002, 0.03); s.calibrated = true; }
       return;
     }
-    const startThr = clamp(s.floor * 3 + 0.006, 0.018, 0.12);
-    const thr = speaking ? Math.max(startThr * 2, 0.06) : startThr;
+    const startThr = clamp(s.floor * 2.35 + 0.004, 0.012, 0.085);
+    const thr = speaking ? Math.max(startThr * 1.8, 0.045) : startThr;
     const endThr = thr * 0.6;
     const need = speaking ? BARGE_MS : START_MS;
 
@@ -206,7 +215,7 @@ export function initLive(deps) {
     setUser(text); setApex('');
     setPhase('thinking');
     let result;
-    try { result = await runTurn(text); } catch { result = { text: '', error: true }; }
+    try { result = await runTurn(text, getLang() || 'auto'); } catch { result = { text: '', error: true }; }
     if (!alive()) return;
     const failed = !result || result.error || !result.text;
     const reply = failed ? SORRY_LINE : String(result.text);
@@ -236,40 +245,55 @@ export function initLive(deps) {
       if (session.synthResolve) { const done = session.synthResolve; session.synthResolve = null; done(); }
     }
   }
+  function speechSentences(text) {
+    const parts = String(text || '').match(/[^.!?।॥]+[.!?।॥]?/gu) || [String(text || '')];
+    return parts.map((part) => part.trim()).filter(Boolean);
+  }
+  async function playBuffer(session, buffer, alive) {
+    if (!buffer || !alive()) return;
+    setPhase('speaking');
+    await new Promise((resolve) => {
+      const src = session.ctx.createBufferSource();
+      src.buffer = buffer;
+      src.connect(session.outAnalyser);
+      session.play = { src, start: session.ctx.currentTime, dur: buffer.duration, resolve };
+      src.onended = () => { if (session.play && session.play.src === src) session.play = null; resolve(); };
+      try { src.start(); } catch { session.play = null; resolve(); }
+    });
+  }
   async function speak(session, my, text) {
     const alive = () => s === session && session.active && session.turn === my;
     const clean = speechText(text);
     if (!clean) return;
-    let buffer = null;
-    try {
-      const blob = await api.speak(clean);
+    const sentences = speechSentences(clean);
+    if (!sentences.length) return;
+    let pending = null;
+    for (let index = 0; index < sentences.length; index += 1) {
       if (!alive()) return;
-      buffer = await decode(session.ctx, await blob.arrayBuffer());
-    } catch { buffer = null; }
-    if (!alive()) return;
-    if (buffer) {
-      setPhase('speaking');
-      await new Promise((resolve) => {
-        const src = session.ctx.createBufferSource();
-        src.buffer = buffer;
-        src.connect(session.outAnalyser);
-        session.play = { src, start: session.ctx.currentTime, dur: buffer.duration, resolve };
-        src.onended = () => { if (session.play && session.play.src === src) session.play = null; resolve(); };
-        try { src.start(); } catch { session.play = null; resolve(); }
-      });
-      return;
+      let buffer = null;
+      try {
+        const blob = await (pending || api.speak(sentences[index]));
+        pending = null;
+        if (!alive()) return;
+        buffer = await decode(session.ctx, await blob.arrayBuffer());
+      } catch { buffer = null; }
+      if (!alive()) return;
+      if (index + 1 < sentences.length) pending = api.speak(sentences[index + 1]);
+      if (buffer) await playBuffer(session, buffer, alive);
+      else {
+        const utterance = makeUtterance(sentences[index]);
+        if (!utterance || !window.speechSynthesis) continue;
+        setPhase('speaking');
+        session.synth = true;
+        await new Promise((resolve) => {
+          session.synthResolve = resolve;
+          utterance.onend = () => resolve();
+          utterance.onerror = () => resolve();
+          try { window.speechSynthesis.cancel(); window.speechSynthesis.speak(utterance); } catch { resolve(); }
+        });
+        session.synth = false; session.synthResolve = null;
+      }
     }
-    const utterance = makeUtterance(clean);
-    if (!utterance || !window.speechSynthesis) return;
-    setPhase('speaking');
-    session.synth = true;
-    await new Promise((resolve) => {
-      session.synthResolve = resolve;
-      utterance.onend = () => resolve();
-      utterance.onerror = () => resolve();
-      try { window.speechSynthesis.cancel(); window.speechSynthesis.speak(utterance); } catch { resolve(); }
-    });
-    session.synth = false; session.synthResolve = null;
   }
 
   function interrupt() {
@@ -304,11 +328,20 @@ export function initLive(deps) {
       user: overlay.querySelector('.cap-user'),
       apex: overlay.querySelector('.cap-apex'),
       mute: overlay.querySelector('[data-live="mute"]'),
+      languages: overlay.querySelector('.apex-live-languages'),
       end: overlay.querySelector('[data-live="end"]'),
       stage: overlay.querySelector('.apex-live-stage'),
       canvas: overlay.querySelector('canvas'),
     };
     els.mute.addEventListener('click', toggleMute);
+    els.languages.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-lang]');
+      if (!button) return;
+      setLang(button.dataset.lang === 'auto' ? '' : button.dataset.lang);
+      syncLanguageButtons();
+      notifyToast(`Live speech language: ${button.textContent.trim()}.`, 'success', 1800);
+    });
+    syncLanguageButtons();
     els.end.addEventListener('click', close);
     els.stage.addEventListener('click', interrupt);
     orb = createOrb(els.canvas, { getLevel: levelNow });
@@ -403,7 +436,7 @@ export function initLive(deps) {
       let node = null;
       if (ctx.audioWorklet && typeof AudioWorkletNode !== 'undefined') {
         try {
-          await ctx.audioWorklet.addModule(new URL('./live-worklet.js?v=171', import.meta.url).href);
+          await ctx.audioWorklet.addModule(new URL('./live-worklet.js?v=172', import.meta.url).href);
           node = new AudioWorkletNode(ctx, 'apex-capture', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit' });
           node.port.onmessage = (event) => onFrame(event.data);
         } catch { node = null; }

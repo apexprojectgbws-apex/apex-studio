@@ -8,6 +8,7 @@ import zlib from 'node:zlib';
 import { chat, testConnection } from './src/assistant.js';
 import { transcribeAudio } from './src/transcribe.js';
 import { synthesize, ttsStatus, warmUpTts, stopTts } from './src/tts.js';
+import { ensureVoices } from './src/voicesetup.js';
 import { handlePublic, handleAuthed } from './src/extras.js';
 
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -439,6 +440,7 @@ async function handleApi(request, response, url) {
       response.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': audio.length, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
       return response.end(audio);
     } catch (error) {
+      if (error.voiceMissing) void ensureVoices(); // fetch the missing voice in the background
       return sendJson(response, error.status || 502, { error: error.message || 'Could not create the spoken reply.' });
     }
   }
@@ -852,9 +854,9 @@ server.listen(config.port, config.host, () => {
   console.log(`  Voice ingest: ${config.xiaozhiDeviceTokens.length ? `per-device (${config.xiaozhiDeviceTokens.length})` : config.xiaozhiIngestToken ? 'shared token' : 'not configured'}`);
   console.log(`  AI mode: ${config.apiKey ? `live (${readState().settings.model || config.model})` : 'demo (no API key configured)'}`);
   const tts = ttsStatus(readState().settings.voiceGender);
-  console.log(`  Voice replies: ${!tts.enabled ? 'off (APEX_TTS=false)' : tts.ready ? `Piper (${tts.voice}${tts.hindiReady ? ` + ${tts.hindiVoice}` : ''})` : 'browser voice only (Piper files not found in models/piper)'}`);
+  console.log(`  Voice replies: ${!tts.enabled ? 'off (APEX_TTS=false)' : tts.ready ? `Piper (${tts.voice}${tts.hindiReady ? ` + ${tts.hindiVoice}` : ''})` : 'browser voice for now (the Piper voices are being set up automatically)'}`);
   console.log('  Stop the server with Ctrl+C in this terminal.\n');
-  void warmUpTts(readState().settings.voiceGender);
+  void ensureVoices().then(() => warmUpTts(readState().settings.voiceGender));
 });
 
 setInterval(() => { void checkDueReminders(); }, 15000).unref();

@@ -19,10 +19,69 @@ const fail = (message, status = 503) => Object.assign(new Error(message), { stat
 let worker = null;
 let queue = Promise.resolve(); // one sentence at a time
 
-const voiceFilesExist = (voice) => {
-  const model = path.join(config.piperModelsDir, `${voice}.onnx`);
-  return fs.existsSync(model) && fs.existsSync(`${model}.json`);
-};
+// Where voice files are looked for: models/piper first, then the usual places in the APEX project folders
+// (for example apex/backend/models/piper from the first APEX backend), so existing downloads are found automatically.
+const SEARCH_DIRS = (() => {
+  const dirs = [config.piperModelsDir];
+  let folder = ROOT;
+  for (let level = 0; level < 6; level += 1) {
+    dirs.push(
+      path.join(folder, 'models', 'piper'), path.join(folder, 'apex', 'backend', 'models', 'piper'),
+      path.join(folder, 'backend', 'models', 'piper'), path.join(folder, 'models'), path.join(folder, 'piper'),
+    );
+    const parent = path.dirname(folder);
+    if (parent === folder) break;
+    folder = parent;
+  }
+  return [...new Set(dirs)];
+})();
+const voiceCache = new Map(); // name -> { file, at }
+
+// Full path of a voice's .onnx file if both it and its .onnx.json exist in one of the folders, otherwise null.
+export function findVoiceFile(name) {
+  const cached = voiceCache.get(name);
+  if (cached && Date.now() - cached.at < (cached.file ? 30000 : 2000)) return cached.file;
+  let file = null;
+  for (const dir of SEARCH_DIRS) {
+    const model = path.join(dir, `${name}.onnx`);
+    try { if (fs.existsSync(model) && fs.existsSync(`${model}.json`) && fs.statSync(model).size > 0) { file = model; break; } } catch { /* unreadable folder */ }
+  }
+  voiceCache.set(name, { file, at: Date.now() });
+  return file;
+}
+const voiceFilesExist = (voice) => Boolean(findVoiceFile(voice));
+
+// What the one-time voice setup (src/voicesetup.js) is doing right now.
+export const setupState = { state: 'idle', message: '' };
+
+// The command that starts Python 3 on this computer (python, py -3 or python3), or null.
+export function runCommand(command, args, timeoutMs = 30000) {
+  return new Promise((resolve) => {
+    let stdout = ''; let stderr = ''; let done = false;
+    const finish = (result) => { if (!done) { done = true; clearTimeout(timer); resolve({ stdout, stderr, ...result }); } };
+    let child;
+    try { child = spawn(command, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PYTHONUTF8: '1' } }); }
+    catch (error) { resolve({ code: -1, stdout, stderr, error }); return; }
+    const timer = setTimeout(() => { try { child.kill(); } catch { /* gone */ } finish({ code: -2, error: new Error('timed out') }); }, timeoutMs);
+    child.stdout.on('data', (chunk) => { stdout = (stdout + chunk.toString('utf8')).slice(-4000); });
+    child.stderr.on('data', (chunk) => { stderr = (stderr + chunk.toString('utf8')).slice(-4000); });
+    child.on('error', (error) => finish({ code: -1, error }));
+    child.on('close', (code) => finish({ code }));
+  });
+}
+let pythonCache = null;
+export async function pythonCommand() {
+  if (pythonCache?.command) return pythonCache;
+  if (pythonCache?.failedAt && Date.now() - pythonCache.failedAt < 60000) return null;
+  const explicit = (process.env.PIPER_PYTHON || '').trim();
+  const candidates = explicit ? [[explicit]] : process.platform === 'win32' ? [['python'], ['py', '-3'], ['python3']] : [['python3'], ['python']];
+  for (const [command, ...prefix] of candidates) {
+    const result = await runCommand(command, [...prefix, '-c', 'import sys; print(sys.version_info[0])'], 20000);
+    if (result.code === 0 && result.stdout.trim() === '3') { pythonCache = { command, prefix }; return pythonCache; }
+  }
+  pythonCache = { failedAt: Date.now() };
+  return null;
+}
 
 // Female is the default. "male" is used after the user asks for it.
 export const VOICES = {
@@ -46,6 +105,7 @@ export function ttsStatus(gender = 'female') {
     femaleHindiReady: voiceFilesExist(VOICES.female.hi),
     maleReady: voiceFilesExist(VOICES.male.en),
     maleHindiReady: voiceFilesExist(VOICES.male.hi),
+    setup: { ...setupState },
   };
 }
 
@@ -79,9 +139,7 @@ export function splitSegments(text) {
 }
 
 function spawnError(error) {
-  if (error?.code === 'ENOENT') {
-    return fail(`Python was not found ("${config.piperPython}"). Install Python 3.10 or newer and tick "Add python.exe to PATH", or set PIPER_PYTHON in .env.`);
-  }
+  if (error?.code === 'ENOENT') return fail('Python was not found on this computer.');
   return fail(`Could not start Piper: ${error?.message || 'unknown error'}`);
 }
 
@@ -97,12 +155,12 @@ function killWorker(w) {
   failAll(w, fail('The Piper helper was stopped.'));
 }
 
-function startWorker() {
+function startWorker(py) {
   const w = { child: null, pending: new Map(), buffer: '', tail: '', dead: false, ready: null };
   w.ready = new Promise((resolve, reject) => {
     let child;
     try {
-      child = spawn(config.piperPython, [WORKER_SCRIPT, config.piperModelsDir, String(config.piperLengthScale)], {
+      child = spawn(py.command, [...py.prefix, WORKER_SCRIPT, config.piperModelsDir, String(config.piperLengthScale)], {
         windowsHide: true,
         stdio: ['pipe', 'pipe', 'pipe'],
         env: { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' },
@@ -168,12 +226,16 @@ async function speakOnce(text, gender) {
     const voice = resolveVoice(item.lang, gender);
     if (!voice) {
       const wanted = VOICES[normalizeGender(gender)][item.lang === 'hi' ? 'hi' : 'en'];
-      throw fail(`The Piper voice "${wanted}" was not found. Copy ${wanted}.onnx and ${wanted}.onnx.json into the models/piper folder of APEX Studio.`);
+      throw Object.assign(fail(`The Piper voice "${wanted}" is not installed yet.`), { voiceMissing: true });
     }
-    return { text: item.text, voice };
+    return { text: item.text, voice, model: findVoiceFile(voice) };
   });
   if (!segments.length) throw fail('There is nothing to say.', 400);
-  if (!worker || worker.dead) worker = startWorker();
+  if (!worker || worker.dead) {
+    const py = await pythonCommand();
+    if (!py) throw fail('Python was not found on this computer, so the browser voice is used.');
+    worker = startWorker(py);
+  }
   const w = worker;
   await waitReady(w);
 

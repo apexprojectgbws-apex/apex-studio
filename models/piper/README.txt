@@ -1,17 +1,13 @@
-Put the Piper voice files in THIS folder.
+Voice files live in THIS folder. You do not need to copy anything by hand.
 
-FEMALE voices (default):
-  en_US-lessac-medium.onnx        en_US-lessac-medium.onnx.json
-  hi_IN-priyamvada-medium.onnx    hi_IN-priyamvada-medium.onnx.json
+On the first start, APEX Studio (needs internet once) automatically
+  - installs Piper for Python (python -m pip install piper-tts), and
+  - downloads the four voices here (about 250 MB in total):
+      FEMALE (default): en_US-lessac-medium, hi_IN-priyamvada-medium
+      MALE:             en_US-ryan-medium,   hi_IN-pratham-medium
+Until a voice has finished downloading, replies use your browser's voice - no errors.
+Voices you already have are found automatically (also in apex/backend/models/piper).
 
-MALE voices (used after you say "change your voice to male"):
-  en_US-ryan-medium.onnx          en_US-ryan-medium.onnx.json
-  hi_IN-pratham-medium.onnx       hi_IN-pratham-medium.onnx.json
-
-English answers use the English voice, Hindi (Devanagari) answers use the Hindi voice, sentence by sentence.
-
-Install Piper once:      python -m pip install piper-tts
-Download the male voices (PowerShell, from this folder):
-  python -m piper.download_voices en_US-ryan-medium hi_IN-pratham-medium
-Check everything works (from the apex-studio folder):
-  npm run test:voice
+Offline computer? Copy the .onnx and .onnx.json files of each voice into this folder.
+Switch the automatic download off with APEX_AUTO_VOICES=false in .env.
+Check everything: npm run test:voice

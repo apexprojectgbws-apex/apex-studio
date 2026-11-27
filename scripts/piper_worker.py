@@ -107,7 +107,7 @@ def main() -> int:
             if not segments:
                 segments = [{"text": request.get("text", ""), "voice": request.get("voice", "")}]
             segments = [
-                {"text": str(item.get("text", "")).strip(), "voice": str(item.get("voice", ""))}
+                {"text": str(item.get("text", "")).strip(), "voice": str(item.get("voice", "")), "model": item.get("model") or ""}
                 for item in segments
                 if str(item.get("text", "")).strip()
             ]
@@ -119,9 +119,9 @@ def main() -> int:
             for item in segments:
                 name = item["voice"]
                 if name not in voices:
-                    model = models_dir / f"{name}.onnx"
+                    model = Path(item["model"]) if item.get("model") else models_dir / f"{name}.onnx"
                     if not model.is_file() or not Path(f"{model}.json").is_file():
-                        raise FileNotFoundError(f"Voice files for '{name}' were not found in {models_dir}")
+                        raise FileNotFoundError(f"Voice files for '{name}' were not found")
                     voices[name] = PiperVoice.load(str(model))
                 pieces.append(synthesize_pcm(voices[name], item["text"], syn_config))
 

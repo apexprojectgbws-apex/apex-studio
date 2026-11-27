@@ -51,8 +51,8 @@ export function voiceCommandReply(kind, { hindi = false, gender = 'female', miss
   }
   if (kind === 'unavailable') {
     return hindi
-      ? `अभी मैं ${word[1]} आवाज़ में नहीं बोल सकती, क्योंकि उसकी आवाज़ फ़ाइल इंस्टॉल नहीं है। models/piper फ़ोल्डर में ${missing.join(' और ')} जोड़ें, फिर दोबारा कहें।`
-      : `I can't switch to the ${word[0]} voice yet because its voice file isn't installed. Add ${missing.join(' and ')} to the models/piper folder, then ask me again.`;
+      ? `${word[1]} आवाज़ अभी डाउनलोड हो रही है। कुछ मिनट बाद दोबारा कहें।`
+      : `The ${word[0]} voice is still being downloaded in the background. Please ask me again in a few minutes.`;
   }
   // 'changed'
   let text = hindi
@@ -60,8 +60,8 @@ export function voiceCommandReply(kind, { hindi = false, gender = 'female', miss
     : `Done. I've switched to the ${word[0]} voice, and I'll use it from now on.`;
   if (missing.length) {
     text += hindi
-      ? ` हिंदी में ${missing.join(' और ')} न होने से पुरानी आवाज़ ही चलेगी।`
-      : ` I couldn't find ${missing.join(' and ')}, so that language will keep the other voice until you add it.`;
+      ? ' हिंदी की आवाज़ अभी डाउनलोड हो रही है, तब तक पुरानी आवाज़ चलेगी।'
+      : ' The voice for the other language is still downloading, so that language keeps the other voice for now.';
   }
   return text;
 }

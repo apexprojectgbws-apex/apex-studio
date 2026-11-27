@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT } from '../src/config.js';
 import { synthesize, ttsStatus, stopTts, VOICES } from '../src/tts.js';
+import { ensureVoices } from '../src/voicesetup.js';
 
 const outDir = path.join(ROOT, 'data', 'voice-test');
 fs.mkdirSync(outDir, { recursive: true });
@@ -13,6 +14,8 @@ const samples = {
   hi: 'नमस्ते, मैं एपेक्स हूँ। आपका वॉयस असिस्टेंट काम कर रहा है।',
 };
 let failures = 0;
+console.log('Checking Piper and the voice files (the first run downloads about 250 MB)...');
+await ensureVoices({ force: true });
 console.log(`Models folder: ${path.join(ROOT, 'models', 'piper')}\n`);
 for (const gender of ['female', 'male']) {
   const status = ttsStatus(gender);

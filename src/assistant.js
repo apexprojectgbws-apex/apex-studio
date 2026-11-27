@@ -3,6 +3,7 @@ import { logActivity, readState, updateState } from './store.js';
 import { TOOL_DEFINITIONS, executeTool, parseDemoCommand, executeDemoCommand } from './tools.js';
 import { detectLiveRequest, runLiveRequest } from './web.js';
 import { ttsStatus } from './tts.js';
+import { ensureVoices } from './voicesetup.js';
 import { detectVoiceCommand, voiceCommandReply } from './voicecmd.js';
 
 const SYSTEM_INSTRUCTIONS = `You are APEX, a helpful assistant inside APEX Studio. Use plain, friendly language and keep spoken-style answers concise unless the user asks for depth. The user is building a school science-exhibition assistant. Be honest about what you have and have not done. Use available tools when they genuinely help; never claim a task, note, reminder, calculation, or memory was saved unless the tool succeeded. If the time for a reminder is unclear, ask one brief question instead of guessing. The current local timezone for the user is Asia/Kolkata (UTC+05:30). Convert reminder times to ISO 8601 with the correct offset. Save a memory only when the user explicitly asks you to remember something; do not store credentials or sensitive secrets. For money transfers, purchases, phone calls, or other external high-impact actions, do not pretend they are implemented. APEX can manage local tasks, reminders, notes, and opt-in memories, and it CAN look up live information on the internet.
@@ -181,6 +182,7 @@ async function handleVoiceCommand(content, settings) {
   if (status.ready || status.femaleReady || status.maleReady) {
     const haveEnglish = gender === 'male' ? status.maleReady : status.femaleReady;
     const haveHindi = gender === 'male' ? status.maleHindiReady : status.femaleHindiReady;
+    if (!haveEnglish || !haveHindi) void ensureVoices();
     if (!haveEnglish && !haveHindi) return { ...base, text: voiceCommandReply('unavailable', { hindi: command.hindi, gender, missing: [names[0], names[1]] }) };
     if (!haveEnglish) missing.push(names[0]);
     if (!haveHindi) missing.push(names[1]);

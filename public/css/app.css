@@ -7115,3 +7115,75 @@ html[data-theme="dark"] .speaker-button.speaking {
   border-color: #f2f2ee;
   color: #111
 }
+
+/* ---- v1.7.0: Live voice (hands-free) ---- */
+html[data-theme] .chat-composer .live-button {
+  width: 34px; height: 34px; flex-shrink: 0; display: grid; place-items: center; padding: 0;
+  border-radius: 50%; cursor: pointer; border: 1px solid #111; background: #111; color: #fff;
+  transition: transform .15s ease, background .15s ease, box-shadow .15s ease;
+}
+html[data-theme="dark"] .chat-composer .live-button { background: #f4f4f0; border-color: #f4f4f0; color: #111; }
+html[data-theme] .chat-composer .live-button:hover { transform: scale(1.07); box-shadow: 0 0 0 4px rgba(127, 127, 127, .18); }
+html[data-theme] .chat-composer .live-button:disabled { opacity: .4; cursor: not-allowed; transform: none; box-shadow: none; }
+.chat-composer .live-button .icon-svg, .chat-composer .live-button svg { width: 18px; height: 18px; }
+
+.apex-live {
+  position: fixed; inset: 0; z-index: 9500;
+  display: grid; grid-template-rows: auto minmax(0, 1fr) auto; justify-items: center;
+  padding: max(18px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom));
+  color: #f4f4f0; font-family: inherit;
+  background: rgba(3, 3, 5, .88);
+  -webkit-backdrop-filter: blur(24px) saturate(1.15); backdrop-filter: blur(24px) saturate(1.15);
+  opacity: 0; visibility: hidden; transition: opacity .28s ease, visibility 0s linear .28s;
+}
+.apex-live.is-open { opacity: 1; visibility: visible; transition: opacity .28s ease; }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .apex-live { background: rgba(6, 6, 8, .95); } }
+body.apex-live-open { overflow: hidden; }
+body.apex-live-open .toast-region { z-index: 9600; }
+
+.apex-live-top { width: min(760px, 100%); display: flex; align-items: center; justify-content: space-between; gap: 14px; font-size: 11px; letter-spacing: .18em; text-transform: uppercase; }
+.apex-live-eyebrow { opacity: .55; }
+.apex-live-status { opacity: .9; text-align: right; letter-spacing: .12em; }
+.apex-live-stage { width: 100%; min-height: 0; display: grid; place-items: center; cursor: default; }
+.apex-live[data-phase="speaking"] .apex-live-stage { cursor: pointer; }
+.apex-live-orb { width: min(72vmin, 560px); height: min(72vmin, 560px); max-height: 100%; aspect-ratio: 1 / 1; display: block; }
+
+.apex-live-bottom { width: min(760px, 100%); display: grid; gap: 16px; justify-items: center; }
+.apex-live-captions { width: 100%; text-align: center; min-height: 3.2em; display: grid; gap: 6px; }
+.apex-live-captions p { margin: 0; overflow-wrap: anywhere; }
+.apex-live-captions .cap-user { font-size: 13px; line-height: 1.4; opacity: .55; max-height: 2.9em; overflow: hidden; }
+.apex-live-captions .cap-apex {
+  font-size: clamp(16px, 2.2vw, 20px); line-height: 1.45; max-height: 6.1em; overflow-y: auto; scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(#000 82%, transparent); mask-image: linear-gradient(#000 82%, transparent);
+}
+.apex-live-captions .cap-apex::-webkit-scrollbar { display: none; }
+.apex-live-controls { display: flex; align-items: center; gap: 14px; }
+.apex-live-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 52px; min-width: 52px; padding: 0 16px;
+  border-radius: 999px; cursor: pointer; font: inherit; font-size: 13px; font-weight: 600; letter-spacing: .04em;
+  color: #f4f4f0; background: rgba(255, 255, 255, .09); border: 1px solid rgba(255, 255, 255, .25);
+  transition: background .15s ease, transform .15s ease, border-color .15s ease;
+}
+.apex-live-btn:hover { background: rgba(255, 255, 255, .17); border-color: rgba(255, 255, 255, .45); }
+.apex-live-btn:active { transform: scale(.96); }
+.apex-live-btn:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+.apex-live-btn.is-off { background: #fff; color: #111; border-color: #fff; }
+.apex-live-end { background: #f4f4f0; color: #111; border-color: #f4f4f0; padding: 0 22px; }
+.apex-live-end:hover { background: #fff; }
+.apex-live-hint { margin: 0; font-size: 11px; letter-spacing: .08em; opacity: .4; text-align: center; }
+
+@media (max-width: 640px) {
+  .apex-live { padding-left: 14px; padding-right: 14px; }
+  .apex-live-top { font-size: 10px; }
+  .apex-live-orb { width: min(86vw, 62vh); height: min(86vw, 62vh); }
+  .apex-live-captions .cap-apex { max-height: 5.8em; }
+  .apex-live-hint { display: none; }
+}
+@media (max-height: 560px) {
+  .apex-live-hint { display: none; }
+  .apex-live-orb { width: min(60vh, 70vw); height: min(60vh, 70vw); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .apex-live, .apex-live.is-open { transition: none; }
+  .apex-live-btn { transition: none; }
+}

@@ -2,7 +2,7 @@
 // The microphone stays open while the blurred overlay is showing. A small voice-activity detector
 // notices when you start and stop talking, the clip is transcribed on the server, APEX answers,
 // speaks the answer, and then goes straight back to listening. No mic button clicks in between.
-import { createOrb } from './live-orb.js?v=173';
+import { createOrb } from './live-orb.js?v=174';
 
 const PREROLL_MS = 450;       // audio kept from just before speech was noticed, so the first word is not clipped
 const BARGE_PREROLL_MS = 1400; // audio kept while APEX is talking, so an interruption keeps its first words
@@ -520,7 +520,7 @@ export function initLive(deps) {
       let node = null;
       if (ctx.audioWorklet && typeof AudioWorkletNode !== 'undefined') {
         try {
-          await ctx.audioWorklet.addModule(new URL('./live-worklet.js?v=173', import.meta.url).href);
+          await ctx.audioWorklet.addModule(new URL('./live-worklet.js?v=174', import.meta.url).href);
           node = new AudioWorkletNode(ctx, 'apex-capture', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit' });
           node.port.onmessage = (event) => onFrame(event.data);
         } catch { node = null; }

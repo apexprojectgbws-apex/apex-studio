@@ -1,7 +1,7 @@
 // APEX Studio service worker (makes the app installable).
 // Network-first for the app's own files, so updates always show up; the cache is only an
 // offline fallback. API calls and other websites (Firebase sign-in, the backend) are never touched.
-const CACHE = 'apex-studio-v1.7.3';
+const CACHE = 'apex-studio-v1.7.4';
 const PRECACHE = ['/', '/assets/apex-mark.svg', '/assets/icons/icon-192.png'];
 
 self.addEventListener('install', (event) => {

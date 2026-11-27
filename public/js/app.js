@@ -1,7 +1,7 @@
 import { api } from './api.js';
 import { initExtras } from './extras.js?v=155';
-import { initLive } from './live.js?v=173';
-const PAGE_VERSION = '1.7.3'; // must match package.json; used to spot old/new files mixed together
+import { initLive } from './live.js?v=174';
+const PAGE_VERSION = '1.7.4'; // must match package.json; used to spot old/new files mixed together
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];

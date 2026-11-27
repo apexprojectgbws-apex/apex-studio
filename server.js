@@ -10,6 +10,8 @@ import { transcribeAudio } from './src/transcribe.js';
 import { synthesize, ttsStatus, warmUpTts, stopTts } from './src/tts.js';
 import { ensureVoices } from './src/voicesetup.js';
 import { handlePublic, handleAuthed } from './src/extras.js';
+import { handleMcpRequest } from './src/mcp.js';
+import { queueDeviceCommand } from './src/devices.js';
 
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const APP_VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version || '1.4.12'; } catch { return '1.4.12'; } })();
@@ -255,6 +257,7 @@ async function handleApi(request, response, url) {
       app: 'APEX Studio', version: APP_VERSION, host: config.host, port: config.port,
       api: config.apiKey ? 'connected-by-configuration' : 'not-configured',
       xiaozhiIngestConfigured: Boolean(config.xiaozhiIngestToken || config.xiaozhiDeviceTokens.length),
+      mcp: { path: '/mcp', tokenRequired: Boolean(config.mcpToken) },
       liveInfo: true, searchProvider: config.tavilyApiKey ? 'tavily+free' : 'free',
       tts: ttsStatus(readState().settings.voiceGender),
     });
@@ -266,12 +269,7 @@ async function handleApi(request, response, url) {
     const text = cleanText(body.text || body.command, 1000);
     if (!deviceId) return badRequest(response, 'deviceId is required.');
     if (!text) return badRequest(response, 'Command text is required.');
-    const command = { id: createId(), deviceId, text, status: 'queued', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 5 * 60 * 1000).toISOString() };
-    await updateState((draft) => {
-      draft.xiaozhiCommands ||= [];
-      draft.xiaozhiCommands = draft.xiaozhiCommands.filter((item) => item.status === 'queued' && new Date(item.expiresAt).getTime() > Date.now()).slice(-99);
-      draft.xiaozhiCommands.push(command);
-    });
+    const command = await queueDeviceCommand(deviceId, text);
     return sendJson(response, 202, { ok: true, command });
   }
   if (method === 'GET' && pathname === '/api/xiaozhi/commands') {
@@ -826,6 +824,10 @@ const server = http.createServer(async (request, response) => {
       await handleXiaoZhiDeviceCommand(request, response, url);
       return;
     }
+    if (url.pathname === '/mcp') {
+      await handleMcpRequest(request, response, { readBody: (req) => readJson(req, 1000000), send: (status, data) => sendJson(response, status, data) });
+      return;
+    }
     if (isXiaoZhiIngest) {
       if (request.method !== 'POST') return sendJson(response, 405, { error: 'Method not allowed.' });
       await handleXiaoZhiIngest(request, response);
@@ -855,6 +857,7 @@ server.listen(config.port, config.host, () => {
   console.log(`  AI mode: ${config.apiKey ? `live (${readState().settings.model || config.model})` : 'demo (no API key configured)'}`);
   const tts = ttsStatus(readState().settings.voiceGender);
   console.log(`  Voice replies: ${!tts.enabled ? 'off (APEX_TTS=false)' : tts.ready ? `Piper (${tts.voice}${tts.hindiReady ? ` + ${tts.hindiVoice}` : ''})` : 'browser voice for now (the Piper voices are being set up automatically)'}`);
+  console.log(`  MCP tools: http://${config.host === '0.0.0.0' ? 'localhost' : config.host}:${config.port}/mcp (${config.mcpToken ? 'token required' : 'this computer only'})`);
   console.log('  Stop the server with Ctrl+C in this terminal.\n');
   void ensureVoices().then(() => warmUpTts(readState().settings.voiceGender));
 });

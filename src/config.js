@@ -43,6 +43,8 @@ export const config = {
   dataDir,
   accessPassword: process.env.APEX_ACCESS_PASSWORD || '',
   accessUser: process.env.APEX_ACCESS_USER || 'apex',
+  // Secret for the MCP endpoint (/mcp). Empty = only programs on this same computer may use it.
+  mcpToken: (process.env.APEX_MCP_TOKEN || '').trim(),
   xiaozhiIngestToken: process.env.APEX_VOICE_INGEST_TOKEN || process.env.APEX_XIAOZHI_INGEST_TOKEN || '',
   xiaozhiDeviceTokens: parseXiaoZhiDeviceTokens(process.env.APEX_VOICE_DEVICE_TOKENS || process.env.APEX_XIAOZHI_DEVICE_TOKENS || ''),
   allowPublicWithoutPassword: (process.env.APEX_ALLOW_PUBLIC_NO_AUTH || '').toLowerCase() === 'true',

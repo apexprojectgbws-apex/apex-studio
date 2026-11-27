@@ -1,5 +1,6 @@
 import { getState, updateState, createId, logActivity } from './store.js';
 import { webSearch, getWeather, findPlace, getMyLocation } from './web.js';
+import { listDevices, sendDeviceCommand } from './devices.js';
 
 export const TOOL_DEFINITIONS = [
   {
@@ -67,6 +68,14 @@ export const TOOL_DEFINITIONS = [
     parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
   },
   {
+    type: 'function', name: 'list_devices', description: 'List the devices connected to APEX (XiaoZhi voice devices and signed-in browsers) and which of them can be sent commands. Use this before sending a command when the user does not name a device.',
+    parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
+  },
+  {
+    type: 'function', name: 'send_device_command', description: 'Send a spoken-style command to a connected XiaoZhi device (for example "say hello" or "play the next song"). The device runs it the next time it checks in. Pass an empty device string when only one device can receive commands.',
+    parameters: { type: 'object', properties: { device: { type: ['string', 'null'], description: 'Device name or id from list_devices. Empty or null when there is only one command-ready device.' }, command: { type: 'string', description: 'What the device should do or say, in plain words.' } }, required: ['device', 'command'], additionalProperties: false },
+  },
+  {
     type: 'function', name: 'forget_memory', description: 'Delete one saved memory by id, or all memories only when the user explicitly asks to forget them.',
     parameters: { type: 'object', properties: { memory_id: { type: ['string', 'null'] }, all: { type: 'boolean' } }, required: ['memory_id', 'all'], additionalProperties: false },
   },
@@ -129,6 +138,8 @@ export async function executeTool(name, args = {}) {
       const date = new Intl.DateTimeFormat('en-IN', { dateStyle: 'full', timeStyle: 'long', timeZone: 'Asia/Kolkata' }).format(new Date());
       return { date, timezone: 'Asia/Kolkata' };
     }
+    case 'list_devices': return { devices: listDevices() };
+    case 'send_device_command': return sendDeviceCommand(args.device, args.command);
     case 'calculate': return { expression: args.expression, result: safeArithmetic(args.expression) };
     case 'web_search': {
       const result = await webSearch({ query: args.query, topic: args.topic, timeRange: args.time_range });

@@ -1,4 +1,17 @@
-# APEX Studio 1.7.0 / 1.7.1 - Live voice
+# APEX Studio 1.7.0 - 1.7.3 - Live voice and music
+
+1.7.3: play music by voice.
+- Say or type "play <song>" and APEX finds it with the YouTube Data API and plays it in the small player (bottom right). It works in the normal chat and in Live voice, in English and Hindi ("तुम ही हो गाना चलाओ", "कुछ गाना बजाओ").
+- Natural phrasing works: "can you please play ... on YouTube", "play me some music". Controls: pause, resume, next, previous, stop (also "अगला गाना", "गाना बंद करो").
+- In Live voice the music is turned down while you talk to APEX and back up when you leave. The player stays visible above the live screen, and the spoken reply is short ("Playing ...").
+- Needs YOUTUBE_API_KEY in .env (see docs/YOUTUBE_KEYS.md); nothing else changed in setup.
+
+1.7.2: clearer listening, Hindi, speed and smoothness.
+- Clearer input: audio is resampled to 16 kHz with the browser's proper filter and quiet speech is lifted before it is sent. If Whisper guesses an unrelated language (for example Tamil), the server now decodes it as Hindi and as English and keeps the better one.
+- Language buttons (Auto / English / हिन्दी) in the live screen. The chosen language is sent to Whisper and to APEX, so Hindi questions get Devanagari answers that the Hindi voice can read.
+- Hindi speech: if the Piper Hindi voice is missing or fails, a message now says so instead of staying silent.
+- Faster: answers are spoken sentence by sentence (the first sentence plays while the next is made), silence detection is shorter (850 ms), and the chat page is no longer redrawn between turns. Timings are printed in the browser console ("[APEX live]").
+- Smoother sphere: drawn on the graphics card (WebGL), with the blur on its own layer. A 2D version is used automatically if WebGL is unavailable.
 
 1.7.1: the sphere now matches the reference picture: a lattice of soft round dots (calm grid in the middle, folds and ripples), a dense bright ragged rim with loose dots drifting off it, and a few twinkling stars. It still reacts to your voice and to APEX's voice.
 

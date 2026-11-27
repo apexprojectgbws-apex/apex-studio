@@ -6,7 +6,7 @@ This is a working **first software milestone**, not a claim that the ESP32 voice
 
 ## What works in this version
 
-**New in 1.7.1:** Live voice. A round sound-bar button in the Assistant input bar opens a blurred, hands-free conversation with a sound-reactive particle sphere and live captions; see `CHANGELOG-1.7.0.md`.
+**New in 1.7.3:** say "play <song>" (also in Hindi, e.g. "तुम ही हो गाना चलाओ") and APEX plays it from YouTube, also inside Live voice. Live voice: A round sound-bar button in the Assistant input bar opens a blurred, hands-free conversation with a sound-reactive particle sphere and live captions; see `CHANGELOG-1.7.0.md`.
 
 **New in 1.6.0:** live information. APEX can search the internet for news, weather, places and facts (`web_search`, `get_weather`, `find_place`, `get_my_location`). It needs no extra key; see `CHANGELOG-1.6.0.md` and the optional `TAVILY_API_KEY`, `APEX_DEFAULT_LOCATION` and `NEWS_REGION` settings in `.env.example`.
 

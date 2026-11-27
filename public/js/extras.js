@@ -240,7 +240,7 @@ export function initExtras(ctx) {
       yt = new window.YT.Player(frame, {
         events: {
           onReady: (event) => {
-            ytLoaded = true;
+            ytLoaded = true; applyDuck();
             try { if (ytPending) { event.target.loadVideoById(ytPending); ytPending = ''; } else event.target.playVideo(); } catch { /* autoplay may need a click */ }
           },
           onStateChange: (event) => { if (!yt) return; if (event.data === 1) ytErrors = 0; if (event.data === 0) playIndex(x.music.index + 1); },
@@ -275,18 +275,61 @@ export function initExtras(ctx) {
     if (autoplay) { await playIndex(0); return { ok: true, text: `Playing “${m.items[0].title}” from YouTube. The player is at the bottom right of this page.` }; }
     return { ok: true, text: '' };
   }
-  // Typed or dictated chat commands: "play <song>", "pause", "resume", "next song", "stop music".
-  async function musicCommand(text) {
-    const t = String(text || '').trim().replace(/^(hey|ok|okay)\s+apex[,!. ]*/i, '').replace(/[.!?]+$/, '');
-    let match;
-    if ((match = /^play\s+(?!(?:a\s+)?(?:game|quiz)\b)(.{2,})$/i.exec(t))) {
+  // ---- Spoken/typed music commands ----
+  // Turns what the person said into a song search, or null when it is not a "play ..." request.
+  const DEVANAGARI = /[ऀ-ॿ]/;
+  const HI_PLAY_END = /\s+(?:(?:गाना|गाने|गीत|सॉन्ग|song)\s+)?(?:चलाओ|चला\s*दो|चलाइए|चलाइये|चला\s*दीजिए|चलाना|बजाओ|बजा\s*दो|बजाइए|सुनाओ|सुना\s*दो|सुनाइए|लगाओ|लगा\s*दो|लगाइए)$/;
+  const GENERIC_SONG = /^(?:(?:some|a|any|one|random|good|nice|new|latest)\s+)*(?:music|song|songs|tune|tunes|track|tracks|gaana|gana)$/i;
+  function musicQuery(raw) {
+    let t = String(raw || '').trim().replace(/^(hey|ok|okay)\s+apex[,!. ]*/i, '').replace(/[.!?।,]+$/g, '').trim();
+    t = t.replace(/^(?:(?:can|could|will|would)\s+you\s+)?(?:please\s+|pls\s+)?/i, '');
+    let query = '';
+    const english = /^play\s+(?!(?:a\s+)?(?:game|quiz)\b)(.{2,})$/i.exec(t);
+    if (english) query = english[1];
+    else if (DEVANAGARI.test(t) || /\b(?:chalao|chala do|bajao|baja do|sunao|suna do)$/i.test(t)) {
+      const hindi = HI_PLAY_END.exec(t) || /\s+(?:chalao|chala do|bajao|baja do|sunao|suna do)$/i.exec(t);
+      if (!hindi) return null;
+      query = t.slice(0, hindi.index).replace(/^(?:कृपया|प्लीज़|प्लीज)\s+/, '').replace(/^(?:गाना|गाने|गीत|सॉन्ग|song)\s+/i, '').trim();
+      if (!query) query = 'latest hit songs';
+    } else return null;
+    // "play me X", "play X please / on youtube / for me / now"
+    query = query.replace(/^me\s+/i, '');
+    for (let i = 0; i < 3; i += 1) query = query.replace(/\s+(?:please|pls|on\s+youtube|from\s+youtube|on\s+yt|for\s+me|right\s+now|now)$/i, '');
+    query = query.replace(/^(the\s+)?(song|music|track)\s+/i, '').replace(/^(?:गाना|गाने|गीत)\s+/, '').trim();
+    if (GENERIC_SONG.test(query) || /^(?:(?:कुछ|कोई|एक|अच्छा|अच्छे|नया|नए|बढ़िया)\s*)+$/.test(query)) query = 'latest hit songs';
+    return query.length >= 2 ? query : null;
+  }
+  // While the live voice screen listens, the music plays quietly so it does not drown out (or confuse) the microphone.
+  let ducked = false; let volumeBefore = 100;
+  function applyDuck() {
+    if (!yt || !ytLoaded) return;
+    try {
+      if (ducked) { const now = yt.getVolume(); if (now > 25) volumeBefore = now; yt.setVolume(18); }
+      else yt.setVolume(volumeBefore);
+    } catch { /* player not ready */ }
+  }
+  function duckMusic(on) { ducked = Boolean(on); applyDuck(); }
+  // Typed or spoken chat commands: "play <song>", "pause", "resume", "next song", "stop music" (also in Hindi).
+  async function musicCommand(text, { live = false } = {}) {
+    const t = String(text || '').trim().replace(/^(hey|ok|okay)\s+apex[,!. ]*/i, '').replace(/[.!?।,]+$/g, '').trim().replace(/\s+(?:please|pls)$/i, '');
+    const hindi = DEVANAGARI.test(t);
+    const query = musicQuery(text);
+    if (query) {
       if (x.music.configured === false) return { reply: 'YouTube search is not set up yet. Add YOUTUBE_API_KEY to the backend .env and restart, then try again.' };
-      const result = await searchMusic(match[1].replace(/^(the\s+)?(song|music|track)\s+/i, ''), { autoplay: true });
+      const result = await searchMusic(query, { autoplay: true });
+      if (!result.ok) return { reply: result.text };
+      if (live) return { reply: hindi ? `${x.music.title} चल रहा है।` : `Playing ${x.music.title}.` };
       return { reply: result.text };
     }
-    if (/^(stop|close)\s+(the\s+)?(music|song|player)$/i.test(t)) { stopMusic(); return { reply: 'Music stopped.' }; }
-    if (/^(pause|resume)(\s+(the\s+)?(music|song))?$/i.test(t) && yt) { toggleMusic(); return { reply: /^pause/i.test(t) ? 'Paused.' : 'Resumed.' }; }
-    if (/^(next|skip)(\s+(song|track))?$/i.test(t) && x.music.items.length) { await playIndex(x.music.index + 1); return { reply: `Next: “${x.music.title}”.` }; }
+    if (/^(?:(?:stop|close)\s+(?:the\s+)?(?:music|song|player)|(?:stop|quit)\s+playing|(?:गाना|संगीत|म्यूज़िक|म्यूजिक)\s+(?:बंद|बन्द)\s*(?:करो|कर\s*दो)|(?:बंद|बन्द)\s*(?:करो|कर\s*दो)\s+(?:गाना|संगीत|म्यूज़िक|म्यूजिक))$/i.test(t) || (yt && /^(?:stop|बंद करो|बन्द करो)$/i.test(t))) { stopMusic(); return { reply: hindi ? 'संगीत बंद कर दिया।' : 'Music stopped.' }; }
+    if (yt && /^(?:pause|resume|continue|play)(?:\s+(?:the\s+)?(?:music|song))?$|^(?:रुको|रोको|फिर\s*से\s*चलाओ|चालू\s*करो)$/i.test(t)) {
+      const pausing = /^(?:pause|रुको|रोको)/i.test(t);
+      let playing = false; try { playing = yt.getPlayerState() === 1; } catch { /* not ready */ }
+      if (pausing === playing) toggleMusic();
+      return { reply: pausing ? (hindi ? 'रोक दिया।' : 'Paused.') : (hindi ? 'फिर से चल रहा है।' : 'Resumed.') };
+    }
+    if (/^(?:(?:next|skip)(?:\s+(?:song|track))?|अगला(?:\s+गाना)?)$/i.test(t) && x.music.items.length) { await playIndex(x.music.index + 1); return { reply: hindi ? `अगला: ${x.music.title}।` : `Next: “${x.music.title}”.` }; }
+    if (/^(?:(?:previous|go back)(?:\s+(?:song|track))?|पिछला(?:\s+गाना)?)$/i.test(t) && x.music.items.length) { await playIndex(x.music.index - 1); return { reply: hindi ? `पिछला: ${x.music.title}।` : `Previous: “${x.music.title}”.` }; }
     return null;
   }
   function musicInner() {
@@ -456,7 +499,7 @@ export function initExtras(ctx) {
   return {
     renderers: { search: renderSearch, hardware: renderHardware, demo: renderDemo },
     mountSlots, voiceSettingsCard, backupCard, conversationButtons, openPresent,
-    musicCardHtml: '<article class="connection-card" id="xMusicCard"></article>', spotifyCardHtml: '<article class="connection-card" id="xMusicCard"></article>', musicCommand,
+    musicCardHtml: '<article class="connection-card" id="xMusicCard"></article>', spotifyCardHtml: '<article class="connection-card" id="xMusicCard"></article>', musicCommand, duckMusic,
     liveSlotHtml: '<section class="panel x-live" id="liveCardSlot" style="margin-bottom:17px"></section>',
     summarySlotHtml: '<section class="panel" id="xSummarySlot" style="margin-top:17px"></section>',
   };

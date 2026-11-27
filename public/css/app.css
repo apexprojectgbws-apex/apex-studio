@@ -7132,16 +7132,29 @@ html[data-theme] .chat-composer .live-button:disabled { opacity: .4; cursor: not
   display: grid; grid-template-rows: auto minmax(0, 1fr) auto; justify-items: center;
   padding: max(18px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom));
   color: #f4f4f0; font-family: inherit;
-  background: rgba(3, 3, 5, .88);
-  -webkit-backdrop-filter: blur(24px) saturate(1.15); backdrop-filter: blur(24px) saturate(1.15);
   opacity: 0; visibility: hidden; transition: opacity .28s ease, visibility 0s linear .28s;
 }
 .apex-live.is-open { opacity: 1; visibility: visible; transition: opacity .28s ease; }
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .apex-live { background: rgba(6, 6, 8, .95); } }
+/* The blur lives on its own layer so the animated sphere is not repainted inside a blurred element (smoother). */
+.apex-live-backdrop {
+  position: absolute; inset: 0; z-index: 0; pointer-events: none;
+  background: rgba(3, 3, 5, .88);
+  -webkit-backdrop-filter: blur(24px) saturate(1.15); backdrop-filter: blur(24px) saturate(1.15);
+}
+.apex-live > :not(.apex-live-backdrop) { position: relative; z-index: 1; }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .apex-live-backdrop { background: rgba(6, 6, 8, .95); } }
+.apex-live-lang { display: inline-flex; gap: 4px; padding: 3px; border-radius: 999px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16); }
+.apex-live-lang button { font: inherit; font-size: 11px; letter-spacing: .08em; text-transform: none; color: inherit; background: transparent; border: 0; border-radius: 999px; padding: 5px 11px; cursor: pointer; opacity: .75; }
+.apex-live-lang button:hover { opacity: 1; background: rgba(255,255,255,.12); }
+.apex-live-lang button[aria-pressed="true"] { background: #fff; color: #111; opacity: 1; }
+.apex-live-lang button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 body.apex-live-open { overflow: hidden; }
 body.apex-live-open .toast-region { z-index: 9600; }
+/* The music player stays visible (and usable) above the live voice screen. */
+body.apex-live-open .x-mini { z-index: 9550; width: 220px; }
+body.apex-live-open .x-mini .x-mini-video { width: 220px; height: 124px; }
 
-.apex-live-top { width: min(760px, 100%); display: flex; align-items: center; justify-content: space-between; gap: 14px; font-size: 11px; letter-spacing: .18em; text-transform: uppercase; }
+.apex-live-top { width: min(760px, 100%); flex-wrap: wrap; display: flex; align-items: center; justify-content: space-between; gap: 14px; font-size: 11px; letter-spacing: .18em; text-transform: uppercase; }
 .apex-live-eyebrow { opacity: .55; }
 .apex-live-status { opacity: .9; text-align: right; letter-spacing: .12em; }
 .apex-live-stage { width: 100%; min-height: 0; display: grid; place-items: center; cursor: default; }
@@ -7187,22 +7200,3 @@ body.apex-live-open .toast-region { z-index: 9600; }
   .apex-live, .apex-live.is-open { transition: none; }
   .apex-live-btn { transition: none; }
 }
-
-
-/* v1.7.2: live voice language chips and lower-cost overlay compositing */
-.apex-live {
-  background: rgba(3, 3, 5, .92);
-  -webkit-backdrop-filter: blur(12px) saturate(1.08);
-  backdrop-filter: blur(12px) saturate(1.08);
-}
-.apex-live-controls { flex-wrap: wrap; justify-content: center; }
-.apex-live-languages { display: inline-flex; align-items: center; gap: 4px; padding: 4px; border: 1px solid rgba(255,255,255,.18); border-radius: 999px; background: rgba(255,255,255,.06); }
-.apex-live-lang { min-height: 34px; padding: 0 11px; border: 0; border-radius: 999px; color: rgba(255,255,255,.72); background: transparent; font: inherit; font-size: 11px; cursor: pointer; transition: color .15s ease, background .15s ease; }
-.apex-live-lang:hover { color: #fff; background: rgba(255,255,255,.1); }
-.apex-live-lang.is-selected { color: #111; background: #f4f4f0; font-weight: 700; }
-.apex-live-lang:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-@media (max-width: 460px) {
-  .apex-live-controls { gap: 9px; }
-  .apex-live-languages { order: 2; flex-basis: 100%; justify-content: center; }
-}
-@media (prefers-reduced-motion: reduce) { .apex-live-lang { transition: none; } }

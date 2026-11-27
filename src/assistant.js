@@ -13,10 +13,18 @@ LIVE INFORMATION: You have web_search, get_weather, find_place and get_my_locati
 // Added only when the user spoke their message: the answer will be read aloud by the Piper voice.
 const VOICE_INSTRUCTIONS = `VOICE MODE: the user spoke to you and your answer will be read aloud by a text-to-speech voice. Reply in one to three short, plain spoken sentences (about 40 words at most); this overrides any earlier length guidance. Use no markdown, tables, lists, headings, emojis or web addresses. For news, say the top two or three items in one short sentence each, naming the source. Say numbers and times the way a person would say them aloud. Reply in the language the user spoke; if that is Hindi, write the reply in Devanagari script so the Hindi voice can read it.`;
 
+// Spoken answers must be Hindi in Devanagari or English: those are the two voices APEX has.
+function languageRule(language) {
+  const base = ' Language rule: look at the user\'s last message. If it is Hindi (Devanagari) or Hinglish (Hindi written in English letters), answer in Hindi using Devanagari script only, never English letters for Hindi words. If it is English, answer in English. Never answer in any other language.';
+  if (language === 'hi') return `${base} The user has chosen Hindi: answer in Hindi (Devanagari).`;
+  if (language === 'en') return `${base} The user has chosen English: answer in English.`;
+  return base;
+}
+
 // The model does not know today's date by itself, so it is added fresh to every request.
-function systemInstructions(voice = false, gender = 'female') {
+function systemInstructions(voice = false, gender = 'female', language = '') {
   const now = new Intl.DateTimeFormat('en-IN', { dateStyle: 'full', timeStyle: 'short', timeZone: 'Asia/Kolkata' }).format(new Date());
-  return `${SYSTEM_INSTRUCTIONS}\n\nRight now it is ${now} (India time). Your spoken voice is currently ${gender === 'male' ? 'male' : 'female'}; the user can change it by saying "change your voice to male" or "change your voice to female" (that is handled for you).${voice ? `\n\n${VOICE_INSTRUCTIONS}` : ''}`;
+  return `${SYSTEM_INSTRUCTIONS}\n\nRight now it is ${now} (India time). Your spoken voice is currently ${gender === 'male' ? 'male' : 'female'}; the user can change it by saying "change your voice to male" or "change your voice to female" (that is handled for you).${voice ? `\n\n${VOICE_INSTRUCTIONS}${languageRule(language)}` : ''}`;
 }
 
 // Groq uses the OpenAI-compatible Chat Completions tool schema.
@@ -206,7 +214,7 @@ async function answerWithoutAi(content) {
   return { text: failed ? `${failed.error}\n\nPlease check the task or reminder time and try again.` : parsed.text, toolsUsed: (parsed.actions || []).map((item) => item.type) };
 }
 
-export async function chat({ messages, settings = {}, voice = false }) {
+export async function chat({ messages, settings = {}, voice = false, language = '' }) {
   const limits = voice ? HISTORY_LIMITS.voice : HISTORY_LIMITS.text;
   const cleaned = (Array.isArray(messages) ? messages : []).slice(-limits.messages).map((message) => ({
     role: message.role === 'assistant' ? 'assistant' : 'user',
@@ -237,7 +245,7 @@ export async function chat({ messages, settings = {}, voice = false }) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), config.requestTimeoutMs);
   try {
-    const conversation = [{ role: 'system', content: systemInstructions(voice, readState().settings.voiceGender) }, ...cleaned];
+    const conversation = [{ role: 'system', content: systemInstructions(voice, readState().settings.voiceGender, language) }, ...cleaned];
     const toolsUsed = [];
     let finalText = '';
     let usedModel = settings.model || config.model;

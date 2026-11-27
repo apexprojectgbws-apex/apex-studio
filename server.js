@@ -448,7 +448,7 @@ async function handleApi(request, response, url) {
   if (method === 'POST' && pathname === '/api/chat') {
     const body = ensureObject(await readJson(request));
     try {
-      const result = await chat({ messages: body.messages, settings: getState().settings, voice: body.voice === true });
+      const result = await chat({ messages: body.messages, settings: getState().settings, voice: body.voice === true, language: body.language === 'hi' || body.language === 'en' ? body.language : '' });
       return sendJson(response, 200, result);
     } catch (error) {
       return sendJson(response, 502, { error: error.message || 'The assistant request failed.' });

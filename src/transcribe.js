@@ -104,17 +104,22 @@ async function transcribeWithModel(model, input) {
   const hint = input.language;
   if (hint) return runWhisper(model, { ...input, prompt: hint === 'hi' ? HI_PROMPT : hint === 'en' ? EN_PROMPT : '' });
 
-  // Auto mode: let Whisper listen first.
+  // Auto mode: let Whisper listen first. English is accepted straight away (one call, fastest).
   const first = await runWhisper(model, input);
-  if (!first.text || (first.language !== 'hindi' && first.language !== 'urdu')) return first;
+  if (first.language === 'english') return first;
+  if (!first.text) return first;
 
-  // Heard as Hindi/Urdu: get a Devanagari decode and an English decode, keep the one Whisper is more confident about.
-  const hindi = first.language === 'hindi' && hasDevanagari(first.text)
-    ? first
-    : await runWhisper(model, { ...input, language: 'hi', prompt: HI_PROMPT });
-  const english = await runWhisper(model, { ...input, language: 'en', prompt: EN_PROMPT }).catch(() => null);
-  if (english && english.text && (!hindi.text || english.score > hindi.score + 0.25)) return { ...english, language: 'english' };
-  return hindi.text ? { ...hindi, language: 'hindi' } : (english || hindi);
+  // Heard as Hindi, Urdu, or ANY other language (Whisper sometimes guesses Tamil, Nepali, Welsh... for Indian-accented
+  // speech): APEX only speaks Hindi and English, so decode the clip as Hindi and as English at the same time and keep
+  // the one Whisper is more confident about.
+  const hindiHeard = first.language === 'hindi' && hasDevanagari(first.text);
+  const [hindi, english] = await Promise.all([
+    hindiHeard ? first : runWhisper(model, { ...input, language: 'hi', prompt: HI_PROMPT }).catch(() => null),
+    runWhisper(model, { ...input, language: 'en', prompt: EN_PROMPT }).catch(() => null),
+  ]);
+  if (english && english.text && (!hindi || !hindi.text || english.score > hindi.score + 0.25)) return { ...english, language: 'english' };
+  if (hindi && hindi.text) return { ...hindi, language: 'hindi' };
+  return english || hindi || first;
 }
 
 export async function transcribeAudio({ audio, contentType = '', language = '' }) {

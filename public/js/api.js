@@ -78,7 +78,7 @@ export const api = {
   xiaozhiMemories: () => request('/api/xiaozhi/memories'),
   sendXiaoZhiCommand: (deviceId, text) => request('/api/xiaozhi/commands', json('POST', { deviceId, text })),
   state: () => request('/api/state'),
-  chat: (messages, { voice = false } = {}) => request('/api/chat', json('POST', { messages, voice })),
+  chat: (messages, { voice = false, language = '' } = {}) => request('/api/chat', json('POST', { messages, voice, language })),
   // Spoken reply: returns a WAV Blob made by Piper on the server.
   speak: async (text) => {
     const headers = { 'Content-Type': 'application/json' };

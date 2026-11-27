@@ -1,7 +1,7 @@
 import { api } from './api.js';
 import { initExtras } from './extras.js?v=155';
-import { initLive } from './live.js?v=171';
-const PAGE_VERSION = '1.7.1'; // must match package.json; used to spot old/new files mixed together
+import { initLive } from './live.js?v=173';
+const PAGE_VERSION = '1.7.3'; // must match package.json; used to spot old/new files mixed together
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -701,6 +701,7 @@ async function refreshWorkspace({ quiet = true, preserveFocus = false } = {}) {
     }
   }
   if (!quiet) notifyToast('Workspace refreshed.');
+  if (liveApi?.isActive()) { liveDirty = true; return; } // redraw once live voice closes, so the animation never stutters
   const editorFocused = MAIN.contains(document.activeElement);
   if (preserveFocus && (unchanged || ui.noteDirty)) return;
   if (!preserveFocus || (!editorFocused && ui.page !== 'assistant')) {
@@ -836,9 +837,6 @@ const AUTO_NO_SPEECH_MS = 8000;    // ...or gives up if nothing was said
 function micSupported() { return Boolean(navigator.mediaDevices?.getUserMedia && window.MediaRecorder); }
 function micLang() {
   try { const hint = (localStorage.getItem(STT_LANG_KEY) || '').split('-')[0].toLowerCase(); return /^[a-z]{2,3}$/.test(hint) ? hint : ''; } catch { return ''; }
-}
-function setMicLang(value) {
-  try { if (value === 'en' || value === 'hi') localStorage.setItem(STT_LANG_KEY, value); else localStorage.removeItem(STT_LANG_KEY); } catch { /* storage may be unavailable */ }
 }
 function formatClock(ms) { const total = Math.floor(ms / 1000); return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`; }
 function micButtonHtml() {
@@ -1006,7 +1004,8 @@ function toggleListening() {
 document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && mic.state === 'recording') { event.preventDefault(); cancelRecording(); } });
 
 // live = the hands-free voice overlay is asking: the overlay speaks the answer itself, so sendChat only returns it as { text, error }.
-async function sendChat(text, { viaVoice = false, live = false, replyLanguage = 'auto' } = {}) {
+let liveDirty = false; // chat changed while the live overlay was open: refresh the page once it closes
+async function sendChat(text, { viaVoice = false, live = false, language = '' } = {}) {
   const content = String(text ?? $('#chatInput')?.value ?? '').trim();
   // An empty send must not kill an ongoing dictation.
   if (!content || ui.chatSending) return { text: '', error: true };
@@ -1014,12 +1013,12 @@ async function sendChat(text, { viaVoice = false, live = false, replyLanguage = 
   if (!live) stopSpeaking();
   const speakIt = viaVoice && voiceRepliesOn() && !live;
   let music = null;
-  try { music = await extras.musicCommand?.(content); } catch (error) { music = { reply: error.message }; }
+  try { music = await extras.musicCommand?.(content, { live }); } catch (error) { music = { reply: error.message }; }
   if (music) {
     if (!ui.chat.length) ui.chat.push({ id: 'greeting', role: 'assistant', content: 'Hey, I’m APEX. Ask me a question or tell me what you would like to organise.', at: new Date().toISOString() });
     ui.chat.push({ id: crypto.randomUUID(), role: 'user', content, at: new Date().toISOString() });
     ui.chat.push({ id: crypto.randomUUID(), role: 'assistant', content: music.reply, at: new Date().toISOString(), mode: 'local', toolsUsed: ['music'] });
-    saveChat(); renderCurrentPage();
+    saveChat(); if (live) liveDirty = true; else renderCurrentPage();
     const input = $('#chatInput'); if (input) { input.value = ''; if (!live) input.focus(); }
     if (speakIt) void speakReply(music.reply);
     return { text: String(music.reply || ''), error: false };
@@ -1028,28 +1027,25 @@ async function sendChat(text, { viaVoice = false, live = false, replyLanguage = 
   ui.chat.push({ id: crypto.randomUUID(), role: 'user', content, at: new Date().toISOString() });
   ui.chatSending = true;
   saveChat();
-  renderCurrentPage();
+  if (live) liveDirty = true; else renderCurrentPage();
   let outcome = { text: '', error: true };
   try {
-    const chatMessages = ui.chat.slice(-16).map(({ role, content: message }) => ({ role, content: message }));
-    if (live && replyLanguage === 'hi') chatMessages.unshift({ role: 'system', content: 'For this live voice conversation, reply naturally in Hindi using Devanagari script. Keep the answer concise and speakable. Preserve names, URLs, and technical terms when appropriate.' });
-    else if (live && replyLanguage === 'en') chatMessages.unshift({ role: 'system', content: 'For this live voice conversation, reply naturally in English. Keep the answer concise and speakable.' });
-    const response = await api.chat(chatMessages, { voice: speakIt || live });
+    const response = await api.chat(ui.chat.slice(-16).map(({ role, content: message }) => ({ role, content: message })), { voice: speakIt || live, language });
     ui.chat.push({ id: crypto.randomUUID(), role: 'assistant', content: response.text, at: new Date().toISOString(), mode: response.mode, toolsUsed: response.toolsUsed || [] });
     saveChat();
     if (response.notice) notifyToast(response.notice, 'error', 7000);
     if (speakIt) void speakReply(response.text);
     outcome = { text: String(response.text || ''), error: false };
-    await refreshWorkspace({ quiet: true });
+    if (live) liveDirty = true; else await refreshWorkspace({ quiet: true });
   } catch (error) {
     ui.chat.push({ id: crypto.randomUUID(), role: 'assistant', content: `I couldn't complete that request.\n\n${error.message}\n\nYour message is still here. Check the system status and try again.`, at: new Date().toISOString(), error: true });
     saveChat();
-    renderCurrentPage();
+    if (live) liveDirty = true; else renderCurrentPage();
     notifyToast(error.message, 'error', 5500);
     if (speakIt) void speakReply('Sorry, I could not do that. Please try again.');
   } finally {
     ui.chatSending = false;
-    if (ui.page === 'assistant') renderCurrentPage();
+    if (ui.page === 'assistant' && !live) renderCurrentPage();
     if (!live) $('#chatInput')?.focus();
   }
   return outcome;
@@ -1445,7 +1441,15 @@ liveApi = initLive({
   speechText,
   makeUtterance,
   getLang: micLang,
-  runTurn: (text) => sendChat(text, { viaVoice: true, live: true }),
+  runTurn: (text, language) => sendChat(text, { viaVoice: true, live: true, language }),
+  onOpen: () => { try { extras.duckMusic?.(true); } catch { /* player not ready */ } },
+  onClose: () => {
+    try { extras.duckMusic?.(false); } catch { /* player not ready */ }
+    if (!liveDirty) return;
+    liveDirty = false;
+    renderCurrentPage();
+    void refreshWorkspace({ quiet: true }).catch(() => {});
+  },
 });
 function onLiveClick() {
   if (ui.page !== 'assistant' || ui.chatSending) return;

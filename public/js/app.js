@@ -1,7 +1,8 @@
 import { api } from './api.js';
 import { initExtras } from './extras.js?v=175';
-import { initLive } from './live.js?v=175';
-const PAGE_VERSION = '1.7.5'; // must match package.json; used to spot old/new files mixed together
+import { initLive } from './live.js?v=178';
+import { pickBrowserVoice, tuneUtterance, warmVoices, allowBrowserVoice } from './voicepick.js?v=178';
+const PAGE_VERSION = '1.7.8'; // must match package.json; used to spot old/new files mixed together
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -782,14 +783,10 @@ function makeUtterance(text) {
   const hindi = /[ऀ-ॿ]/.test(text);
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.lang = hindi ? 'hi-IN' : 'en-IN';
-  const wantMale = state().settings?.voiceGender === 'male';
-  const FEMALE_NAME = /female|woman|zira|heera|neerja|swara|kalpana|aria|jenny|samantha|susan|hazel|veena|lekha|priya|aditi/i;
-  const MALE_NAME = /\bmale\b|\bman\b|david|mark|ravi|hemant|prabhat|madhur|guy|ryan|george|james|daniel|rishi/i;
-  const matching = synth.getVoices().filter((item) => item.lang === utterance.lang || item.lang.startsWith(hindi ? 'hi' : 'en'));
-  const sameLang = matching.filter((item) => item.lang === utterance.lang);
-  const pool = sameLang.length ? sameLang : matching;
-  const voice = pool.find((item) => (wantMale ? MALE_NAME.test(item.name) && !FEMALE_NAME.test(item.name) : FEMALE_NAME.test(item.name))) || pool[0];
-  if (voice) utterance.voice = voice;
+  const wantMale = state().settings?.voiceGender !== 'female';
+  const { voice, knownGender } = pickBrowserVoice(synth, utterance.lang, wantMale);
+  if (voice) { utterance.voice = voice; utterance.lang = voice.lang || utterance.lang; }
+  tuneUtterance(utterance, { hindi, wantMale, knownGender });
   return utterance;
 }
 function browserSpeak(text, epoch) {
@@ -820,8 +817,11 @@ async function speakReply(value) {
   } catch (error) {
     if (epoch !== speech.epoch) return;
     if (error?.name === 'NotAllowedError') { endSpeaking(epoch); return; } // the browser wants a click first; stay quiet
-    // Piper voice not ready yet (still downloading, or Python missing): silently use the browser voice instead of showing an error.
-    browserSpeak(text, epoch);
+    // The server voice could not speak. The browser voice is not used unless the user switched it on; say what is wrong instead.
+    if (allowBrowserVoice()) { browserSpeak(text, epoch); return; }
+    endSpeaking(epoch);
+    const now = Date.now();
+    if (now - (speech.lastWarn || 0) > 15000) { speech.lastWarn = now; notifyToast(`APEX could not speak: ${String(error?.message || 'the voice server is not set up').replace(/[.\s]+$/, '')}.`, 'error', 8000); }
   }
 }
 
@@ -832,7 +832,7 @@ const STT_LANG_KEY = 'apex-stt-lang'; // optional language hint such as 'en' or 
 const MIC_MAX_MS = 5 * 60 * 1000;
 const MIC_MIN_MS = 500;
 const MIC_SILENCE_PEAK = 0.02;
-const AUTO_STOP_SILENCE_MS = 1400; // voice conversation: recording ends by itself after this much quiet
+const AUTO_STOP_SILENCE_MS = 1000; // voice conversation: recording ends by itself after this much quiet
 const AUTO_NO_SPEECH_MS = 8000;    // ...or gives up if nothing was said
 function micSupported() { return Boolean(navigator.mediaDevices?.getUserMedia && window.MediaRecorder); }
 function micLang() {
@@ -1507,6 +1507,8 @@ async function boot() {
   } catch (error) {
     MAIN.innerHTML = `<section class="panel" style="padding:28px;max-width:700px;margin:10vh auto"><span class="eyebrow">APEX / STARTUP ERROR</span><h1 class="page-title">Cannot reach the backend.</h1><p class="page-subtitle">${escapeHtml(error.message)} Make sure you started APEX Studio with Node.js and opened the local URL printed in the terminal.</p><button class="button primary" id="retryStartup">Try again ${svgIcon('upright', 13)}</button></section>`;
     $('#retryStartup')?.addEventListener('click', boot);
+  } finally {
+    try { window.apexSplashHide?.(); } catch { /* splash already gone */ }
   }
 }
 
@@ -1563,6 +1565,7 @@ window.addEventListener('apex-installed', () => { void finishInstallRequest(); }
 
 const extras = initExtras({ ui, MAIN, api, escapeHtml, svgIcon, notifyToast, askConfirm, formatDate, formatRelative, pageHead, setPage, state, refreshWorkspace, showModal, brandText, sendChat });
 
+warmVoices();
 boot();
 // Version banner: warns when the page files and the server files come from different releases.
 function checkVersion(health) {

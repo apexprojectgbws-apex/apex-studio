@@ -47,6 +47,22 @@ def resample(frames: bytes, source_rate: int, target_rate: int) -> bytes:
     return out.tobytes()
 
 
+def make_config(SynthesisConfig, length_scale):
+    """Slightly livelier delivery than Piper's default (more variation in tone and rhythm sounds less robotic)."""
+    def number(name, default):
+        try:
+            return float(os.environ.get(name, default))
+        except ValueError:
+            return float(default)
+
+    noise_scale = number("PIPER_NOISE_SCALE", 0.75)
+    noise_w = number("PIPER_NOISE_W", 0.9)
+    try:
+        return SynthesisConfig(length_scale=length_scale, noise_scale=noise_scale, noise_w_scale=noise_w)
+    except TypeError:  # an older Piper without these options
+        return SynthesisConfig(length_scale=length_scale)
+
+
 def synthesize_pcm(voice, text, syn_config):
     """Speak one piece of text and return (channels, sample_width, rate, raw_pcm)."""
     buffer = io.BytesIO()
@@ -114,7 +130,7 @@ def main() -> int:
             if not segments:
                 raise ValueError("Nothing to say: the text is empty.")
 
-            syn_config = SynthesisConfig(length_scale=length_scale)
+            syn_config = make_config(SynthesisConfig, length_scale)
             pieces = []
             for item in segments:
                 name = item["voice"]

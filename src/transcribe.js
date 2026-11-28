@@ -130,6 +130,8 @@ async function transcribeWithModel(model, input) {
   // speech): APEX only speaks Hindi and English, so decode the clip as Hindi and as English at the same time and keep
   // the one Whisper is more confident about.
   const hindiHeard = first.language === 'hindi' && hasDevanagari(first.text);
+  // Whisper is already confident it heard Hindi: skip the extra comparison calls (about one network round trip faster).
+  if (hindiHeard && first.score > -0.6) return { ...first, language: 'hindi' };
   const [hindi, english] = await Promise.all([
     hindiHeard ? first : runWhisper(model, { ...input, language: 'hi', prompt: HI_PROMPT }).catch(() => null),
     runWhisper(model, { ...input, language: 'en', prompt: EN_PROMPT }).catch(() => null),

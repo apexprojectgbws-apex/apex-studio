@@ -7212,3 +7212,18 @@ body.apex-live-open .x-mini .x-mini-video { width: 220px; height: 124px; }
   .apex-live, .apex-live.is-open { transition: none; }
   .apex-live-btn { transition: none; }
 }
+
+/* ---- 1.7.6: unlock animation after the password is accepted ---- */
+.apex-auth-overlay{transition:opacity .45s ease,backdrop-filter .45s ease}
+.apex-auth-overlay.leaving{opacity:0;pointer-events:none}
+.apex-auth-card.unlocking{animation:apexCardGlow .9s ease both}
+.apex-unlock{display:grid;justify-items:center;gap:8px;padding:14px 0;text-align:center}
+.apex-unlock h2{animation:apexUnlockUp .45s ease .55s both}
+.apex-unlock p{animation:apexUnlockUp .45s ease .7s both}
+.apex-unlock-ring{width:84px;height:84px;margin-bottom:6px;fill:none;stroke:var(--ink,#111);stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
+.apex-unlock-ring circle{stroke-dasharray:1;stroke-dashoffset:1;animation:apexUnlockDraw .55s ease forwards}
+.apex-unlock-ring path{stroke-dasharray:1;stroke-dashoffset:1;animation:apexUnlockDraw .4s ease .45s forwards}
+@keyframes apexUnlockDraw{to{stroke-dashoffset:0}}
+@keyframes apexUnlockUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes apexCardGlow{0%{box-shadow:0 30px 100px #0008}45%{box-shadow:0 0 0 6px rgba(120,200,150,.28),0 30px 100px #0008;transform:scale(1.015)}100%{box-shadow:0 30px 100px #0008;transform:scale(1)}}
+@media (prefers-reduced-motion:reduce){.apex-auth-card.unlocking,.apex-unlock h2,.apex-unlock p,.apex-unlock-ring circle,.apex-unlock-ring path{animation-duration:.01s!important;animation-delay:0s!important}.apex-auth-overlay{transition-duration:.01s}}

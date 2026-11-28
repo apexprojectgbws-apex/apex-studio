@@ -17,6 +17,17 @@ function deviceInfo() {
   if (type === 'tablet') deviceName = `Tablet · ${browser}`;
   return { deviceId: deviceId(), deviceName, deviceType: type, browser, platform };
 }
+// Short "unlocked" animation after a correct password: a check mark draws itself, a welcome line appears, then the screen lifts away.
+function playUnlock(overlay, form, payload) {
+  const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  try {
+    form.classList.add('unlocking');
+    form.innerHTML = '<div class="apex-unlock" role="status"><svg class="apex-unlock-ring" viewBox="0 0 72 72" aria-hidden="true"><circle cx="36" cy="36" r="31" pathLength="1"/><path d="M22 37.5l9.5 9.5L51 26" pathLength="1"/></svg><h2>Access granted.</h2><p>Opening APEX Studio…</p></div>';
+    overlay.classList.add('unlocked');
+    void payload;
+  } catch { /* if the animation cannot run, just continue */ }
+  setTimeout(() => { overlay.classList.add('leaving'); setTimeout(() => overlay.remove(), reduce ? 50 : 450); }, reduce ? 250 : 1100);
+}
 let pendingLogin = null;
 function askForPassword(message) {
   if (pendingLogin) return pendingLogin;
@@ -32,10 +43,11 @@ function askForPassword(message) {
         const response = await fetch(`${API_BASE}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: input.value, ...deviceInfo() }) });
         const payload = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(payload.error || 'Sign in failed.');
-        saveToken(payload.token); overlay.remove(); pendingLogin = null; resolve(payload);
+        saveToken(payload.token); pendingLogin = null; playUnlock(overlay, form, payload); resolve(payload);
       } catch (error) { form.querySelector('.apex-auth-error').textContent = error.message; button.disabled = false; button.textContent = 'Sign in ↗'; input.focus(); }
     });
     document.body.appendChild(overlay);
+    try { window.apexSplashHide?.(); } catch { /* the start-up animation is already gone */ }
     const field = overlay.querySelector('input'); let typed = false;
     field.addEventListener('keydown', () => { typed = true; });
     field.addEventListener('paste', () => { typed = true; });

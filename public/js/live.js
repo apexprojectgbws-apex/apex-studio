@@ -3,13 +3,14 @@
 // notices when you start and stop talking, the clip is transcribed on the server, APEX answers,
 // speaks the answer, and then goes straight back to listening. No mic button clicks in between.
 import { createOrb } from './live-orb.js?v=174';
+import { allowBrowserVoice } from './voicepick.js?v=178';
 
 const PREROLL_MS = 450;       // audio kept from just before speech was noticed, so the first word is not clipped
 const BARGE_PREROLL_MS = 1400; // audio kept while APEX is talking, so an interruption keeps its first words
 const START_MS = 90;          // how long the voice must be above the threshold before a phrase starts
 const BARGE_MS = 320;         // ...and while APEX is talking (so a cough or an echo does not interrupt it)
-const SILENCE_MS = 850;       // quiet this long = you finished talking
-const TAIL_MS = 300;          // silence kept at the end of a clip
+const SILENCE_MS = 650;       // quiet this long = you finished talking
+const TAIL_MS = 220;          // silence kept at the end of a clip
 const MIN_VOICED_MS = 260;    // clips with less speech than this are thrown away (clicks, bumps)
 const MIN_PEAK = 0.03;        // ...and clips that never got this loud
 const MAX_UTTER_MS = 30000;   // a single phrase is cut after 30 seconds
@@ -18,6 +19,7 @@ const TARGET_RATE = 16000;
 const SORRY_LINE = 'Sorry, I could not do that. Please try again.';
 const LANG_KEY = 'apex.live.lang'; // auto | en | hi
 const MIN_CHUNK_CHARS = 28;   // spoken answers are cut into sentences of at least this many characters
+const FIRST_CHUNK_CHARS = 14; // ...but the first piece is kept short so speech starts sooner
 
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 const ICON_MIC = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>';
@@ -93,10 +95,15 @@ export function splitForSpeech(text) {
   let current = '';
   for (const part of parts) {
     current += part;
-    if (current.trim().length >= MIN_CHUNK_CHARS) { chunks.push(current.trim()); current = ''; }
+    if (current.trim().length >= (chunks.length ? MIN_CHUNK_CHARS : FIRST_CHUNK_CHARS)) { chunks.push(current.trim()); current = ''; }
   }
   const rest = current.trim();
   if (rest) { if (chunks.length) chunks[chunks.length - 1] += ` ${rest}`; else chunks.push(rest); }
+  // A long first sentence is cut at its first comma so the voice can start before the whole sentence is made.
+  if (chunks[0] && chunks[0].length > 70) {
+    const match = /^([\s\S]{20,}?[,;:\u0964])\s+(\S[\s\S]*)$/.exec(chunks[0]);
+    if (match) chunks.splice(0, 1, match[1], match[2]);
+  }
   return chunks.filter(Boolean).slice(0, 8);
 }
 
@@ -355,9 +362,10 @@ export function initLive(deps) {
       const buffer = await jobs[i];
       if (!alive()) return;
       if (!buffer) {
-        // No error pop-up: the browser voice simply takes over (the reason is only written to the console).
-        if (!session.loggedVoice) { session.loggedVoice = true; console.info(`[APEX live] Piper voice unavailable (${session.lastVoiceError}); using the browser voice.`); }
-        await browserSpeak(session, my, chunks.slice(i).join(' '));
+        // The server voice failed. The browser voice is only used if the user switched it on; otherwise say what is wrong.
+        if (!session.loggedVoice) { session.loggedVoice = true; console.info(`[APEX live] Server voice unavailable (${session.lastVoiceError}).`); }
+        if (allowBrowserVoice()) await browserSpeak(session, my, chunks.slice(i).join(' '));
+        else warnVoice(session, `APEX could not speak: ${session.lastVoiceError || 'the voice server is not set up'}. The reply is shown as text.`);
         return;
       }
       ensure(i + 2);

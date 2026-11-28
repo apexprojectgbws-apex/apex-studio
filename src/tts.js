@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { cloudProvider, cloudSynthesize, cloudVoice } from './cloudtts.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -91,15 +92,24 @@ export async function pythonCommand() {
   return null;
 }
 
-// Female is the default. "male" is used after the user asks for it.
+// Male is the default. "female" is used after the user asks for it.
 export const VOICES = {
   female: { en: config.piperVoice, hi: config.piperHindiVoice },
   male: { en: config.piperMaleVoice, hi: config.piperMaleHindiVoice },
 };
-export const normalizeGender = (value) => (value === 'male' ? 'male' : 'female');
+export const normalizeGender = (value) => (value === 'female' ? 'female' : 'male');
 
-export function ttsStatus(gender = 'female') {
+export function ttsStatus(gender = 'male') {
   const g = normalizeGender(gender);
+  const cloud = cloudProvider();
+  if (cloud) {
+    // A cloud voice (hosted copies): every voice is always available, nothing needs installing.
+    return {
+      engine: cloud, enabled: config.ttsEnabled, gender: g, ready: config.ttsEnabled, voice: cloudVoice(cloud, g, 'en'),
+      hindiReady: config.ttsEnabled, hindiVoice: cloudVoice(cloud, g, 'hi'),
+      femaleReady: true, femaleHindiReady: true, maleReady: true, maleHindiReady: true, setup: { ...setupState },
+    };
+  }
   return {
     engine: 'piper',
     enabled: config.ttsEnabled,
@@ -118,15 +128,22 @@ export function ttsStatus(gender = 'female') {
 }
 
 // The voice of the wanted gender if its files exist, otherwise the other gender, otherwise null.
-export function resolveVoice(lang, gender = 'female') {
+export function resolveVoice(lang, gender = 'male') {
   const first = normalizeGender(gender);
   const order = [first, first === 'male' ? 'female' : 'male'];
   for (const g of order) {
     const name = VOICES[g][lang === 'hi' ? 'hi' : 'en'];
-    if (voiceFilesExist(name)) return name;
+    if (voiceFilesExist(name)) {
+      if (g !== first && !fallbackWarned.has(`${first}-${lang}`)) {
+        fallbackWarned.add(`${first}-${lang}`);
+        console.warn(`  [APEX] The ${first} ${lang === 'hi' ? 'Hindi' : 'English'} voice (${VOICES[first][lang === 'hi' ? 'hi' : 'en']}) is not installed, so the ${g} voice is being used instead. Restart APEX with internet access so it can download it.`);
+      }
+      return name;
+    }
   }
   return null;
 }
+const fallbackWarned = new Set();
 
 // Splits the text into sentences and gives each the right language: Devanagari sentences are spoken by
 // the Hindi voice, everything else by the English voice, so mixed answers sound right.
@@ -230,6 +247,12 @@ async function waitReady(w) {
 
 async function speakOnce(text, gender) {
   if (!config.ttsEnabled) throw fail('Voice replies are switched off (APEX_TTS=false in .env).');
+  const cloud = cloudProvider();
+  if (cloud) {
+    const parts = splitSegments(text).map((item) => ({ text: item.text, lang: item.lang === 'hi' ? 'hi' : 'en' }));
+    if (!parts.length) throw fail('There is nothing to say.', 400);
+    return cloudSynthesize(cloud, parts, gender);
+  }
   const segments = splitSegments(text).map((item) => {
     const voice = resolveVoice(item.lang, gender);
     if (!voice) {
@@ -270,9 +293,36 @@ async function speakOnce(text, gender) {
   }
 }
 
-// Returns a Buffer holding a WAV file. gender is "female" (default) or "male".
-export function synthesize(rawText, { gender = 'female' } = {}) {
-  const text = String(rawText ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_CHARS);
+// Makes written text easier to speak: removes markdown and links, says symbols as words, and adds the punctuation
+// that gives Piper natural pauses.
+export function prepareSpeech(rawText) {
+  let text = String(rawText ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, ' ');
+  text = text
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/\[([^\]]+)\]\((?:https?:\/\/)[^)]+\)/g, '$1')
+    .replace(/https?:\/\/\S+/gi, ' ')
+    .replace(/[*_`#>~|]+/g, ' ')
+    .replace(/^\s*[-•·]\s+/gm, ', ')
+    .replace(/\p{Extended_Pictographic}|\uFE0F|\u200D/gu, ' ')
+    .replace(/₹\s?(\d[\d,.]*)/g, '$1 rupees')
+    .replace(/(\d)\s?%/g, '$1 percent')
+    .replace(/\s&\s/g, ' and ')
+    .replace(/\.{2,}|…/g, ', ')
+    .replace(/\s*[\n\r]+\s*/g, '. ')
+    .replace(/\s*[–—]\s*/g, ', ')
+    .replace(/\(([^)]{1,60})\)/g, ', $1, ')
+    .replace(/([.!?\u0964])\s*[.,]+/g, '$1')
+    .replace(/,\s*,+/g, ',')
+    .replace(/\s+([,.!?\u0964])/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (text && !/[.!?\u0964]$/.test(text)) text += /[\u0900-\u097F]/.test(text) ? '\u0964' : '.';
+  return text;
+}
+
+// Returns a Buffer holding a WAV file. gender is "female" or "male" (the default for APEX is male).
+export function synthesize(rawText, { gender = 'male' } = {}) {
+  const text = prepareSpeech(rawText).slice(0, MAX_CHARS);
   if (!text) return Promise.reject(fail('There is nothing to say.', 400));
   const g = normalizeGender(gender);
   const result = queue.then(() => speakOnce(text, g));
@@ -281,7 +331,8 @@ export function synthesize(rawText, { gender = 'female' } = {}) {
 }
 
 // Loads the voices ahead of time so the first spoken answer is not slow.
-export async function warmUpTts(gender = 'female') {
+export async function warmUpTts(gender = 'male') {
+  if (cloudProvider()) return false; // cloud voices need no warm-up (and every call uses allowance)
   const status = ttsStatus(gender);
   if (!status.ready) return false;
   try {

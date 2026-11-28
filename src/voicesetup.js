@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { cloudProvider } from './cloudtts.js';
 import path from 'node:path';
 import { config } from './config.js';
 import { VOICES, findVoiceFile, pythonCommand, runCommand, setupState } from './tts.js';
@@ -15,7 +16,7 @@ const RETRY_GAP_MS = 5 * 60 * 1000;
 let running = null;
 let lastRun = 0;
 
-const enabled = () => config.ttsEnabled && !config.hosted && process.env.APEX_AUTO_VOICES !== 'false';
+const enabled = () => config.ttsEnabled && !config.hosted && !cloudProvider() && process.env.APEX_AUTO_VOICES !== 'false';
 const log = (text) => console.log(`  [voices] ${text}`);
 
 // "en_US-lessac-medium" -> "en/en_US/lessac/medium/en_US-lessac-medium"

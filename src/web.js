@@ -5,8 +5,11 @@
 //   - News:    Google News RSS (top stories, or a search)
 //   - Weather: Open-Meteo (free, no key)
 //   - Places:  Open-Meteo geocoding (free, no key)
-//   - Search:  DuckDuckGo, then Bing, as free fallbacks
+//   - Search:  DuckDuckGo, then Bing, as free fallbacks; Wikipedia is added for "who/what is ..." style questions,
+//              and the top pages are read for a short excerpt so the assistant has real facts to answer from
 // An optional TAVILY_API_KEY (free tier) is tried first for web search and makes it more reliable.
+import dns from 'node:dns/promises';
+import net from 'node:net';
 import { config } from './config.js';
 
 export class WebError extends Error {}
@@ -202,6 +205,127 @@ async function bingProvider({ query, limit }) {
   }).filter((item) => item.title);
 }
 
+
+// ---- Wikipedia (free, no key): short, reliable summaries for people, places and organisations ----------------
+async function wikipediaProvider({ query, limit }) {
+  const lang = /[ऀ-ॿ]/.test(query) ? 'hi' : 'en';
+  const params = new URLSearchParams({
+    action: 'query', generator: 'search', gsrsearch: query, gsrlimit: String(Math.min(3, limit)), gsrnamespace: '0',
+    prop: 'extracts|info', exintro: '1', explaintext: '1', exchars: '500', exlimit: 'max', inprop: 'url', redirects: '1', format: 'json', formatversion: '2',
+  });
+  const response = await httpRequest(`https://${lang}.wikipedia.org/w/api.php?${params}`, { timeoutMs: 6000 });
+  if (!response.ok) throw new WebError(`HTTP ${response.status}`);
+  const pages = safeJson(response.text)?.query?.pages;
+  const list = Array.isArray(pages) ? pages : Object.values(pages || {});
+  return list.filter((page) => page && page.title && page.extract)
+    .sort((a, b) => (a.index ?? 99) - (b.index ?? 99))
+    .map((page) => ({ title: clip(`${page.title} (Wikipedia)`, 220), source: `${lang}.wikipedia.org`, snippet: clip(page.extract, 420), url: clip(page.fullurl || `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(String(page.title).replace(/ /g, '_'))}`, 300), kind: 'encyclopedia' }));
+}
+
+// Questions about a person, place or thing ("who is ...", "tell me about ...", a plain name) are the ones Wikipedia helps with.
+const ENTITY_QUESTION = /^(?:who(?:'s| is| was| are)|what(?:'s| is| was| are)|where(?:'s| is)|tell me about|about|define|meaning of|biography of|history of)\b/i;
+export function looksLikeEntity(query) {
+  const q = String(query || '').trim().replace(/[?!.]+$/g, '');
+  if (!q) return false;
+  if (ENTITY_QUESTION.test(q)) return true;
+  const words = q.split(/\s+/);
+  return words.length <= 5 && !/\d/.test(q) && words.filter((word) => /^[A-Zऀ-ॿ]/.test(word)).length >= Math.min(2, words.length);
+}
+
+// Takes the filler out of a spoken question so Wikipedia and the search engines get the real subject:
+// "you know about Madhu Priya?" -> "Madhu Priya".
+export function cleanQuery(query) {
+  let q = String(query || '').replace(/\s+/g, ' ').trim().replace(/[?!.]+$/g, '');
+  q = q.replace(/^(?:hey |ok |okay )?(?:apex[, ]+)?(?:(?:can|could|would|will) you )?(?:please )?/i, '')
+    .replace(/^(?:do )?you (?:know|have (?:any )?(?:info|information|details))(?: anything)? (?:about|on|of)\s+/i, '')
+    .replace(/^(?:tell me|let me know|give me (?:some )?(?:info|information|details))(?: more)? (?:about|on|of)\s+/i, '')
+    .replace(/^(?:search|look up|find|google)(?: for| up)?\s+/i, '');
+  return q.trim() || String(query || '').trim();
+}
+
+// ---- Reading the top pages --------------------------------------------------------------------------------------
+// Only public web addresses are ever opened: no localhost, no private network ranges (the address comes from a search result).
+export function isPrivateAddress(address) {
+  const ip = String(address || '').toLowerCase().replace(/^\[|\]$/g, '');
+  if (net.isIPv4(ip)) {
+    const [a, b] = ip.split('.').map(Number);
+    return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
+  }
+  if (net.isIPv6(ip)) {
+    if (ip === '::1' || ip === '::') return true;
+    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(ip);
+    if (mapped) return isPrivateAddress(mapped[1]);
+    return /^f[cd]/.test(ip) || /^fe[89ab]/.test(ip);
+  }
+  return true; // not an address at all
+}
+async function isPublicUrl(raw) {
+  let url;
+  try { url = new URL(raw); } catch { return false; }
+  if (!/^https?:$/.test(url.protocol) || url.username || url.password || (url.port && !['80', '443'].includes(url.port))) return false;
+  const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) return false;
+  if (net.isIP(host)) return !isPrivateAddress(host);
+  try {
+    const records = await dns.lookup(host, { all: true });
+    return records.length > 0 && records.every((record) => !isPrivateAddress(record.address));
+  } catch { return false; }
+}
+
+// A short plain-text excerpt of a web page: its description plus the first real paragraphs.
+export function extractExcerpt(html, max = 600) {
+  const source = String(html || '').replace(/<(script|style|noscript|svg|nav|header|footer|aside|form)\b[\s\S]*?<\/\1>/gi, ' ');
+  const meta = (name) => {
+    const tag = new RegExp(`<meta\\b[^>]*(?:name|property)=["']${name}["'][^>]*>`, 'i').exec(source)?.[0];
+    return tag ? decodeEntities(/\bcontent=["']([^"']*)["']/i.exec(tag)?.[1] || '') : '';
+  };
+  const parts = [];
+  const description = clip(meta('description') || meta('og:description'), 300);
+  if (description.length >= 40) parts.push(description);
+  const paragraphPattern = /<p\b[^>]*>([\s\S]*?)<\/p>/gi;
+  let match; let used = 0;
+  while ((match = paragraphPattern.exec(source)) && used < 3) {
+    const text = stripTags(match[1]);
+    if (text.length < 60 || /^(?:cookie|we use cookies|accept|sign in|subscribe|copyright)/i.test(text)) continue;
+    if (description && description.toLowerCase().includes(text.slice(0, 60).toLowerCase())) continue;
+    parts.push(text); used += 1;
+  }
+  return clip(parts.join(' '), max);
+}
+async function pageExcerpt(url) {
+  if (!(await isPublicUrl(url))) return '';
+  const response = await httpRequest(url, { timeoutMs: 4000, headers: { Accept: 'text/html,application/xhtml+xml' } });
+  if (!response.ok || !/<html|<p\b|<meta/i.test(response.text.slice(0, 5000))) return '';
+  return extractExcerpt(response.text);
+}
+// Adds a page excerpt to the first few web results (in parallel, never longer than ~5 seconds in total, never fails the search).
+async function addExcerpts(results, count = 2) {
+  const targets = results.filter((item) => item.url && item.kind !== 'encyclopedia' && !/\.wikipedia\.org$/.test(item.source || '')).slice(0, count);
+  await Promise.race([
+    Promise.allSettled(targets.map(async (item) => { const excerpt = await pageExcerpt(item.url); if (excerpt) item.excerpt = excerpt; })),
+    new Promise((resolve) => { setTimeout(resolve, 5200); }),
+  ]);
+}
+
+// The same page often comes back from several sources; keep the first copy.
+function dedupeResults(list) {
+  const seen = new Set();
+  return list.filter((item) => {
+    let key = String(item.title || '').toLowerCase();
+    try { const url = new URL(item.url); key = `${url.hostname.replace(/^www\./, '')}${url.pathname.replace(/\/+$/, '')}`; } catch { /* no address: compare titles */ }
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+// A shorter version of the question, tried when the full wording finds nothing.
+function simplerQuery(query) {
+  const words = String(query || '').replace(/["“”]/g, '').split(/\s+/).filter((word) => word.length > 2 && !/^(?:the|and|for|with|about|from|that|this|what|who|are|was|tell|know|please)$/i.test(word));
+  const shorter = words.slice(0, 5).join(' ');
+  return shorter && shorter.toLowerCase() !== String(query || '').toLowerCase() ? shorter : '';
+}
+
 async function runProviders(providers, args) {
   const failures = [];
   let answered = false;
@@ -218,9 +342,10 @@ async function runProviders(providers, args) {
 }
 
 export async function webSearch({ query, topic = 'general', timeRange = 'any', maxResults } = {}) {
-  const q = clip(query, 200);
-  if (!q) throw new WebError('Tell me what to search for.');
+  const asked = clip(query, 200);
+  if (!asked) throw new WebError('Tell me what to search for.');
   const kind = topic === 'news' ? 'news' : 'general';
+  const q = kind === 'general' ? cleanQuery(asked) : asked;
   const userRange = TIME_RANGES.includes(timeRange) ? timeRange : null;
   const generic = kind === 'news' && isGenericNews(q);
   const limit = Math.min(8, Math.max(1, Math.round(Number(maxResults)) || (kind === 'news' ? 6 : 5)));
@@ -239,20 +364,41 @@ export async function webSearch({ query, topic = 'general', timeRange = 'any', m
   const effectiveQuery = generic ? 'top news headlines today' : q;
   // News defaults to the last week; if that finds nothing, look again without the date limit.
   let range = userRange || (kind === 'news' && !generic ? 'week' : null);
+  // General questions also ask Wikipedia at the same time when they are about a person, place or thing.
+  const wantWiki = kind === 'general' && looksLikeEntity(effectiveQuery);
+  const wikiRun = wantWiki ? runProviders([['Wikipedia', wikipediaProvider]], { query: effectiveQuery, kind, range: null, limit, generic }) : Promise.resolve({ name: '', results: [], failures: [], answered: false });
   let outcome = await runProviders(providers, { query: effectiveQuery, kind, range, limit, generic });
   if (!outcome.results.length && outcome.answered && range && !userRange) {
     range = null;
     const again = await runProviders(providers, { query: effectiveQuery, kind, range, limit, generic });
     if (again.results.length) outcome = { ...again, failures: [...outcome.failures, ...again.failures] };
   }
-  if (!outcome.results.length && !outcome.answered) {
-    throw new WebError(`I couldn't reach any search service right now (${outcome.failures.join('; ') || 'no connection'}). Check the internet connection and try again.`);
+  // Still nothing: try a shorter version of the question once.
+  const shorter = !generic && !outcome.results.length ? simplerQuery(effectiveQuery) : '';
+  if (shorter) {
+    const again = await runProviders(providers, { query: shorter, kind, range: null, limit, generic });
+    if (again.results.length) outcome = { ...again, failures: [...outcome.failures, ...again.failures] };
+    else outcome = { ...outcome, answered: outcome.answered || again.answered, failures: [...outcome.failures, ...again.failures] };
   }
+  const wiki = await wikiRun;
+
+  let results = outcome.results;
+  let names = outcome.name ? [outcome.name] : [];
+  if (wiki.results.length) {
+    // "Who is ..." questions put the encyclopedia first; for other questions it follows the first web result.
+    const lead = ENTITY_QUESTION.test(effectiveQuery) || !results.length;
+    results = dedupeResults(lead ? [...wiki.results.slice(0, 2), ...results] : [...results.slice(0, 1), ...wiki.results.slice(0, 1), ...results.slice(1)]).slice(0, limit);
+    names = lead ? ['Wikipedia', ...names] : [...names, 'Wikipedia'];
+  }
+  if (!results.length && !outcome.answered && !wiki.answered) {
+    throw new WebError(`I couldn't reach any search service right now (${[...outcome.failures, ...wiki.failures].join('; ') || 'no connection'}). Check the internet connection and try again.`);
+  }
+  if (kind === 'general' && results.length) await addExcerpts(results, 2);
   const value = {
-    query: q, topic: kind, searched_with: outcome.name || undefined, retrieved_at: nowIst(),
+    query: asked, ...(q !== asked ? { searched_for: q } : {}), topic: kind, searched_with: names.join(' + ') || undefined, retrieved_at: nowIst(),
     ...(userRange ? { time_range: userRange } : {}),
-    results: outcome.results,
-    ...(outcome.results.length ? {} : { note: 'No results were found. Say so plainly; do not guess an answer.' }),
+    results: results.map(({ kind: resultKind, ...item }) => item),
+    ...(results.length ? {} : { note: 'No results were found. Say so plainly; do not guess an answer.' }),
   };
   cacheSet(cacheKey, value, 4 * 60 * 1000);
   return value;
@@ -400,7 +546,7 @@ export async function getWeather({ location } = {}) {
 const agoText = (hours) => (hours === undefined ? '' : hours < 1 ? ' · just now' : hours < 48 ? ` · ${hours} h ago` : ` · ${Math.round(hours / 24)} days ago`);
 export function formatSearchText(result) {
   if (!result.results.length) return `I searched for “${result.query}” but found nothing. Try different words.`;
-  const lines = result.results.map((item, i) => `${i + 1}. ${item.title}${item.source ? ` — ${item.source}` : ''}${agoText(item.hours_ago)}${item.snippet ? `\n   ${item.snippet}` : ''}`);
+  const lines = result.results.map((item, i) => `${i + 1}. ${item.title}${item.source ? ` — ${item.source}` : ''}${agoText(item.hours_ago)}${item.snippet || item.excerpt ? `\n   ${item.snippet || item.excerpt}` : ''}`);
   return `${result.topic === 'news' ? 'Here are the latest headlines' : 'Here is what I found'} (${result.searched_with}):\n\n${lines.join('\n')}`;
 }
 export function formatWeatherText(w) {

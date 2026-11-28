@@ -29,6 +29,14 @@ const SEARCH_DIRS = (() => {
       path.join(folder, 'models', 'piper'), path.join(folder, 'apex', 'backend', 'models', 'piper'),
       path.join(folder, 'backend', 'models', 'piper'), path.join(folder, 'models'), path.join(folder, 'piper'),
     );
+    // Also look inside the folders next to this one, e.g. "D:\\Users\\Public\\APEX - An AI voice assistant\\apex\\backend\\models\\piper".
+    try {
+      for (const entry of fs.readdirSync(folder, { withFileTypes: true }).slice(0, 60)) {
+        if (!entry.isDirectory() || entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+        const child = path.join(folder, entry.name);
+        dirs.push(path.join(child, 'apex', 'backend', 'models', 'piper'), path.join(child, 'backend', 'models', 'piper'), path.join(child, 'models', 'piper'));
+      }
+    } catch { /* unreadable folder */ }
     const parent = path.dirname(folder);
     if (parent === folder) break;
     folder = parent;
@@ -226,7 +234,7 @@ async function speakOnce(text, gender) {
     const voice = resolveVoice(item.lang, gender);
     if (!voice) {
       const wanted = VOICES[normalizeGender(gender)][item.lang === 'hi' ? 'hi' : 'en'];
-      throw Object.assign(fail(`The Piper voice "${wanted}" is not installed yet.`), { voiceMissing: true });
+      throw Object.assign(fail(`The Piper voice "${wanted}" is not installed on the computer that runs APEX yet.`), { voiceMissing: true });
     }
     return { text: item.text, voice, model: findVoiceFile(voice) };
   });

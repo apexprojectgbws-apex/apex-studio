@@ -73,6 +73,9 @@ const realFetch = globalThis.fetch;
 const calls = [];
 let handler = () => new Response('not stubbed', { status: 599 });
 globalThis.fetch = async (url, init = {}) => { calls.push({ url: String(url), init }); return handler(String(url), init); };
+// No real DNS in the offline tests: every host name "resolves" to a public address, so only IP-address checks matter.
+const dnsModule = (await import('node:dns/promises')).default;
+dnsModule.lookup = async () => [{ address: '93.184.216.34', family: 4 }];
 const reply = (body, status = 200, type = 'application/json') => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { 'Content-Type': type } });
 const hoursAgo = (h) => new Date(Date.now() - h * 3600000).toUTCString();
 
@@ -191,9 +194,74 @@ await test('webSearch: general search posts a form to DuckDuckGo', async () => {
   reset();
   const r = await web.webSearch({ query: 'who is the prime minister of India', topic: 'general' });
   assert.equal(r.searched_with, 'DuckDuckGo');
-  assert.equal(calls[0].init.method, 'POST');
-  assert.match(String(calls[0].init.body), /q=who\+is\+the\+prime\+minister\+of\+India/);
-  assert.match(String(calls[0].init.body), /kl=in-en/);
+  const ddg = calls.find((call) => call.url.includes('html.duckduckgo.com'));
+  assert.equal(ddg.init.method, 'POST');
+  assert.match(String(ddg.init.body), /q=who\+is\+the\+prime\+minister\+of\+India/);
+  assert.match(String(ddg.init.body), /kl=in-en/);
+});
+await test('cleanQuery removes spoken filler and keeps the subject', () => {
+  assert.equal(web.cleanQuery('You know about Madhu Priya?'), 'Madhu Priya');
+  assert.equal(web.cleanQuery('tell me about Gyan Bharti World School'), 'Gyan Bharti World School');
+  assert.equal(web.cleanQuery('Can you please search for Nvidia stock price'), 'Nvidia stock price');
+  assert.equal(web.cleanQuery('latest cricket score'), 'latest cricket score');
+});
+await test('looksLikeEntity: names and "who is" questions yes, plain facts no', () => {
+  for (const q of ['Madhu Priya', 'who is Sundar Pichai', 'Gyan Bharti World School', 'tell me about Gaya']) assert.ok(web.looksLikeEntity(q), q);
+  for (const q of ['india vs australia score today', 'bitcoin price 2026', 'weather tomorrow']) assert.ok(!web.looksLikeEntity(q), q);
+});
+await test('isPrivateAddress blocks local and private network addresses only', () => {
+  for (const a of ['127.0.0.1', '10.1.2.3', '192.168.0.9', '172.20.0.1', '169.254.169.254', '::1', 'fd00::1', '::ffff:10.0.0.1', '0.0.0.0']) assert.ok(web.isPrivateAddress(a), a);
+  for (const a of ['8.8.8.8', '93.184.216.34', '2606:4700:4700::1111']) assert.ok(!web.isPrivateAddress(a), a);
+});
+await test('extractExcerpt: description plus first real paragraphs, no scripts or menus', () => {
+  const html = '<html><head><meta name="description" content="Gyan Bharti World School is a CBSE school in Gaya, Bihar."><script>var x=1;</script></head><body><nav><p>Home About Contact us today for more information on admissions</p></nav><p>Hi</p><p>The school offers classes from nursery to class twelve with science, commerce and arts streams.</p></body></html>';
+  const text = web.extractExcerpt(html);
+  assert.match(text, /CBSE school in Gaya/);
+  assert.match(text, /nursery to class twelve/);
+  assert.doesNotMatch(text, /var x|Home About/);
+});
+await test('webSearch: "who is" questions add Wikipedia, put it first, and read the top page', async () => {
+  const wikiJson = { query: { pages: [
+    { pageid: 2, title: 'Gyan Bharti Model Residential Complex', index: 2, extract: 'A school in Bihar.', fullurl: 'https://en.wikipedia.org/wiki/Gyan_Bharti' },
+    { pageid: 1, title: 'Madhu Priya', index: 1, extract: 'Madhu Priya is an Indian singer.', fullurl: 'https://en.wikipedia.org/wiki/Madhu_Priya' },
+  ] } };
+  reset((url) => {
+    if (url.includes('wikipedia.org/w/api.php')) return reply(wikiJson);
+    if (url.includes('www.pmindia.gov.in')) return reply('<html><head><meta name="description" content="Official page of the Prime Minister of India with news and speeches."></head><body><p>The Prime Minister leads the Union Council of Ministers of India.</p></body></html>', 200, 'text/html');
+    return defaultHandler(url);
+  });
+  const r = await web.webSearch({ query: 'who is Madhu Priya', topic: 'general' });
+  assert.equal(r.searched_with, 'Wikipedia + DuckDuckGo');
+  assert.equal(r.results[0].title, 'Madhu Priya (Wikipedia)');
+  assert.equal(r.results[0].source, 'en.wikipedia.org');
+  assert.ok(r.results.every((item) => !('kind' in item)));
+  const gov = r.results.find((item) => item.url.includes('pmindia.gov.in'));
+  assert.match(gov?.excerpt || '', /Prime Minister leads/);
+});
+await test('webSearch: pages on private addresses are never opened', async () => {
+  const ddg = `<html><body><div class="result"><h2><a class="result__a" href="http://127.0.0.1:4374/secret">Local thing</a></h2><a class="result__snippet">local</a></div><div class="result"><h2><a class="result__a" href="http://192.168.1.5/admin">Router</a></h2><a class="result__snippet">router</a></div></body></html>`;
+  reset((url) => (url.includes('html.duckduckgo.com') ? reply(ddg, 200, 'text/html') : defaultHandler(url)));
+  const r = await web.webSearch({ query: 'local things', topic: 'general' });
+  assert.equal(r.results.length, 2);
+  assert.ok(r.results.every((item) => !item.excerpt));
+  assert.ok(!calls.some((call) => call.url.includes('127.0.0.1') || call.url.includes('192.168.1.5')));
+});
+await test('webSearch: when nothing is found, a shorter version of the question is tried', async () => {
+  let ddgCalls = 0;
+  reset((url, init) => {
+    if (url.includes('html.duckduckgo.com')) { ddgCalls += 1; return reply(/q=tell\+me\+about/.test(String(init.body)) || /Zzyzx\+Road\+history\+please/.test(String(init.body)) ? '<html><body></body></html>' : DDG_HTML, 200, 'text/html'); }
+    return defaultHandler(url);
+  });
+  const r = await web.webSearch({ query: 'Zzyzx Road history please everything', topic: 'general' });
+  assert.ok(r.results.length > 0, 'the shorter query should have found results');
+  assert.ok(ddgCalls >= 2);
+});
+await test('play_music tool returns the song for the browser to start', async () => {
+  const { executeTool, TOOL_DEFINITIONS } = await import('../src/tools.js');
+  assert.ok(TOOL_DEFINITIONS.some((tool) => tool.name === 'play_music' && tool.clientOnly));
+  const result = await executeTool('play_music', { query: '  latest   Bollywood hit songs ' });
+  assert.deepEqual([result.success, result.query], [true, 'latest Bollywood hit songs']);
+  await assert.rejects(() => executeTool('play_music', { query: ' ' }), /Tell me which song/);
 });
 await test('webSearch: falls back to Bing when DuckDuckGo is blocked', async () => {
   const bing = '<?xml version="1.0"?><rss><channel><item><title>Result One</title><link>https://www.example.org/one</link><description>First &amp; best</description></item></channel></rss>';
@@ -369,6 +437,50 @@ await test('assistant: searches, feeds the results back, and answers (and drops 
   const toolMessage = second.messages.find((m) => m.role === 'tool');
   assert.equal(toolMessage.tool_call_id, 'call_1');
   assert.match(toolMessage.content, /Nvidia posts record revenue/);
+});
+await test('assistant: instructions know the team and the school, and do not frame APEX as an exhibition helper', async () => {
+  reset((url) => (url.includes('api.groq.com') ? completion({ role: 'assistant', content: 'Hi! Nice to hear from you.' }) : defaultHandler(url)));
+  await assistant.chat({ messages: [{ role: 'user', content: 'who built you?' }], settings: {} });
+  const prompt = groqBodies()[0].messages[0].content;
+  for (const wanted of ['Krish', 'Web App Developer', 'Amit', 'Product Manager', 'Mifzal', 'Hardware Builder', 'Varenyam', 'Electrical Worker', 'Shlok', 'Web App and Hardware Tester',
+    'Madhu Priya is the Founder and Director', 'Gyan Bharti World School', 'Romit Kumar', 'Atri', 'play_music']) assert.ok(prompt.includes(wanted), `the instructions miss: ${wanted}`);
+  assert.match(prompt, /Do NOT steer conversations towards a science exhibition/);
+  assert.doesNotMatch(prompt, /user is building a school science-exhibition assistant/);
+  assert.match(prompt, /Never say that OpenAI/);
+  assert.match(prompt, /mention him ONLY when the user asks/);
+  assert.match(prompt, /Talk about Madhu Priya ONLY when the user asks about her/);
+  assert.match(prompt, /do NOT mention the school/);
+  assert.doesNotMatch(prompt, /70505|wheelchair/);
+  assert.doesNotMatch(prompt, /built by a student team at Gyan Bharti/);
+});
+await test('assistant: play_music is handed to the browser as an action, and old "I can\'t play music" replies are dropped', async () => {
+  let step = 0;
+  reset((url) => {
+    if (!url.includes('api.groq.com')) return defaultHandler(url);
+    step += 1;
+    return step === 1 ? completion(toolCall('m1', 'play_music', { query: 'latest Bollywood hit songs' })) : completion({ role: 'assistant', content: 'Playing some Bollywood hits for you.' });
+  });
+  const result = await assistant.chat({
+    messages: [
+      { role: 'user', content: 'play any Bollywood music' },
+      { role: 'assistant', content: 'I’m sorry, I can’t play music, but I can help you look up a Bollywood track.' },
+      { role: 'user', content: 'You can play music, just play any Bollywood music' },
+    ],
+    settings: {},
+  });
+  assert.deepEqual(result.toolsUsed, ['play_music']);
+  assert.deepEqual(result.actions, [{ type: 'play_music', query: 'latest Bollywood hit songs' }]);
+  const [first] = groqBodies();
+  assert.ok(first.tools.some((t) => t.function.name === 'play_music'));
+  assert.ok(!first.messages.some((m) => m.role === 'assistant' && /can.t play music/.test(m.content || '')), 'the old music refusal must not reach the model');
+});
+await test('transcribe: a looping "hello hello hello ..." is collapsed, real repeats and normal speech are kept', async () => {
+  const { collapseRepeats, cleanResult } = await import('../src/transcribe.js');
+  assert.equal(collapseRepeats('Hello, hello, hello, hello, hello, hello, hello, hello'), 'Hello,');
+  assert.equal(collapseRepeats('Hello hello hello'), 'Hello hello hello');
+  assert.equal(collapseRepeats('what is the weather in Delhi today'), 'what is the weather in Delhi today');
+  assert.equal(collapseRepeats('you are you are you are you are you are you are good'), 'you are good');
+  assert.equal(cleanResult({ language: 'english', text: 'ok', segments: [{ text: 'play music play music play music play music play music play music', avg_logprob: -0.3, no_speech_prob: 0.01, compression_ratio: 1.2 }] }).text, 'play music');
 });
 await test('assistant: a failing search is reported to the model, not thrown', async () => {
   let step = 0;

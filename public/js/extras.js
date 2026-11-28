@@ -280,11 +280,15 @@ export function initExtras(ctx) {
   const DEVANAGARI = /[ऀ-ॿ]/;
   const HI_PLAY_END = /\s+(?:(?:गाना|गाने|गीत|सॉन्ग|song)\s+)?(?:चलाओ|चला\s*दो|चलाइए|चलाइये|चला\s*दीजिए|चलाना|बजाओ|बजा\s*दो|बजाइए|सुनाओ|सुना\s*दो|सुनाइए|लगाओ|लगा\s*दो|लगाइए)$/;
   const GENERIC_SONG = /^(?:(?:some|a|any|one|random|good|nice|new|latest)\s+)*(?:music|song|songs|tune|tunes|track|tracks|gaana|gana)$/i;
-  function musicQuery(raw) {
+  const MUSIC_NOUN = /\b(?:music|songs?|tracks?|tunes?|gaana|gane|bollywood|hollywood|punjabi|lofi|lo-fi|playlist)\b/i;
+  const LEAD_FILLER = /^(?:(?:so|just|and|then|now|ok|okay|hey|well|please|pls|apex)[,\s]+)+/i;
+  function musicQueryOne(raw) {
     let t = String(raw || '').trim().replace(/^(hey|ok|okay)\s+apex[,!. ]*/i, '').replace(/[.!?।,]+$/g, '').trim();
-    t = t.replace(/^(?:(?:can|could|will|would)\s+you\s+)?(?:please\s+|pls\s+)?/i, '');
+    t = t.replace(/^(?:(?:can|could|will|would)\s+you\s+)?(?:please\s+|pls\s+)?/i, '').replace(LEAD_FILLER, '');
     let query = '';
-    const english = /^play\s+(?!(?:a\s+)?(?:game|quiz)\b)(.{2,})$/i.exec(t);
+    const english = /^play\s+(?!(?:a\s+)?(?:game|quiz)\b)(.{2,})$/i.exec(t)
+      // looser phrasings are only accepted when a music word is in the sentence ("playing any Bollywood music", "put on some songs")
+      || (MUSIC_NOUN.test(t) && (/^playing\s+(.{2,})$/i.exec(t) || /^(?:i\s+(?:want|wanna)\s+to\s+(?:hear|listen\s+to)|put\s+on|let(?:'|’)?s\s+(?:hear|listen\s+to))\s+(.{2,})$/i.exec(t)));
     if (english) query = english[1];
     else if (DEVANAGARI.test(t) || /\b(?:chalao|chala do|bajao|baja do|sunao|suna do)$/i.test(t)) {
       const hindi = HI_PLAY_END.exec(t) || /\s+(?:chalao|chala do|bajao|baja do|sunao|suna do)$/i.exec(t);
@@ -295,9 +299,15 @@ export function initExtras(ctx) {
     // "play me X", "play X please / on youtube / for me / now"
     query = query.replace(/^me\s+/i, '');
     for (let i = 0; i < 3; i += 1) query = query.replace(/\s+(?:please|pls|on\s+youtube|from\s+youtube|on\s+yt|for\s+me|right\s+now|now)$/i, '');
-    query = query.replace(/^(the\s+)?(song|music|track)\s+/i, '').replace(/^(?:गाना|गाने|गीत)\s+/, '').trim();
+    query = query.replace(/^(?:any|some)\s+(?=\S+\s+\S)/i, '').replace(/^(the\s+)?(song|music|track)\s+/i, '').replace(/^(?:गाना|गाने|गीत)\s+/, '').trim();
     if (GENERIC_SONG.test(query) || /^(?:(?:कुछ|कोई|एक|अच्छा|अच्छे|नया|नए|बढ़िया)\s*)+$/.test(query)) query = 'latest hit songs';
     return query.length >= 2 ? query : null;
+  }
+  // The request may be one of several sentences ("You can play music. So just play any Bollywood song."): the last one that asks for music wins.
+  function musicQuery(raw) {
+    const sentences = String(raw || '').trim().split(/(?<=[.!?।])\s+/).filter(Boolean);
+    for (let i = sentences.length - 1; i >= 0; i -= 1) { const query = musicQueryOne(sentences[i]); if (query) return query; }
+    return null;
   }
   // While the live voice screen listens, the music plays quietly so it does not drown out (or confuse) the microphone.
   let ducked = false; let volumeBefore = 100;
@@ -309,6 +319,13 @@ export function initExtras(ctx) {
     } catch { /* player not ready */ }
   }
   function duckMusic(on) { ducked = Boolean(on); applyDuck(); }
+  // The AI assistant asked for a song through its play_music tool: search YouTube and start the first result.
+  async function playMusicQuery(query) {
+    const q = String(query || '').trim();
+    if (!q) return { ok: false, text: 'No song was given.' };
+    if (x.music.configured === false) return { ok: false, text: 'YouTube search is not set up yet. Add YOUTUBE_API_KEY to the backend .env and restart, then try again.' };
+    try { return await searchMusic(q, { autoplay: true }); } catch (error) { return { ok: false, text: error?.message || 'Could not start the music.' }; }
+  }
   // Typed or spoken chat commands: "play <song>", "pause", "resume", "next song", "stop music" (also in Hindi).
   async function musicCommand(text, { live = false } = {}) {
     const t = String(text || '').trim().replace(/^(hey|ok|okay)\s+apex[,!. ]*/i, '').replace(/[.!?।,]+$/g, '').trim().replace(/\s+(?:please|pls)$/i, '');
@@ -499,7 +516,7 @@ export function initExtras(ctx) {
   return {
     renderers: { search: renderSearch, hardware: renderHardware, demo: renderDemo },
     mountSlots, voiceSettingsCard, backupCard, conversationButtons, openPresent,
-    musicCardHtml: '<article class="connection-card" id="xMusicCard"></article>', spotifyCardHtml: '<article class="connection-card" id="xMusicCard"></article>', musicCommand, duckMusic,
+    musicCardHtml: '<article class="connection-card" id="xMusicCard"></article>', spotifyCardHtml: '<article class="connection-card" id="xMusicCard"></article>', musicCommand, playMusicQuery, duckMusic,
     liveSlotHtml: '<section class="panel x-live" id="liveCardSlot" style="margin-bottom:17px"></section>',
     summarySlotHtml: '<section class="panel" id="xSummarySlot" style="margin-top:17px"></section>',
   };

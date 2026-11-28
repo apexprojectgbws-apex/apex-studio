@@ -1,7 +1,7 @@
 import { api } from './api.js';
-import { initExtras } from './extras.js?v=155';
-import { initLive } from './live.js?v=174';
-const PAGE_VERSION = '1.7.4'; // must match package.json; used to spot old/new files mixed together
+import { initExtras } from './extras.js?v=175';
+import { initLive } from './live.js?v=175';
+const PAGE_VERSION = '1.7.5'; // must match package.json; used to spot old/new files mixed together
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -594,7 +594,7 @@ async function renderXiaoZhiConversations() {
     const pageCount = Math.max(1, Math.ceil(result.total / pageSize));
     const firstShown = result.total ? (result.offset || 0) + 1 : 0;
     const lastShown = Math.min(result.total, (result.offset || 0) + ui.xiaozhiConversations.length);
-    MAIN.innerHTML = `<div class="page-head"><div><span class="eyebrow">VOICE / TRANSCRIPT ARCHIVE</span><h1 class="page-title">Voice conversations</h1><p class="page-subtitle">Transcripts are shown only when the voice server sends recognized user text and assistant reply text to Studio.</p></div><button class="button" data-action="refresh-xiaozhi-conversations">${svgIcon('refresh', 14)} Refresh</button></div><section class="panel xio-command-panel"><div class="panel-head"><div><h2 class="panel-title">Send a command to XiaoZhi</h2><span class="panel-meta">QUEUED FOR THE SELF-HOSTED GATEWAY</span></div></div><form id="xiaozhiCommandForm" class="panel-body"><div class="field"><label for="xiaozhiCommandDevice">Target device</label><select id="xiaozhiCommandDevice" name="deviceId" required>${(state().xiaozhiDevices || []).filter((item) => item && item.id).map((device) => `<option value="${escapeHtml(device.id)}">${escapeHtml(device.name || device.id)}</option>`).join('')}</select></div><div class="field"><label for="xiaozhiCommandText">Message</label><input id="xiaozhiCommandText" name="text" maxlength="1000" placeholder="Ask XiaoZhi something…" required /></div><button class="button primary" type="submit" ${(state().xiaozhiDevices || []).length ? '' : 'disabled'}>Queue command</button><p class="settings-footnote">Requires the gateway command worker described in the integration guide. Queued does not mean executed.</p></form></section><section class="xio-summary-strip"><div><strong>${result.total}</strong><span>CONVERSATIONS</span></div><div><strong>${result.retainedEvents}</strong><span>RETAINED EVENTS</span></div><div><strong>${ui.xiaozhiConversations.length}</strong><span>ON THIS PAGE</span></div></section><div class="xio-conversation-layout"><aside class="xio-conversation-list">${rows || `<div class="xio-empty">${svgIcon('assistant', 24)}<h3>No Voice conversations yet</h3><p>Once the voice server posts transcript events to <code>/api/ingest/events</code>, they will appear here.</p></div>`}</aside><section class="xio-conversation-detail">${renderXiaoZhiConversationDetail(selected)}</section></div><nav class="xio-pagination" aria-label="Conversation pages"><span>Showing ${firstShown}–${lastShown} of ${result.total}</span><div><button class="button" data-action="xiaozhi-conversations-prev" ${pageNumber <= 1 ? 'disabled' : ''}>Previous</button><span>Page ${pageNumber} of ${pageCount}</span><button class="button" data-action="xiaozhi-conversations-next" ${!result.hasMore ? 'disabled' : ''}>Next</button></div></nav>`;
+    MAIN.innerHTML = `<div class="page-head"><div><span class="eyebrow">VOICE / TRANSCRIPT ARCHIVE</span><h1 class="page-title">Voice conversations</h1><p class="page-subtitle">Transcripts are shown only when the voice server sends recognized user text and assistant reply text to Studio.</p></div><button class="button" data-action="refresh-xiaozhi-conversations">${svgIcon('refresh', 14)} Refresh</button></div><section class="xio-summary-strip"><div><strong>${result.total}</strong><span>CONVERSATIONS</span></div><div><strong>${result.retainedEvents}</strong><span>RETAINED EVENTS</span></div><div><strong>${ui.xiaozhiConversations.length}</strong><span>ON THIS PAGE</span></div></section><div class="xio-conversation-layout"><aside class="xio-conversation-list">${rows || `<div class="xio-empty">${svgIcon('assistant', 24)}<h3>No Voice conversations yet</h3><p>Once the voice server posts transcript events to <code>/api/ingest/events</code>, they will appear here.</p></div>`}</aside><section class="xio-conversation-detail">${renderXiaoZhiConversationDetail(selected)}</section></div><nav class="xio-pagination" aria-label="Conversation pages"><span>Showing ${firstShown}–${lastShown} of ${result.total}</span><div><button class="button" data-action="xiaozhi-conversations-prev" ${pageNumber <= 1 ? 'disabled' : ''}>Previous</button><span>Page ${pageNumber} of ${pageCount}</span><button class="button" data-action="xiaozhi-conversations-next" ${!result.hasMore ? 'disabled' : ''}>Next</button></div></nav>`;
   } catch (error) {
     if (ui.page !== 'conversations') return;
     MAIN.innerHTML = `${pageHead('conversations', `<button class="button" data-action="refresh-xiaozhi-conversations">${svgIcon('refresh', 14)} Retry</button>`)}<section class="panel"><div class="panel-body"><div class="empty-inline">${escapeHtml(error.message)}</div></div></section>`;
@@ -1034,6 +1034,11 @@ async function sendChat(text, { viaVoice = false, live = false, language = '' } 
     ui.chat.push({ id: crypto.randomUUID(), role: 'assistant', content: response.text, at: new Date().toISOString(), mode: response.mode, toolsUsed: response.toolsUsed || [] });
     saveChat();
     if (response.notice) notifyToast(response.notice, 'error', 7000);
+    const songRequest = (response.actions || []).find((action) => action?.type === 'play_music' && action.query);
+    if (songRequest) {
+      // The player is started from the page itself (YouTube needs the browser), so it begins right after the answer arrives.
+      void extras.playMusicQuery?.(songRequest.query).then((played) => { if (played && played.ok === false && played.text) notifyToast(played.text, 'error', 6500); });
+    }
     if (speakIt) void speakReply(response.text);
     outcome = { text: String(response.text || ''), error: false };
     if (live) liveDirty = true; else await refreshWorkspace({ quiet: true });
@@ -1092,21 +1097,6 @@ async function handleSubmit(event) {
   if (form.id === 'chatForm') {
     const field = $('#chatInput');
     if (field && !field.disabled) await sendChat(field.value);
-    return;
-  }
-  if (form.id === 'xiaozhiCommandForm') {
-    const data = new FormData(form);
-    const deviceId = String(data.get('deviceId') || '').trim();
-    const text = String(data.get('text') || '').trim();
-    if (!deviceId || !text) return notifyToast('Choose a device and enter a command.', 'error');
-    const button = $('button[type="submit"]', form);
-    markBusy(button, true, 'Queueing…');
-    try {
-      const result = await api.sendXiaoZhiCommand(deviceId, text);
-      $('#xiaozhiCommandText').value = '';
-      notifyToast(`Command queued for ${deviceId}. The gateway must still receive and execute it.`);
-    } catch (error) { notifyToast(error.message, 'error', 6500); }
-    finally { markBusy(button, false); }
     return;
   }
   if (!form.dataset.form) return;

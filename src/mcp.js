@@ -22,7 +22,9 @@ function toMcpTool({ name, description, parameters }) {
   delete schema.additionalProperties;
   return { name, description, inputSchema: schema };
 }
-export const mcpTools = () => TOOL_DEFINITIONS.map(toMcpTool);
+// Tools that only work inside the APEX web page (such as starting a song in its player) are not offered to MCP clients.
+const mcpDefinitions = () => TOOL_DEFINITIONS.filter((tool) => !tool.clientOnly);
+export const mcpTools = () => mcpDefinitions().map(toMcpTool);
 
 const ok = (id, result) => ({ jsonrpc: '2.0', id, result });
 const fail = (id, code, message) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
@@ -49,7 +51,7 @@ export async function handleMcpMessage(message) {
     case 'tools/list': return ok(id, { tools: mcpTools() });
     case 'tools/call': {
       const name = String(params.name || '');
-      if (!TOOL_DEFINITIONS.some((tool) => tool.name === name)) return fail(id, -32602, `Unknown tool: ${name}`);
+      if (!mcpDefinitions().some((tool) => tool.name === name)) return fail(id, -32602, `Unknown tool: ${name}`);
       const args = params.arguments && typeof params.arguments === 'object' && !Array.isArray(params.arguments) ? params.arguments : {};
       try {
         const output = await executeTool(name, args);

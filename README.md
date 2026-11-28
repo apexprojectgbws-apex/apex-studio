@@ -6,6 +6,8 @@ This is a working **first software milestone**, not a claim that the ESP32 voice
 
 ## What works in this version
 
+**New in 1.7.5:** friendlier assistant instructions (team and school facts, no exhibition framing), a `play_music` tool, better web search (Wikipedia and page excerpts), the XiaoZhi command card removed from Conversations, and fixes for the phone-screenshot errors; see `CHANGELOG-1.7.5.md`.
+
 **New in 1.7.4:** APEX Studio is now an MCP server (`/mcp`, plus `scripts/mcp-stdio.js` for Claude Desktop) so MCP apps can use its tasks, notes, reminders, weather, search and devices, and the assistant can list connected devices and send commands to a XiaoZhi device. Setup and safety notes: `docs/MCP.md`. Self-test: `npm run test:mcp`.
 
 **New in 1.7.3:** say "play <song>" (also in Hindi, e.g. "तुम ही हो गाना चलाओ") and APEX plays it from YouTube, also inside Live voice. Live voice: A round sound-bar button in the Assistant input bar opens a blurred, hands-free conversation with a sound-reactive particle sphere and live captions; see `CHANGELOG-1.7.0.md`.

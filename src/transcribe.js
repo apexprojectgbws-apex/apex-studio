@@ -72,6 +72,23 @@ async function runWhisper(model, { audio, type, extension, language = '', prompt
   }
 }
 
+// Whisper sometimes gets stuck on quiet or noisy audio and repeats one short phrase over and over
+// ("Hello, hello, hello, hello, hello, hello, ..."). A phrase of 1-4 words repeated 6+ times in a row is kept only once.
+export function collapseRepeats(text) {
+  const words = String(text || '').split(/\s+/).filter(Boolean);
+  const norm = (word) => word.toLowerCase().replace(/[^\p{L}\p{N}\u0900-\u097F]+/gu, '');
+  for (let size = 1; size <= 4; size += 1) {
+    for (let start = 0; start + size * 6 <= words.length; start += 1) {
+      const unit = words.slice(start, start + size).map(norm);
+      if (unit.some((word) => !word)) continue;
+      let count = 1;
+      while (start + (count + 1) * size <= words.length && words.slice(start + count * size, start + (count + 1) * size).every((word, i) => norm(word) === unit[i])) count += 1;
+      if (count >= 6) return collapseRepeats([...words.slice(0, start + size), ...words.slice(start + count * size)].join(' '));
+    }
+  }
+  return words.join(' ');
+}
+
 // Whisper invents words ("Thank you.", "Thanks for watching") on silence and noise. Segments it is not sure
 // are speech, and repeated-text loops, are dropped.
 export function cleanResult(data, prompt = '') {
@@ -93,7 +110,7 @@ export function cleanResult(data, prompt = '') {
     const text = String(data.text || '').trim();
     kept = text && !HALLUCINATION.test(text) ? [{ text, avg_logprob: -0.5 }] : [];
   }
-  let text = kept.map((segment) => String(segment.text || '').trim()).join(' ').replace(/\s+/g, ' ').trim();
+  let text = collapseRepeats(kept.map((segment) => String(segment.text || '').trim()).join(' ').replace(/\s+/g, ' ').trim());
   // The prompt only steers the script/vocabulary; if Whisper just repeats it, nothing was said.
   if (prompt && text && prompt.replace(/\s+/g, ' ').trim().toLowerCase().includes(text.toLowerCase()) && text.length > 8) text = '';
   const score = kept.length ? kept.reduce((sum, segment) => sum + Number(segment.avg_logprob ?? -0.5), 0) / kept.length : -3;

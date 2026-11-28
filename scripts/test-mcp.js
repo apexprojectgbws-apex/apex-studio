@@ -61,6 +61,7 @@ await test('tools/list shows the APEX tools with valid schemas, including the de
   for (const tool of result.tools) { assert.equal(tool.inputSchema.type, 'object'); assert.ok(tool.description.length > 10); assert.ok(!JSON.stringify(tool.inputSchema).includes('"null"'), `${tool.name} still has a null type`); }
   const task = result.tools.find((tool) => tool.name === 'create_task');
   assert.deepEqual(task.inputSchema.required, ['title', 'priority']); // "description" may be left out
+  assert.ok(!names.includes('play_music'), 'play_music only works inside the APEX web page, so MCP clients must not see it');
 });
 await test('calculate and get_current_time run through tools/call', async () => {
   assert.equal(text(await call(local.base, 'calculate', { expression: '(2+3)*4' })).result, 20);

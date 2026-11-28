@@ -4,8 +4,12 @@ import { listDevices, sendDeviceCommand } from './devices.js';
 
 export const TOOL_DEFINITIONS = [
   {
-    type: 'function', name: 'web_search', description: 'Search the internet for current or factual information: latest news and headlines, recent events, sports scores, prices, products, people, or anything that may have changed since your training. Use topic "news" for news. For general top headlines with no subject, use the query "top headlines". Always use this instead of saying you cannot look things up.',
+    type: 'function', name: 'web_search', description: 'Search the internet (web pages, Wikipedia and news) for current or factual information: latest news and headlines, recent events, sports scores, prices, products, schools, companies, places, and any real person. Use it BEFORE answering questions about specific real people or organisations, and for anything that may have changed since your training. Use topic "news" for news. For general top headlines with no subject, use the query "top headlines". Results may include a short page excerpt; answer only from what they say. Always use this instead of saying you cannot look things up.',
     parameters: { type: 'object', properties: { query: { type: 'string', description: 'Short search words, for example "Nvidia stock news" or "India vs Australia score"' }, topic: { type: 'string', enum: ['general', 'news'] }, time_range: { type: 'string', enum: ['any', 'day', 'week', 'month', 'year'], description: 'How recent the results must be. Use "day" for today, "week" for recent news, "any" when unsure.' } }, required: ['query', 'topic', 'time_range'], additionalProperties: false },
+  },
+  {
+    type: 'function', clientOnly: true, name: 'play_music', description: 'Play a song, an artist or a kind of music from YouTube in the APEX music player in the user’s browser. Use it whenever the user asks to play, put on or listen to music, a song, an artist or a genre. For a vague request such as "any Bollywood music", use "latest Bollywood hit songs".',
+    parameters: { type: 'object', properties: { query: { type: 'string', description: 'Song name, artist or genre to play, for example "Kesariya Arijit Singh" or "latest Bollywood hit songs"' } }, required: ['query'], additionalProperties: false },
   },
   {
     type: 'function', name: 'get_weather', description: 'Get the current weather and a 3-day forecast for a place. Pass an empty string to use the user’s own location.',
@@ -137,6 +141,12 @@ export async function executeTool(name, args = {}) {
     case 'get_current_time': {
       const date = new Intl.DateTimeFormat('en-IN', { dateStyle: 'full', timeStyle: 'long', timeZone: 'Asia/Kolkata' }).format(new Date());
       return { date, timezone: 'Asia/Kolkata' };
+    }
+    case 'play_music': {
+      const query = String(args.query || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+      if (query.length < 2) throw new Error('Tell me which song, artist or kind of music to play.');
+      logActivity('music', `Music requested: ${query}`);
+      return { success: true, query, status: 'Started in the APEX music player in the user’s browser. Tell the user briefly what is playing.' };
     }
     case 'list_devices': return { devices: listDevices() };
     case 'send_device_command': return sendDeviceCommand(args.device, args.command);

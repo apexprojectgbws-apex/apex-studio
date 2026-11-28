@@ -323,7 +323,8 @@ export function initLive(deps) {
   async function browserSpeak(session, my, text) {
     const alive = () => s === session && session.active && session.turn === my;
     if (/[\u0900-\u097F]/.test(text) && !(window.speechSynthesis?.getVoices?.() || []).some((voice) => /^hi/i.test(voice.lang))) {
-      warnVoice(session, `Hindi voice problem: ${session.lastVoiceError || 'the Piper Hindi voice did not answer'}. This browser has no Hindi voice either, so APEX cannot speak Hindi until the Piper Hindi voice is installed (see INSTALL.txt).`);
+      // Neither the Piper Hindi voice nor a browser Hindi voice exists: the reply stays on screen as text.
+      warnVoice(session, 'No Hindi voice is available on this device, so the Hindi reply is shown as text. Install a Hindi voice in the phone or browser settings, or install the Piper Hindi voice on the computer that runs APEX.');
       return;
     }
     const utterance = makeUtterance(text);
@@ -354,7 +355,8 @@ export function initLive(deps) {
       const buffer = await jobs[i];
       if (!alive()) return;
       if (!buffer) {
-        warnVoice(session, `Voice problem: ${session.lastVoiceError}. Using the browser voice instead.`);
+        // No error pop-up: the browser voice simply takes over (the reason is only written to the console).
+        if (!session.loggedVoice) { session.loggedVoice = true; console.info(`[APEX live] Piper voice unavailable (${session.lastVoiceError}); using the browser voice.`); }
         await browserSpeak(session, my, chunks.slice(i).join(' '));
         return;
       }

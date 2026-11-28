@@ -22,6 +22,14 @@ services:
         sync: false          # optional: free key from app.tavily.com for better web search (news and weather work without it)
       - key: APEX_DEFAULT_LOCATION
         sync: false          # recommended online: the city to use for "weather" when none is named, e.g. Jaipur, India
+      - key: GOOGLE_TTS_API_KEY
+        sync: false          # recommended: a male cloud voice (English + Hindi) so the browser voice is never used, see docs/CLOUD_VOICE.md
+      - key: AZURE_SPEECH_KEY
+        sync: false          # alternative to the Google key
+      - key: AZURE_SPEECH_REGION
+        sync: false          # e.g. centralindia (only with AZURE_SPEECH_KEY)
+      - key: ELEVENLABS_API_KEY
+        sync: false          # alternative: free account, small monthly allowance
       - key: APEX_ACCESS_USER
         value: apex
       - key: GROQ_MODEL

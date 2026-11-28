@@ -6,6 +6,12 @@ This is a working **first software milestone**, not a claim that the ESP32 voice
 
 ## What works in this version
 
+**New in 1.7.8:** minimal black-and-white start-up animation, cloud voices so a Render-hosted APEX speaks with a male Hindi/English voice and never the browser voice (see `docs/CLOUD_VOICE.md`).
+
+**New in 1.7.7:** a new, smoother start-up animation (a ring of sound bars rippling around the APEX mark, then a circular reveal); see `CHANGELOG-1.7.7.md`.
+
+**New in 1.7.6:** APEX now speaks in a male voice by default (including Hindi, with masculine Hindi grammar), sounds more natural, answers faster, and has a start-up animation plus a short unlock animation after the password; see `CHANGELOG-1.7.6.md`.
+
 **New in 1.7.5:** friendlier assistant instructions (team and school facts, no exhibition framing), a `play_music` tool, better web search (Wikipedia and page excerpts), the XiaoZhi command card removed from Conversations, and fixes for the phone-screenshot errors; see `CHANGELOG-1.7.5.md`.
 
 **New in 1.7.4:** APEX Studio is now an MCP server (`/mcp`, plus `scripts/mcp-stdio.js` for Claude Desktop) so MCP apps can use its tasks, notes, reminders, weather, search and devices, and the assistant can list connected devices and send commands to a XiaoZhi device. Setup and safety notes: `docs/MCP.md`. Self-test: `npm run test:mcp`.

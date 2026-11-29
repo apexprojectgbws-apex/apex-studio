@@ -10,7 +10,7 @@
   <meta name="color-scheme" content="light dark" />
   <meta name="theme-color" content="#f7f7f4" />
   <script>try { document.documentElement.dataset.theme = localStorage.getItem('apex-theme') || 'light'; } catch { document.documentElement.dataset.theme = 'light'; }</script>
-  <meta name="description" content="APEX Studio is a private workspace for your AI voice assistant: chat with APEX, manage tasks, reminders and notes, and review voice conversations." />
+  <meta name="description" content="APEX Studio is a private workspace for your AI voice assistant: chat with APEX, manage tasks, reminders and notes, and play music." />
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
   <meta name="author" content="APEX Studio" />
   <meta name="format-detection" content="telephone=no" />
@@ -19,13 +19,13 @@
   <meta property="og:site_name" content="APEX Studio" />
   <meta property="og:locale" content="en_US" />
   <meta property="og:title" content="APEX Studio — Personal AI Voice Assistant Workspace" />
-  <meta property="og:description" content="A private workspace for your AI voice assistant: chat, tasks, reminders, notes and voice conversations." />
+  <meta property="og:description" content="A private workspace for your AI voice assistant: chat, tasks, reminders, notes and music." />
   <meta name="twitter:card" content="summary" />
   <meta name="twitter:image:alt" content="APEX Studio logo" />
   <meta name="twitter:title" content="APEX Studio — Personal AI Voice Assistant Workspace" />
-  <meta name="twitter:description" content="A private workspace for your AI voice assistant: chat, tasks, reminders, notes and voice conversations." />
+  <meta name="twitter:description" content="A private workspace for your AI voice assistant: chat, tasks, reminders, notes and music." />
   <script>(function () { try { if (!/^https?:$/.test(location.protocol)) return; var origin = location.origin, url = origin + location.pathname.replace(/index\.html$/, ''), head = document.head, image = origin + '/assets/icons/icon-512.png'; function meta(attr, key, value) { var el = head.querySelector('meta[' + attr + '="' + key + '"]'); if (!el) { el = document.createElement('meta'); el.setAttribute(attr, key); head.appendChild(el); } el.setAttribute('content', value); } var link = head.querySelector('link[rel="canonical"]'); if (!link) { link = document.createElement('link'); link.rel = 'canonical'; head.appendChild(link); } link.href = url; meta('property', 'og:url', url); meta('property', 'og:image', image); meta('property', 'og:image:width', '512'); meta('property', 'og:image:height', '512'); meta('property', 'og:image:alt', 'APEX Studio logo'); meta('name', 'twitter:image', image); } catch (e) { /* social tags are optional */ } })();</script>
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"APEX Studio","alternateName":"APEX","description":"A private workspace for your AI voice assistant: chat with APEX, manage tasks, reminders and notes, and review voice conversations.","applicationCategory":"ProductivityApplication","operatingSystem":"Any","browserRequirements":"Requires JavaScript","inLanguage":"en","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"featureList":["AI assistant chat","Tasks, reminders and notes","Voice conversation transcripts","Voice metrics","Device management"]}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"APEX Studio","alternateName":"APEX","description":"A private workspace for your AI voice assistant: chat with APEX, manage tasks, reminders and notes, and play music.","applicationCategory":"ProductivityApplication","operatingSystem":"Any","browserRequirements":"Requires JavaScript","inLanguage":"en","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"featureList":["AI assistant chat","Tasks, reminders and notes","Music search and playback","Device management"]}</script>
   <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
   <link rel="apple-touch-icon" href="/assets/icons/apple-touch-icon.png" />
   <meta name="mobile-web-app-capable" content="yes" />
@@ -37,7 +37,7 @@
   <link rel="icon" href="/assets/apex-mark.svg" type="image/svg+xml" />
   <link rel="icon" href="/assets/icons/icon-192.png" type="image/png" sizes="192x192" />
   <link rel="preload" href="/assets/fonts/Syne-VariableFont_wght.ttf" as="font" type="font/ttf" crossorigin />
-  <link rel="stylesheet" href="/css/app.css?v=20261128-v178-001" />
+  <link rel="stylesheet" href="/css/app.css?v=20261129-v180-002" />
   <style id="apexSplashStyle">
     #apexSplash{position:fixed;inset:0;z-index:20000;display:grid;place-items:center;background:#000;color:#fff;overflow:hidden}
     #apexSplash .sp-stage{display:grid;justify-items:center;gap:22px;padding:24px;text-align:center}
@@ -88,7 +88,6 @@
       <nav class="primary-nav" id="primaryNav" aria-label="Workspace">
         <a class="nav-item active" href="#overview" data-page="overview" aria-current="page"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.4"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.4"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.4"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.4"/></svg></span><span>Overview</span><span class="nav-key" aria-hidden="true">01</span></a>
         <a class="nav-item" href="#assistant" data-page="assistant"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.5 13.8 9l5.7-1.8-3.6 4.8 4.6 3-5.8.2L13.5 21 11 15.7l-5.2 2.8 2.5-5.3-4.8-3.5 5.8.3Z"/></svg></span><span>Assistant</span><span class="nav-key" aria-hidden="true">02</span></a>
-        <a class="nav-item" href="#conversations" data-page="conversations"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5.5h16v11H9l-5 3v-14Z"/><path d="M8 9h8M8 13h5"/></svg></span><span>Conversations</span><span class="nav-key" aria-hidden="true">03</span></a>
         <a class="nav-item" href="#tasks" data-page="tasks"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 6 .8.8 1.6-1.7M3.5 12l.8.8 1.6-1.7M3.5 18l.8.8 1.6-1.7"/></svg></span><span>Tasks</span><span class="nav-count" id="sidebarTaskCount" title="Open tasks">0</span></a>
         <a class="nav-item" href="#reminders" data-page="reminders"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg></span><span>Reminders</span><span class="nav-key" aria-hidden="true">05</span></a>
         <a class="nav-item" href="#notes" data-page="notes"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4.5h14v19H5z"/><path d="M8.5 8h7M8.5 12h7M8.5 16h5"/></svg></span><span>Memory & notes</span><span class="nav-key" aria-hidden="true">07</span></a>
@@ -97,7 +96,6 @@
       <div class="nav-divider"></div>
       <div class="workspace-label" aria-hidden="true">SYSTEM</div>
       <nav class="primary-nav" aria-label="System">
-        <a class="nav-item" href="#metrics" data-page="metrics"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 19V5M4 19h17"/><path d="m7 15 4-4 3 2 6-7"/></svg></span><span>Metrics</span><span class="nav-key" aria-hidden="true">08</span></a>
         <a class="nav-item" href="#devices" data-page="devices"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="6" y="2.8" width="12" height="18.4" rx="2"/><path d="M10 6h4M10.5 18h3"/></svg></span><span>Devices</span><span class="nav-key" aria-hidden="true">09</span></a>
         <a class="nav-item" href="#hardware" data-page="hardware"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/></svg></span><span>Hardware</span><span class="nav-key" aria-hidden="true">13</span></a>
         <a class="nav-item" href="#demo" data-page="demo"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5Z"/></svg></span><span>Demo</span><span class="nav-key" aria-hidden="true">14</span></a>
@@ -127,7 +125,7 @@
         </div>
       </header>
       <main id="mainContent" tabindex="-1"><noscript><h1>APEX Studio</h1><p>APEX Studio needs JavaScript enabled to run.</p></noscript>
-        <div class="sr-only"><h1>APEX Studio: personal AI voice assistant workspace</h1><p>APEX Studio is a private workspace for your AI voice assistant. Chat with APEX, manage tasks, reminders and notes, review voice conversations and metrics, and manage your connected devices.</p><ul><li><a href="#assistant">Assistant</a></li><li><a href="#conversations">Voice conversations</a></li><li><a href="#tasks">Tasks</a></li><li><a href="#reminders">Reminders</a></li><li><a href="#notes">Memory and notes</a></li><li><a href="#metrics">Voice metrics</a></li><li><a href="#devices">Devices</a></li><li><a href="#connections">Connections</a></li><li><a href="#settings">Settings</a></li></ul></div>
+        <div class="sr-only"><h1>APEX Studio: personal AI voice assistant workspace</h1><p>APEX Studio is a private workspace for your AI voice assistant. Chat with APEX, manage tasks, reminders and notes, play music, and manage your signed-in devices.</p><ul><li><a href="#assistant">Assistant</a></li><li><a href="#tasks">Tasks</a></li><li><a href="#reminders">Reminders</a></li><li><a href="#notes">Memory and notes</a></li><li><a href="#devices">Devices</a></li><li><a href="#connections">Connections</a></li><li><a href="#settings">Settings</a></li></ul></div>
         <div class="loading-state" role="status"><div class="loading-mark">A</div><span>Starting APEX Studio…</span></div>
       </main>
       <footer class="app-footer"><span>APEX STUDIO <span class="footer-separator">/</span> PERSONAL AI WORKSPACE</span><nav class="footer-links" aria-label="Legal and policies"><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Service</a><a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener noreferrer">YouTube Terms of Service</a></nav><span>BUILT TO LEARN. BUILT TO DO.</span></footer>
@@ -152,6 +150,6 @@
     if (window.ResizeObserver) { var ro = new ResizeObserver(queue); ro.observe(box); if (box.firstElementChild) ro.observe(box.firstElementChild); }
     queue(); setTimeout(queue, 300); })();</script>
   <script src="/config.js"></script>
-  <script type="module" src="/js/app.js?v=20261128-v178-001"></script>
+  <script type="module" src="/js/app.js?v=20261129-v180-002"></script>
 </body>
 </html>

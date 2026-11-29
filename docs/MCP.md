@@ -1,9 +1,6 @@
-# APEX Studio as an MCP server, and the device agent
+# APEX Studio as an MCP server
 
-Two small features, both built into APEX Studio:
-
-1. **MCP server.** Claude Desktop, Cursor, Claude Code and any other MCP app can use APEX's tools: tasks, reminders, notes, saved memories, weather, web search, time, calculator, and connected devices.
-2. **Device agent.** The APEX assistant itself can list connected devices and send a command to a XiaoZhi device ("tell the lab unit to say hello").
+Claude Desktop, Cursor, Claude Code and any other MCP app can use APEX's tools: tasks, reminders, notes, saved memories, weather, web search, time, calculator, and the list of signed-in devices.
 
 ## The tools
 
@@ -15,8 +12,7 @@ Two small features, both built into APEX Studio:
 | `save_memory`, `list_memories`, `forget_memory` | Saved memories (memory must be on in Settings) |
 | `get_weather`, `find_place`, `get_my_location`, `web_search` | Live information |
 | `get_current_time`, `calculate` | Time and arithmetic |
-| `list_devices` | Every connected device, and which ones can receive commands |
-| `send_device_command` | Queue a plain-words command for a XiaoZhi device |
+| `list_devices` | The browsers signed in to APEX Studio |
 
 Everything an MCP app does shows up in APEX Studio (Tasks, Notes, Activity) because it uses the same data.
 
@@ -67,19 +63,6 @@ Invoke-RestMethod -Uri http://127.0.0.1:4173/mcp -Method Post -ContentType 'appl
 ```
 
 You should see the list of tools. The self-test `npm run test:mcp` checks all of this automatically.
-
-## Device agent: sending commands to your ESP32
-
-A device can receive commands only if it has its **own token** (`APEX_VOICE_DEVICE_TOKENS` in `.env`, written `device-id:token`, with a token of at least 24 characters; this is the same setting the XiaoZhi bridge uses, see `XIAOZHI_STUDIO_BRIDGE.md`). The flow:
-
-1. You (or an MCP app) say: "Tell esp32-s3-lab-unit-01 to say good morning."
-2. `send_device_command` puts the command in a queue for that device (valid for 5 minutes).
-3. Your self-hosted XiaoZhi gateway (the program that talks to the device) asks `GET /api/xiaozhi/device/commands/next` with the device's token, runs the text through its normal conversation path, and reports back with `POST /api/xiaozhi/device/commands/ack`.
-4. The result shows in the command history: `GET /api/xiaozhi/commands?deviceId=...`.
-
-APEX only queues the command. Something must poll `/next` for that device: the self-hosted XiaoZhi gateway with the helper in `integrations/xiaozhi_studio_client.py` (`fetch_command()` and `acknowledge_command()`). The cloud xiaozhi.me service and the stock firmware do not poll by themselves. Steps are in `XIAOZHI_STUDIO_BRIDGE.md` (section 9) and `XIAOZHI_GATEWAY_ADAPTER.md`. If no device has a token yet, `send_device_command` says so instead of pretending.
-
-Browsers signed in to APEX Studio (the Devices page) appear in `list_devices` too, but they cannot receive commands.
 
 ## Safety notes
 

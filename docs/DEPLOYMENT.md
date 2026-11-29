@@ -97,7 +97,7 @@ set APEX_VERIFY_PASSWORD=your-password
 node scripts/verify.js
 ```
 
-The verifier signs in through APEX's real browser-session login, then checks the protected Conversations and all four Metrics API ranges. It is read-only and does not add test conversations to the live database. Before deployment, run `npm run test:xiaozhi` locally for the full ingest/authentication/persistence integration suite. After each deployment, rerun the remote verifier against the live URL.
+The verifier signs in through APEX's real browser-session login, then checks the protected API routes (health, workspace data, search, music status) and the served web files. It is read-only and does not change the live database. Before deployment, run `npm run test:web` and `npm run test:mcp` locally. After each deployment, rerun the remote verifier against the live URL.
 
 ## Things to know about the free plan
 

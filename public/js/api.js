@@ -84,11 +84,6 @@ export const api = {
   ackInstall: () => request('/api/install-request/ack', { method: 'POST', body: '{}' }),
   logout: async () => { try { await request('/api/auth/logout', { method: 'POST', body: '{}' }); } finally { saveToken(''); } },
   health: () => request('/api/health'),
-  xiaozhiStatus: () => request('/api/xiaozhi/status'),
-  xiaozhiConversations: (offset = 0) => request(`/api/xiaozhi/conversations?limit=50&offset=${Math.max(0, Number(offset) || 0)}`),
-  xiaozhiMetrics: (range = '7d') => request(`/api/xiaozhi/metrics?range=${encodeURIComponent(range)}`),
-  xiaozhiMemories: () => request('/api/xiaozhi/memories'),
-  sendXiaoZhiCommand: (deviceId, text) => request('/api/xiaozhi/commands', json('POST', { deviceId, text })),
   state: () => request('/api/state'),
   chat: (messages, { voice = false, language = '' } = {}) => request('/api/chat', json('POST', { messages, voice, language })),
   // Spoken reply: returns a WAV Blob made by Piper on the server.

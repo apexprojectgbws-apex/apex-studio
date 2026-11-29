@@ -1,8 +1,6 @@
-// APEX Studio extras: live voice status, presentation mode, search, hardware checklist,
-// demo script + fallback recording, daily summary, voice settings, backup restore, YouTube music,
-// and conversation export. Wired into app.js through initExtras().
+// APEX Studio extras: search, hardware checklist, demo script + fallback recording, daily summary,
+// backup restore and YouTube music. Wired into app.js through initExtras().
 const REC_KEY = 'apex-demo-recording';
-const STATE_LABEL = { listening: 'LISTENING', thinking: 'THINKING', speaking: 'SPEAKING', idle: 'IDLE', offline: 'NO RECENT EVENTS', error: 'ERROR' };
 const SAMPLE_RECORDING = {
   title: 'Built-in sample conversation',
   messages: [
@@ -16,45 +14,27 @@ const SAMPLE_RECORDING = {
 };
 
 export function initExtras(ctx) {
-  const { ui, MAIN, api, escapeHtml: esc, svgIcon, notifyToast, askConfirm, formatRelative, formatDate, pageHead, setPage, state, refreshWorkspace, showModal, brandText } = ctx;
-  const x = { search: { q: '', results: null, loading: false }, live: null, summary: null, summaryBusy: false, music: { configured: null, q: '', items: [], index: -1, loading: false, error: '', title: '' }, restoreMode: 'merge', playId: 0, present: null };
+  const { ui, MAIN, api, escapeHtml: esc, svgIcon, notifyToast, askConfirm, formatRelative, formatDate, pageHead, setPage, state, refreshWorkspace, showModal } = ctx;
+  const x = { search: { q: '', results: null, loading: false }, summary: null, summaryBusy: false, music: { configured: null, q: '', items: [], index: -1, loading: false, error: '', title: '' }, restoreMode: 'merge', playId: 0 };
   const send = (path, method, body) => api.request(path, { method, body: JSON.stringify(body ?? {}) });
-  const ms = (value) => (Number.isFinite(value) ? (value >= 1000 ? `${(value / 1000).toFixed(2)} s` : `${Math.round(value)} ms`) : '—');
   const sleep = (time) => new Promise((resolve) => setTimeout(resolve, time));
-
-  // ---- Live voice status -------------------------------------------------------
-  function liveCardHtml(live) {
-    const head = `<div class="panel-head"><div><h2 class="panel-title">Live voice status</h2><span class="panel-meta">UPDATES EVERY 5 SECONDS</span></div><button class="button small" data-x="present-open">Presentation mode ${svgIcon('upright', 13)}</button></div>`;
-    let body;
-    if (!live) body = '<div class="empty-inline">Checking voice devices…</div>';
-    else if (!live.devices.length) body = '<div class="empty-inline">No voice device has reported yet. When the voice server posts its first event, the device appears here.</div>';
-    else body = `<div class="x-live-list">${live.devices.map((d) => `<div class="x-live-row"><span class="x-dot ${esc(d.state)}" aria-hidden="true"></span><div class="x-live-main"><strong>${esc(brandText(d.name))}</strong><small>${esc(STATE_LABEL[d.state] || d.state)} · last event ${esc(formatRelative(d.lastEventAt))}${Number.isFinite(d.lastLatencyMs) ? ` · last response ${esc(ms(d.lastLatencyMs))}` : ''}</small>${d.lastUserText ? `<p class="x-live-said"><b>You</b> ${esc(d.lastUserText)}</p>` : ''}${d.lastAssistantText ? `<p class="x-live-said"><b>APEX</b> ${esc(d.lastAssistantText)}</p>` : ''}</div></div>`).join('')}</div>`;
-    return `${head}<div class="panel-body">${body}<p class="settings-footnote">Status is inferred from the events your voice server sends. A device that is quiet shows as idle, then "no recent events" after 10 minutes.</p></div>`;
-  }
-  async function fetchLive() {
-    try { x.live = await api.request('/api/voice/live'); } catch { return; }
-    const slot = MAIN.querySelector('#liveCardSlot');
-    if (slot) slot.innerHTML = liveCardHtml(x.live);
-    if (x.present) paintPresent();
-  }
-  setInterval(() => { if (document.visibilityState === 'visible' && MAIN.querySelector('#liveCardSlot') && !x.present) void fetchLive(); }, 5000);
 
   // ---- Daily summary --------------------------------------------------------------
   function summaryHtml() {
     const s = x.summary;
-    return `<div class="panel-head"><div><h2 class="panel-title">Daily summary</h2><span class="panel-meta">LAST 24 HOURS</span></div><div class="button-row">${s ? '<button class="button small" data-x="summary-download">Download .txt</button>' : ''}<button class="button small primary" data-x="summary" ${x.summaryBusy ? 'disabled' : ''}>${x.summaryBusy ? 'Writing…' : s ? 'Write again' : 'Write today’s summary'}</button></div></div><div class="panel-body">${s ? `<p class="x-summary">${esc(s.text).replace(/\n/g, '<br>')}</p><p class="settings-footnote">${s.mode === 'ai' ? 'Written by the AI model from your activity.' : 'Built from your activity without AI.'}${s.note ? ` AI was unavailable: ${esc(s.note)}` : ''}</p>` : '<div class="empty-inline">Press the button to summarise voice messages, tasks and hardware progress from the last 24 hours.</div>'}</div>`;
+    return `<div class="panel-head"><div><h2 class="panel-title">Daily summary</h2><span class="panel-meta">LAST 24 HOURS</span></div><div class="button-row">${s ? '<button class="button small" data-x="summary-download">Download .txt</button>' : ''}<button class="button small primary" data-x="summary" ${x.summaryBusy ? 'disabled' : ''}>${x.summaryBusy ? 'Writing…' : s ? 'Write again' : 'Write today’s summary'}</button></div></div><div class="panel-body">${s ? `<p class="x-summary">${esc(s.text).replace(/\n/g, '<br>')}</p><p class="settings-footnote">${s.mode === 'ai' ? 'Written by the AI model from your activity.' : 'Built from your activity without AI.'}${s.note ? ` AI was unavailable: ${esc(s.note)}` : ''}</p>` : '<div class="empty-inline">Press the button to summarise tasks and hardware progress from the last 24 hours.</div>'}</div>`;
   }
   function paintSummary() { const slot = MAIN.querySelector('#xSummarySlot'); if (slot) slot.innerHTML = summaryHtml(); }
 
   // ---- Search ---------------------------------------------------------------------------
-  const TYPE_LABEL = { task: 'TASK', reminder: 'REMINDER', note: 'NOTE', memory: 'MEMORY', voice: 'VOICE' };
+  const TYPE_LABEL = { task: 'TASK', reminder: 'REMINDER', note: 'NOTE', memory: 'MEMORY' };
   function searchResultsHtml() {
     const s = x.search;
-    if (s.q.trim().length < 2) return '<div class="empty-inline">Type at least two letters. Search covers tasks, notes, reminders, saved memories and voice transcripts.</div>';
+    if (s.q.trim().length < 2) return '<div class="empty-inline">Type at least two letters. Search covers tasks, notes, reminders and saved memories.</div>';
     if (s.loading && !s.results) return '<div class="empty-inline">Searching…</div>';
     if (!s.results) return '';
     if (!s.results.length) return `<div class="empty-inline">No matches for “${esc(s.q.trim())}”.</div>`;
-    return `<div class="x-result-list">${s.results.map((r) => `<button class="x-result" data-x="go" data-to="${esc(r.page)}" data-rid="${esc(r.id)}" data-key="${esc(r.conversationKey || '')}"><span class="x-result-type">${TYPE_LABEL[r.type] || 'ITEM'}</span><span class="x-result-main"><strong>${esc(r.title)}</strong><small>${esc(r.snippet)}</small></span><time>${esc(r.at ? formatDate(r.at, { month: 'short', day: 'numeric' }) : '')}</time></button>`).join('')}</div><p class="settings-footnote">${s.results.length} result${s.results.length === 1 ? '' : 's'}</p>`;
+    return `<div class="x-result-list">${s.results.map((r) => `<button class="x-result" data-x="go" data-to="${esc(r.page)}" data-rid="${esc(r.id)}"><span class="x-result-type">${TYPE_LABEL[r.type] || 'ITEM'}</span><span class="x-result-main"><strong>${esc(r.title)}</strong><small>${esc(r.snippet)}</small></span><time>${esc(r.at ? formatDate(r.at, { month: 'short', day: 'numeric' }) : '')}</time></button>`).join('')}</div><p class="settings-footnote">${s.results.length} result${s.results.length === 1 ? '' : 's'}</p>`;
   }
   function renderSearch() {
     return `${pageHead('search')}<form class="x-search-form" onsubmit="return false"><label class="search-field"><span>${svgIcon('search', 16)}</span><input id="xSearchInput" type="search" value="${esc(x.search.q)}" placeholder="Search everything…" aria-label="Search everything" autocomplete="off" maxlength="80" /></label></form><div id="xSearchResults">${searchResultsHtml()}</div>`;
@@ -107,9 +87,9 @@ export function initExtras(ctx) {
     const demo = state().demo || { script: [], recording: null };
     const rec = getRecording();
     const script = (demo.script || []).map((line, i) => `<div class="x-script-row"><span class="x-script-n">${String(i + 1).padStart(2, '0')}</span><span class="x-script-q">${esc(line)}</span><button class="button small" data-x="demo-ask" data-i="${i}">Ask APEX</button></div>`).join('');
-    return `${pageHead('demo', '<button class="button primary" data-x="present-open">Presentation mode ' + svgIcon('upright', 13) + '</button>')}
+    return `${pageHead('demo')}
     <div class="x-two-col"><section class="panel"><div class="panel-head"><div><h2 class="panel-title">Demo script</h2><span class="panel-meta">QUESTIONS TO ASK ON THE DAY</span></div></div><div class="panel-body">${script || '<div class="empty-inline">No script yet. Write one below.</div>'}<div class="field" style="margin-top:14px"><label for="xScriptText">Edit script <span class="muted">(one question per line, up to 20)</span></label><textarea id="xScriptText" rows="6" maxlength="4000">${esc((demo.script || []).join('\n'))}</textarea></div><button class="button primary" data-x="script-save">Save script ${svgIcon('check', 14)}</button></div></section>
-    <section class="panel"><div class="panel-head"><div><h2 class="panel-title">Fallback recording</h2><span class="panel-meta">IF WI-FI OR THE BOARD FAILS</span></div></div><div class="panel-body"><p class="x-note-text">${rec ? `Saved: <strong>${esc(rec.title)}</strong> (${rec.messages.length} messages). It plays from this browser even without the server.` : 'No recording saved. Open Conversations, choose one and press “Use as demo recording”. Until then the built-in sample plays.'}</p><div class="button-row"><button class="button primary" data-x="play">${svgIcon('arrow', 14)} Play ${rec ? 'recording' : 'sample'}</button>${rec && state().demo?.recording ? '<button class="button" data-x="rec-remove">Remove recording</button>' : ''}</div></div></section></div>`;
+    <section class="panel"><div class="panel-head"><div><h2 class="panel-title">Fallback recording</h2><span class="panel-meta">IF WI-FI OR THE BOARD FAILS</span></div></div><div class="panel-body"><p class="x-note-text">${rec ? `Saved: <strong>${esc(rec.title)}</strong> (${rec.messages.length} messages). It plays from this browser even without the server.` : 'No recording saved. The built-in sample plays.'}</p><div class="button-row"><button class="button primary" data-x="play">${svgIcon('arrow', 14)} Play ${rec ? 'recording' : 'sample'}</button>${rec && state().demo?.recording ? '<button class="button" data-x="rec-remove">Remove recording</button>' : ''}</div></div></section></div>`;
   }
   async function playMessages(title, messages) {
     const id = ++x.playId;
@@ -127,38 +107,16 @@ export function initExtras(ctx) {
     }
   }
 
-  // ---- Conversation export -----------------------------------------------------------------------
-  function findConversation(id) { return (ui.xiaozhiConversations || []).find((item) => item.id === id); }
-  function conversationText(c) {
-    const stamp = (t) => new Date(t).toLocaleString();
-    return `APEX conversation\n${brandText(c.deviceName)} · started ${stamp(c.startedAt)} · ${c.messageCount} messages\n\n${(c.messages || []).map((m) => `[${stamp(m.timestamp)}] ${m.role === 'assistant' ? 'APEX' : 'User'}: ${m.text}`).join('\n')}\n`;
-  }
+  // ---- Text download ------------------------------------------------------------------------------
   function downloadText(name, content) {
     const url = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }));
     const link = document.createElement('a'); link.href = url; link.download = name; document.body.append(link); link.click(); link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  function printConversation(c) {
-    const rows = (c.messages || []).map((m) => `<div class="m ${m.role === 'assistant' ? 'a' : 'u'}"><b>${m.role === 'assistant' ? 'APEX' : 'User'}</b> <small>${esc(new Date(m.timestamp).toLocaleString())}</small><p>${esc(m.text)}</p></div>`).join('');
-    const html = `<!doctype html><meta charset="utf-8"><title>APEX conversation</title><style>body{font:14px/1.5 system-ui,sans-serif;margin:32px;color:#111}h1{font-size:20px;margin:0 0 4px}.meta{color:#666;margin-bottom:20px}.m{margin:0 0 14px;padding:10px 14px;border-left:3px solid #111;break-inside:avoid}.m.a{border-color:#999;background:#f4f4f1}small{color:#777}p{margin:4px 0 0;white-space:pre-wrap}</style><h1>APEX conversation</h1><div class="meta">${esc(brandText(c.deviceName))} · ${esc(new Date(c.startedAt).toLocaleString())} · ${c.messageCount} messages</div>${rows}`;
-    const frame = document.createElement('iframe');
-    frame.style.cssText = 'position:fixed;width:0;height:0;border:0;visibility:hidden';
-    frame.srcdoc = html;
-    frame.onload = () => { try { frame.contentWindow.focus(); frame.contentWindow.print(); } catch { notifyToast('Could not open the print dialog.', 'error'); } setTimeout(() => frame.remove(), 60000); };
-    document.body.append(frame);
-  }
-  function conversationButtons(c) {
-    if (!c || !(c.messages || []).length) return '';
-    return `<div class="x-conv-actions"><button class="button small" data-x="conv-txt" data-cid="${esc(c.id)}">Download .txt</button><button class="button small" data-x="conv-print" data-cid="${esc(c.id)}">Print / PDF</button><button class="button small" data-x="conv-demo" data-cid="${esc(c.id)}">Use as demo recording</button></div>`;
-  }
 
-  // ---- Settings cards: voice + backup ---------------------------------------------------------------
-  function voiceSettingsCard() {
-    const v = state().settings.voice || { language: 'auto', wakeSensitivity: 50, volume: 70 };
-    return `<section class="settings-card"><span class="eyebrow">07 / VOICE DEVICE</span><h3>Language, wake word and volume</h3><p>Saved here, then read by your voice server from <code>GET /api/voice/config</code>. The language also guides dictation in the Assistant: choose English or Hindi if automatic detection mixes them up. Studio cannot change the board by itself; the voice server must apply these values.</p><div class="field"><label for="xVoiceLang">Speech language</label><select id="xVoiceLang"><option value="auto" ${v.language === 'auto' ? 'selected' : ''}>Auto-detect</option><option value="en" ${v.language === 'en' ? 'selected' : ''}>English</option><option value="hi" ${v.language === 'hi' ? 'selected' : ''}>Hindi</option></select></div><div class="field"><label for="xVoiceSens">Wake-word sensitivity <output id="xVoiceSensOut">${v.wakeSensitivity}</output>%</label><input class="x-range" id="xVoiceSens" type="range" min="0" max="100" step="5" value="${v.wakeSensitivity}" /></div><div class="field"><label for="xVoiceVol">Speaker volume <output id="xVoiceVolOut">${v.volume}</output>%</label><input class="x-range" id="xVoiceVol" type="range" min="0" max="100" step="5" value="${v.volume}" /></div><button class="button primary" data-x="voice-save">Save voice settings ${svgIcon('check', 14)}</button></section>`;
-  }
+  // ---- Settings card: backup ---------------------------------------------------------------
   function backupCard() {
-    return `<section class="settings-card"><span class="eyebrow">08 / BACKUP</span><h3>Back up and restore</h3><p>Export a JSON copy of your tasks, reminders, notes, memories, hardware checklist and demo script, and bring it back later. Voice conversations are not part of the backup.</p><div class="button-row"><button class="button" data-action="export-data">Export backup ${svgIcon('upright', 13)}</button><button class="button" data-x="restore-pick" data-mode="merge">Restore (add missing)</button><button class="button danger" data-x="restore-pick" data-mode="replace">Restore (replace all)</button></div><input type="file" id="xRestoreFile" accept="application/json,.json" hidden /><p class="settings-footnote">“Add missing” keeps everything you have and adds items from the file. “Replace all” swaps your lists for the file’s.</p></section>`;
+    return `<section class="settings-card"><span class="eyebrow">08 / BACKUP</span><h3>Back up and restore</h3><p>Export a JSON copy of your tasks, reminders, notes, memories, hardware checklist and demo script, and bring it back later.</p><div class="button-row"><button class="button" data-action="export-data">Export backup ${svgIcon('upright', 13)}</button><button class="button" data-x="restore-pick" data-mode="merge">Restore (add missing)</button><button class="button danger" data-x="restore-pick" data-mode="replace">Restore (replace all)</button></div><input type="file" id="xRestoreFile" accept="application/json,.json" hidden /><p class="settings-footnote">“Add missing” keeps everything you have and adds items from the file. “Replace all” swaps your lists for the file’s.</p></section>`;
   }
   async function restoreFromFile(file) {
     if (!file) return;
@@ -204,7 +162,64 @@ export function initExtras(ctx) {
       else if (action === 'next') playIndex(x.music.index + 1);
       else if (action === 'toggle') toggleMusic();
     });
+    enableMiniDrag(mini);
     return mini;
+  }
+  // The player can be dragged by its title bar and snaps to the nearest corner of the page area.
+  // It never covers the navigation sidebar: the allowed area starts at the sidebar's right edge.
+  const CORNER_KEY = 'apex-mini-corner';
+  let miniCorner = 'br';
+  try { const saved = localStorage.getItem(CORNER_KEY); if (['tl', 'tr', 'bl', 'br'].includes(saved)) miniCorner = saved; } catch { /* storage optional */ }
+  function miniArea() {
+    const gap = 16;
+    const bar = document.getElementById('sidebar');
+    const r = bar ? bar.getBoundingClientRect() : null;
+    const barVisible = r && r.width > 0 && r.right > 0 && getComputedStyle(bar).visibility !== 'hidden';
+    return { left: barVisible ? Math.round(r.right) + gap : gap, right: window.innerWidth - gap, top: gap, bottom: window.innerHeight - gap };
+  }
+  function miniCornerPos(corner) {
+    const a = miniArea(); const w = mini.offsetWidth; const h = mini.offsetHeight;
+    const left = Math.max(a.left, corner.endsWith('l') ? a.left : a.right - w);
+    const top = Math.max(a.top, corner.startsWith('t') ? a.top : a.bottom - h);
+    return { left, top };
+  }
+  function placeMini(corner = miniCorner, animate = false) {
+    if (!mini || mini.hidden) return;
+    const pos = miniCornerPos(corner);
+    mini.classList.toggle('snap', animate);
+    mini.style.left = `${pos.left}px`; mini.style.top = `${pos.top}px`; mini.style.right = 'auto'; mini.style.bottom = 'auto';
+  }
+  function enableMiniDrag(box) {
+    const head = box.querySelector('.x-mini-head');
+    let drag = null;
+    head.addEventListener('pointerdown', (event) => {
+      if (event.button > 0 || event.target.closest('button')) return;
+      const rect = box.getBoundingClientRect();
+      drag = { id: event.pointerId, dx: event.clientX - rect.left, dy: event.clientY - rect.top };
+      head.setPointerCapture(event.pointerId);
+      box.classList.add('dragging'); box.classList.remove('snap');
+      event.preventDefault();
+    });
+    head.addEventListener('pointermove', (event) => {
+      if (!drag || event.pointerId !== drag.id) return;
+      const a = miniArea();
+      const left = Math.min(Math.max(event.clientX - drag.dx, a.left), Math.max(a.left, a.right - box.offsetWidth));
+      const top = Math.min(Math.max(event.clientY - drag.dy, a.top), Math.max(a.top, a.bottom - box.offsetHeight));
+      box.style.left = `${left}px`; box.style.top = `${top}px`; box.style.right = 'auto'; box.style.bottom = 'auto';
+    });
+    const finish = (event) => {
+      if (!drag || event.pointerId !== drag.id) return;
+      drag = null; box.classList.remove('dragging');
+      const rect = box.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2; const cy = rect.top + rect.height / 2;
+      const a = miniArea();
+      miniCorner = `${cy < (a.top + a.bottom) / 2 ? 't' : 'b'}${cx < (a.left + a.right) / 2 ? 'l' : 'r'}`;
+      try { localStorage.setItem(CORNER_KEY, miniCorner); } catch { /* storage optional */ }
+      placeMini(miniCorner, true);
+    };
+    head.addEventListener('pointerup', finish);
+    head.addEventListener('pointercancel', finish);
+    window.addEventListener('resize', () => placeMini());
   }
   function toggleMusic() { if (!yt) return; try { (yt.getPlayerState() === 1 ? yt.pauseVideo : yt.playVideo).call(yt); } catch { /* player not ready */ } }
   function stopMusic() {
@@ -223,7 +238,7 @@ export function initExtras(ctx) {
     const item = m.items[index];
     if (!item || item.bad) { m.error = 'None of these videos can be played here. Try another search.'; stopMusic(); return; }
     m.index = index; m.title = item.title; m.error = '';
-    ensureMini().hidden = false;
+    ensureMini().hidden = false; requestAnimationFrame(() => placeMini());
     mini.querySelector('#xMiniTitle').textContent = item.title;
     try { await loadYouTubeApi(); }
     catch (error) { m.error = error.message; paintMusic(); return; }
@@ -377,52 +392,6 @@ export function initExtras(ctx) {
     paintMusic();
   }
 
-  // ---- Presentation mode ----------------------------------------------------------------------------------------
-  function paintPresent() {
-    const el = x.present?.el;
-    if (!el || !el.isConnected) return;
-    const live = x.live;
-    const top = live?.devices?.[0];
-    el.querySelector('#xpState').textContent = top ? (STATE_LABEL[top.state] || top.state.toUpperCase()) : 'WAITING FOR THE VOICE DEVICE';
-    el.querySelector('#xpState').dataset.state = top?.state || 'offline';
-    const feed = el.querySelector('#xpFeed');
-    const items = (live?.recent || []).slice(-5);
-    feed.replaceChildren(...items.map((m, i) => {
-      const row = document.createElement('div');
-      row.className = `xp-msg ${m.role === 'assistant' ? 'assistant' : 'user'}${i === items.length - 1 ? ' latest' : ''}`;
-      const who = document.createElement('b'); who.textContent = m.role === 'assistant' ? 'APEX' : 'YOU';
-      const body = document.createElement('p'); body.textContent = m.text;
-      row.append(who, body); return row;
-    }));
-    const m = x.present.metrics;
-    el.querySelector('#xpStats').innerHTML = `<div><span>LAST RESPONSE</span><strong>${esc(ms(top?.lastLatencyMs))}</strong></div><div><span>AVERAGE (24 H)</span><strong>${esc(ms(m?.avgResponseMs))}</strong></div><div><span>MESSAGES (24 H)</span><strong>${m ? m.messageCount : '—'}</strong></div>`;
-  }
-  function closePresent() {
-    const p = x.present; if (!p) return;
-    clearInterval(p.timer); clearInterval(p.metricsTimer);
-    document.removeEventListener('keydown', p.onKey, true);
-    p.el.remove(); x.present = null;
-    const shell = document.getElementById('appShell'); if (shell) shell.inert = false;
-    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
-  }
-  function openPresent() {
-    if (x.present) return;
-    const el = document.createElement('div');
-    el.className = 'x-present'; el.id = 'xPresent'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Presentation mode');
-    el.innerHTML = '<button class="x-present-close" data-x="present-close" aria-label="Exit presentation mode">EXIT ✕</button><img class="x-present-logo" src="/assets/apex-logo-white.png" alt="APEX" /><div class="x-present-state" id="xpState" role="status" aria-live="polite">…</div><div class="x-present-feed" id="xpFeed" aria-live="polite"></div><div class="x-present-stats" id="xpStats"></div>';
-    document.body.append(el);
-    const shell = document.getElementById('appShell'); if (shell) shell.inert = true;
-    const onKey = (event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closePresent(); } };
-    document.addEventListener('keydown', onKey, true);
-    x.present = { el, onKey, metrics: null, timer: setInterval(() => { if (document.visibilityState === 'visible') void fetchLive(); }, 2000), metricsTimer: 0 };
-    const loadMetrics = async () => { try { const m = await api.xiaozhiMetrics('24h'); if (x.present) { x.present.metrics = m; paintPresent(); } } catch { /* optional */ } };
-    x.present.metricsTimer = setInterval(loadMetrics, 15000);
-    el.addEventListener('click', onClick);
-    el.querySelector('.x-present-close').focus({ preventScroll: true });
-    try { el.requestFullscreen?.().catch(() => {}); } catch { /* fullscreen is optional */ }
-    paintPresent(); void fetchLive(); void loadMetrics();
-  }
-
   // ---- Events ------------------------------------------------------------------------------------------------------------
   async function onClick(event) {
     const t = event.target.closest('[data-x]');
@@ -430,11 +399,8 @@ export function initExtras(ctx) {
     const act = t.dataset.x;
     try {
       switch (act) {
-        case 'present-open': openPresent(); break;
-        case 'present-close': closePresent(); break;
         case 'go': {
           if (t.dataset.to === 'notes' && t.dataset.rid) ui.selectedNoteId = t.dataset.rid;
-          if (t.dataset.to === 'conversations') { ui.xiaozhiConversationOffset = 0; if (t.dataset.key) ui.selectedXiaoZhiConversationId = t.dataset.key; }
           if (ui.noteDirty && !(await askConfirm('You have unsaved note changes. Leave this page and discard them?'))) break;
           ui.noteDirty = false;
           setPage(t.dataset.to);
@@ -466,18 +432,6 @@ export function initExtras(ctx) {
         }
         case 'play': { const rec = getRecording() || SAMPLE_RECORDING; await playMessages(rec.title, rec.messages); break; }
         case 'rec-remove': if (await askConfirm('Delete the saved fallback recording?')) { await saveDemo({ recording: null }); notifyToast('Recording removed.'); } break;
-        case 'conv-txt': { const c = findConversation(t.dataset.cid); if (c) downloadText(`apex-conversation-${new Date().toISOString().slice(0, 10)}.txt`, conversationText(c)); break; }
-        case 'conv-print': { const c = findConversation(t.dataset.cid); if (c) printConversation(c); break; }
-        case 'conv-demo': {
-          const c = findConversation(t.dataset.cid); if (!c) break;
-          const messages = (c.messages || []).slice(0, 60).map((m) => ({ role: m.role, text: m.text }));
-          await saveDemo({ recording: { title: `${brandText(c.deviceName)} · ${formatDate(c.startedAt, { dateStyle: 'medium', timeStyle: 'short' })}`, messages } });
-          notifyToast('Saved as your fallback demo recording.'); break;
-        }
-        case 'voice-save': {
-          const body = { language: MAIN.querySelector('#xVoiceLang')?.value, wakeSensitivity: Number(MAIN.querySelector('#xVoiceSens')?.value), volume: Number(MAIN.querySelector('#xVoiceVol')?.value) };
-          await send('/api/voice/settings', 'PUT', body); await refreshWorkspace({ quiet: true }); notifyToast('Voice settings saved.'); break;
-        }
         case 'restore-pick': x.restoreMode = t.dataset.mode === 'replace' ? 'replace' : 'merge'; MAIN.querySelector('#xRestoreFile')?.click(); break;
         case 'music-search': { await searchMusic(MAIN.querySelector('#xMusicInput')?.value); break; }
         case 'music-play': await playIndex(Number(t.dataset.i)); break;
@@ -492,8 +446,6 @@ export function initExtras(ctx) {
     const t = event.target;
     if (t.id === 'xMusicInput') x.music.q = t.value;
     else if (t.id === 'xSearchInput') onSearchInput(t.value);
-    else if (t.id === 'xVoiceSens') MAIN.querySelector('#xVoiceSensOut').textContent = t.value;
-    else if (t.id === 'xVoiceVol') MAIN.querySelector('#xVoiceVolOut').textContent = t.value;
   });
   MAIN.addEventListener('change', async (event) => {
     const t = event.target;
@@ -507,7 +459,6 @@ export function initExtras(ctx) {
 
   // Called by app.js after every page render to fill the async slots.
   function mountSlots() {
-    if (MAIN.querySelector('#liveCardSlot')) { MAIN.querySelector('#liveCardSlot').innerHTML = liveCardHtml(x.live); void fetchLive(); }
     if (MAIN.querySelector('#xSummarySlot')) paintSummary();
     if (MAIN.querySelector('#xMusicCard')) { paintMusic(); void loadMusic(); }
     if (ui.page === 'search') MAIN.querySelector('#xSearchInput')?.focus({ preventScroll: true });
@@ -515,9 +466,8 @@ export function initExtras(ctx) {
 
   return {
     renderers: { search: renderSearch, hardware: renderHardware, demo: renderDemo },
-    mountSlots, voiceSettingsCard, backupCard, conversationButtons, openPresent,
+    mountSlots, backupCard,
     musicCardHtml: '<article class="connection-card" id="xMusicCard"></article>', spotifyCardHtml: '<article class="connection-card" id="xMusicCard"></article>', musicCommand, playMusicQuery, duckMusic,
-    liveSlotHtml: '<section class="panel x-live" id="liveCardSlot" style="margin-bottom:17px"></section>',
     summarySlotHtml: '<section class="panel" id="xSummarySlot" style="margin-top:17px"></section>',
   };
 }

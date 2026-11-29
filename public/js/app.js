@@ -1,8 +1,8 @@
 import { api } from './api.js';
-import { initExtras } from './extras.js?v=175';
+import { initExtras } from './extras.js?v=181';
 import { initLive } from './live.js?v=178';
 import { pickBrowserVoice, tuneUtterance, warmVoices, allowBrowserVoice } from './voicepick.js?v=178';
-const PAGE_VERSION = '1.7.8'; // must match package.json; used to spot old/new files mixed together
+const PAGE_VERSION = '1.8.0'; // must match package.json; used to spot old/new files mixed together
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -54,10 +54,6 @@ applyTheme(currentTheme(), false);
 let liveApi = null; // live voice mode (set up further down)
 const ui = {
   page: location.hash.replace('#', '') || 'overview',
-  xiaozhiConversations: [],
-  selectedXiaoZhiConversationId: null,
-  xiaozhiConversationOffset: 0,
-  xiaozhiMetricsRange: '7d',
   health: null,
   state: null,
   chat: [],
@@ -75,21 +71,17 @@ const ui = {
 const pages = {
   overview: { title: 'Overview', eyebrow: 'YOUR WORKSPACE', subtitle: 'One place to think, plan, and get things done.' },
   assistant: { title: 'Assistant', eyebrow: 'APEX / CONVERSATION', subtitle: 'Give APEX a task, ask a question, or manage your workspace in plain language.' },
-  conversations: { title: 'Voice conversations', eyebrow: 'VOICE / TRANSCRIPT ARCHIVE', subtitle: 'Browse the recognized user messages and assistant replies received from your voice server.' },
-  metrics: { title: 'Voice metrics', eyebrow: 'VOICE / PERFORMANCE', subtitle: 'Review message volume and response times that the voice server reports to Studio.' },
   tasks: { title: 'Tasks', eyebrow: 'PLAN / EXECUTE', subtitle: 'Break the build into manageable steps. Mark progress as you go.' },
   reminders: { title: 'Reminders', eyebrow: 'KEEP YOUR WORD', subtitle: 'Schedule a nudge for something you need to come back to.' },
   notes: { title: 'Memory & notes', eyebrow: 'CAPTURE / RECALL', subtitle: 'Keep project notes together. Saved memory is optional and always visible here.' },
   devices: { title: 'Devices', eyebrow: 'ACCOUNT / ACTIVE SESSIONS', subtitle: 'See every device signed in to APEX Studio and manage access.' },
-  search: { title: 'Search', eyebrow: 'FIND ANYTHING', subtitle: 'Search tasks, notes, reminders, memories and voice transcripts in one place.' },
+  search: { title: 'Search', eyebrow: 'FIND ANYTHING', subtitle: 'Search tasks, notes, reminders and memories in one place.' },
   hardware: { title: 'Hardware', eyebrow: 'BUILD / CHECKLIST', subtitle: 'Track every hardware test for the APEX device, with notes, until the build is ready.' },
-  demo: { title: 'Demo', eyebrow: 'EXHIBITION / READY', subtitle: 'Your demo script, a fallback recording in case something fails, and presentation mode.' },
+  demo: { title: 'Demo', eyebrow: 'EXHIBITION / READY', subtitle: 'Your demo script and a fallback recording in case something fails.' },
   connections: { title: 'Connections', eyebrow: 'SYSTEM / INTEGRATIONS', subtitle: 'See what is connected now and what comes next for APEX.' },
   settings: { title: 'Settings', eyebrow: 'PREFERENCES / SECURITY', subtitle: 'Control the model, memory, and your local workspace.' },
 };
 
-// Display-only: never show the old device-vendor name in the UI (also covers older saved activity lines).
-function brandText(value = '') { return String(value).replace(/xiao[\s-]?zhi/gi, 'Voice'); }
 function escapeHtml(value = '') {
   return String(value).replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
 }
@@ -291,13 +283,13 @@ function priorityPill(priority) {
   return `<span class="priority-pill ${value}">${value}</span>`;
 }
 function activityIcon(type) {
-  const names = { task: 'tasks', reminder: 'reminders', note: 'notes', memory: 'shield', chat: 'assistant', settings: 'settings', system: 'connections', xiaozhi: 'server', search: 'search' };
+  const names = { task: 'tasks', reminder: 'reminders', note: 'notes', memory: 'shield', chat: 'assistant', settings: 'settings', system: 'connections', search: 'search' };
   return svgIcon(names[type] || 'connections', 16);
 }
 function renderActivity(items, limit = 5) {
   const list = items.slice(0, limit);
   if (!list.length) return '<div class="empty-inline">Your recent actions will appear here.</div>';
-  return `<div class="activity-list">${list.map((item) => `<div class="activity-item"><div class="activity-dot">${activityIcon(item.type)}</div><div><div class="activity-message">${escapeHtml(brandText(item.message))}</div><div class="activity-time">${escapeHtml(formatRelative(item.at).toUpperCase())}</div></div></div>`).join('')}</div>`;
+  return `<div class="activity-list">${list.map((item) => `<div class="activity-item"><div class="activity-dot">${activityIcon(item.type)}</div><div><div class="activity-message">${escapeHtml(item.message)}</div><div class="activity-time">${escapeHtml(formatRelative(item.at).toUpperCase())}</div></div></div>`).join('')}</div>`;
 }
 function renderTaskPreview(task) {
   const done = task.status === 'done';
@@ -318,7 +310,6 @@ function renderOverview() {
     <article class="stat-card"><div class="stat-top"><span>Project notes</span><span class="stat-icon">${svgIcon('notes', 18)}</span></div><div class="stat-number">${String(notes.length).padStart(2, '0')}</div><div class="stat-caption">Saved in this workspace</div></article>
     <article class="stat-card"><div class="stat-top"><span>Saved memories</span><span class="stat-icon">${svgIcon('shield', 18)}</span></div><div class="stat-number">${String(memories.length).padStart(2, '0')}</div><div class="stat-caption">${state().settings.memoryEnabled ? 'Opt-in memory is on' : 'Memory is switched off'}</div></article>
   </section>
-  ${extras.liveSlotHtml}
   <section class="dashboard-grid">
     <article class="panel"><div class="panel-head"><div><h2 class="panel-title">Next up</h2><span class="panel-meta">TASK QUEUE / ${String(tasks.length).padStart(2, '0')} OPEN</span></div><button class="link-button" data-page="tasks">View all ${svgIcon('arrow', 15)}</button></div><div class="panel-body">${nextActions.length ? `<div class="task-preview-list">${nextActions.map(renderTaskPreview).join('')}</div>` : emptyState(svgIcon('tasks', 22), 'Nothing pending', 'Add your next step to keep the APEX build moving.', '<button class="button small" data-action="quick-add-task">Create a task +</button>')}</div></article>
     <article class="panel"><div class="panel-head"><div><h2 class="panel-title">Quick actions</h2><span class="panel-meta">SHORTCUTS / 04</span></div><span class="panel-meta kbd-hint">⌘ A</span></div><div class="panel-body"><div class="quick-actions-grid"><button class="quick-action" data-page="assistant"><span class="qa-top"><span class="qa-chip"><span class="qa-icon">${svgIcon('assistant', 20)}</span></span><span class="qa-arrow" aria-hidden="true">${svgIcon('upright', 13)}</span></span><span class="qa-text"><strong>Ask APEX</strong><small>Think through an idea</small></span></button><button class="quick-action" data-action="quick-add-task"><span class="qa-top"><span class="qa-chip"><span class="qa-icon">${svgIcon('plus', 20)}</span></span><span class="qa-arrow" aria-hidden="true">${svgIcon('upright', 13)}</span></span><span class="qa-text"><strong>Add a task</strong><small>Make the next step clear</small></span></button><button class="quick-action" data-action="quick-add-reminder"><span class="qa-top"><span class="qa-chip"><span class="qa-icon">${svgIcon('reminders', 20)}</span></span><span class="qa-arrow" aria-hidden="true">${svgIcon('upright', 13)}</span></span><span class="qa-text"><strong>Set a reminder</strong><small>Remember it later</small></span></button><button class="quick-action" data-action="quick-add-note"><span class="qa-top"><span class="qa-chip"><span class="qa-icon">${svgIcon('notes', 20)}</span></span><span class="qa-arrow" aria-hidden="true">${svgIcon('upright', 13)}</span></span><span class="qa-text"><strong>Capture a note</strong><small>Keep a useful detail</small></span></button></div></div></article>
@@ -404,8 +395,7 @@ function renderNotes() {
   if (!ui.selectedNoteId && state().notes.length) ui.selectedNoteId = state().notes[0].id;
   const visibleNotes = state().notes.filter((note) => `${note.title} ${note.content} ${(note.tags || []).join(' ')}`.toLowerCase().includes(ui.noteSearch.toLowerCase()));
   return `${pageHead('notes', `<button class="button primary" data-action="new-note"><span class="button-icon">${svgIcon('plus', 15)}</span> New note</button>`)}<div class="notes-layout"><aside class="notes-sidebar"><div class="notes-sidebar-head"><label class="search-field" style="width:100%;height:32px"><span>${svgIcon('search', 15)}</span><input id="noteSearch" value="${escapeHtml(ui.noteSearch)}" placeholder="Search notes…" /></label><div style="display:flex;justify-content:space-between;margin-top:12px"><span class="panel-meta">ALL NOTES</span><span class="panel-meta">${String(state().notes.length).padStart(2, '0')}</span></div></div><div class="notes-list">${visibleNotes.length ? visibleNotes.map(renderNoteListItem).join('') : `<div class="empty-inline">No notes found.</div>`}</div></aside>${renderNoteEditor()}</div>
-  <section class="memory-panel"><div class="memory-banner"><span class="memory-banner-icon">${svgIcon('notes', 18)}</span><div><h3>APEX memory</h3><p>Longer-term memory is off by default. Turn it on to save facts only when you explicitly ask. You can read and delete every saved memory here.</p></div><div class="memory-controls"><label class="small-print" for="memoryToggle" style="color:#ccc;align-self:center">${state().settings.memoryEnabled ? 'ON' : 'OFF'}</label><input class="memory-toggle" id="memoryToggle" type="checkbox" data-action="toggle-memory" ${state().settings.memoryEnabled ? 'checked' : ''} aria-label="Enable APEX memory" /></div></div><section class="panel"><div class="panel-head"><div><h2 class="panel-title">Saved memories</h2><span class="panel-meta">${String(state().memories.length).padStart(2, '0')} FACTS</span></div><div class="button-row"><button class="button small" data-action="add-memory" ${state().settings.memoryEnabled ? '' : 'disabled'}>${svgIcon('plus', 14)} Add memory</button>${state().memories.length ? '<button class="button small" data-action="forget-all">Forget all</button>' : ''}</div></div><div class="panel-body">${renderMemoryItems()}</div></section></section>
-  <section class="memory-panel xiaozhi-memory-panel"><div class="memory-banner xiaozhi-memory-banner"><span class="memory-banner-icon">${svgIcon('database', 18)}</span><div><h3>Device memory</h3><p>A read-only mirror of memory events sent by the self-hosted voice server. This is separate from APEX memory and is not a live connection to the voice server's database.</p></div><div class="memory-controls"><button class="button small" data-action="refresh-xiaozhi-memory">Refresh</button></div></div><section class="panel"><div class="panel-head"><div><h2 class="panel-title">Synced memory records</h2><span class="panel-meta" id="xiaozhiMemoryCount">LOADING</span></div><span class="panel-meta">SOURCE / DEVICE</span></div><div class="panel-body" id="xiaozhiMemoryList"><div class="empty-inline">Loading Device memory snapshot…</div></div></section></section>`;
+  <section class="memory-panel"><div class="memory-banner"><span class="memory-banner-icon">${svgIcon('notes', 18)}</span><div><h3>APEX memory</h3><p>Longer-term memory is off by default. Turn it on to save facts only when you explicitly ask. You can read and delete every saved memory here.</p></div><div class="memory-controls"><label class="small-print" for="memoryToggle" style="color:#ccc;align-self:center">${state().settings.memoryEnabled ? 'ON' : 'OFF'}</label><input class="memory-toggle" id="memoryToggle" type="checkbox" data-action="toggle-memory" ${state().settings.memoryEnabled ? 'checked' : ''} aria-label="Enable APEX memory" /></div></div><section class="panel"><div class="panel-head"><div><h2 class="panel-title">Saved memories</h2><span class="panel-meta">${String(state().memories.length).padStart(2, '0')} FACTS</span></div><div class="button-row"><button class="button small" data-action="add-memory" ${state().settings.memoryEnabled ? '' : 'disabled'}>${svgIcon('plus', 14)} Add memory</button>${state().memories.length ? '<button class="button small" data-action="forget-all">Forget all</button>' : ''}</div></div><div class="panel-body">${renderMemoryItems()}</div></section></section>`;
 }
 
 async function renderDevices() {
@@ -426,9 +416,7 @@ function renderConnections() {
   const settings = state().settings;
   const model = settings.model || ui.health?.model || 'openai/gpt-oss-120b';
   const aiCard = `<article class="connection-card"><div class="connection-top"><div class="connection-icon">${svgIcon('groq', 21)}</div><span class="connection-state ${aiReady ? 'connected' : ''}">${aiReady ? 'KEY CONFIGURED' : 'NEEDS SETUP'}</span></div><h3>Groq Chat Completions API</h3><p>${aiReady ? 'A Groq API key is available to the backend. Run a connection test to verify credentials and model access.' : 'Connect live AI by adding a Groq API key to the private backend .env file. The browser never receives the secret.'}</p><div class="connection-card-footer"><span class="connection-meta">MODEL / ${escapeHtml(model)}</span><button class="button small ${aiReady ? 'primary' : ''}" data-action="${aiReady ? 'test-ai' : 'show-api-setup'}">${aiReady ? 'Test connection' : 'Setup instructions'} ${svgIcon('external', 13)}</button></div></article>`;
-  const xiaozhiReady = Boolean(ui.health?.xiaozhiIngestConfigured);
-  const xiaozhiCard = `<article class="connection-card"><div class="connection-top"><div class="connection-icon">${svgIcon('server', 21)}</div><span class="connection-state ${xiaozhiReady ? 'connected' : ''}">${xiaozhiReady ? 'TOKEN CONFIGURED' : 'NEEDS SETUP'}</span></div><h3>Voice server bridge</h3><p>${xiaozhiReady ? 'Studio is ready to accept authenticated event uploads. Connect your self-hosted voice server hook to begin syncing transcripts, timing data, and memory events.' : 'Add a private ingest token to the Studio backend, then configure the voice server to post event data to this instance.'}</p><div class="connection-card-footer"><span class="connection-meta">INGEST / POST · TOKEN AUTH</span><button class="button small ${xiaozhiReady ? 'primary' : ''}" data-action="show-xiaozhi-setup">${xiaozhiReady ? 'Integration guide' : 'Setup instructions'} ${svgIcon('external', 13)}</button></div></article>`;
-  return `${pageHead('connections', `<button class="button" data-page="settings">${svgIcon('settings', 15)} Open settings</button>`)}<div class="connections-grid">${aiCard}${xiaozhiCard}
+  return `${pageHead('connections', `<button class="button" data-page="settings">${svgIcon('settings', 15)} Open settings</button>`)}<div class="connections-grid">${aiCard}
   <article class="connection-card"><div class="connection-top"><div class="connection-icon">${svgIcon('device', 21)}</div><span class="connection-state">NOT CONNECTED</span></div><h3>APEX ESP32-S3</h3><p>The hardware is not yet linked to this workspace. The first step is confirming PSRAM, OLED, microphones, and the amplifier independently.</p><div class="connection-card-footer"><span class="connection-meta">DEVICE / ESP32-S3</span><button class="button small" data-action="device-roadmap">Open device checklist ${svgIcon('external', 13)}</button></div></article>
   ${extras.musicCardHtml ?? extras.spotifyCardHtml ?? ''}
   <article class="connection-card"><div class="connection-top"><div class="connection-icon">${svgIcon('database', 21)}</div><span class="connection-state connected">LOCAL ONLY</span></div><h3>Workspace data</h3><p>Tasks, reminders, notes, settings, and opt-in memory are saved to the local JSON store on this computer. No cloud sync is used.</p><div class="connection-card-footer"><span class="connection-meta">STORE / data/state.json</span><button class="button small" data-action="export-data">Export workspace ${svgIcon('external', 13)}</button></div></article></div>
@@ -560,105 +548,17 @@ function renderSettings() {
   <section class="settings-card"><span class="eyebrow">04 / SYSTEM</span><h3>Runtime status</h3><p>This instance runs on your own computer and is bound to the local address by default.</p><div class="side-stat-row"><span>Web server</span><strong>ONLINE</strong></div><div class="side-stat-row"><span>AI key</span><strong>${aiReady ? 'CONFIGURED' : 'MISSING'}</strong></div><div class="side-stat-row"><span>Mode</span><strong>${aiReady ? 'LIVE API' : 'DEMO'}</strong></div><div class="side-stat-row"><span>Data storage</span><strong>LOCAL JSON</strong></div><button class="button full-width" style="margin-top:16px" data-page="connections">View all connections ${svgIcon('external', 14)}</button></section>
   <section class="settings-card"><span class="eyebrow">05 / SAFETY</span><h3>Actions APEX can take</h3><p>Available actions are intentionally limited in this first version.</p><div class="setting-row"><div><div class="setting-row-label">Local tasks, notes, reminders</div><div class="setting-row-hint">Can be created or changed in this workspace.</div></div><span class="status-pill">ENABLED</span></div><div class="setting-row"><div><div class="setting-row-label">Web search, news, weather, places</div><div class="setting-row-hint">Read-only lookups on the internet. Results can be wrong or out of date, so APEX names its sources.</div></div><span class="status-pill">ENABLED</span></div><div class="setting-row"><div><div class="setting-row-label">Orders, purchases, transfers, phone calls</div><div class="setting-row-hint">No connected tools exist for these actions. APEX should never pretend they succeeded.</div></div><span class="status-pill">NOT BUILT</span></div><div class="setting-row"><div><div class="setting-row-label">API key in firmware</div><div class="setting-row-hint">Keep the secret on the Node.js backend, not in the browser or ESP32.</div></div><span class="status-pill">BLOCKED</span></div></section>
   <section class="settings-card"><span class="eyebrow">06 / INTERFACE</span><h3>Motion and sound</h3><p>Small animations and synthesised interface sounds can be switched on or off from the sidebar. The preference is remembered in this browser.</p><div class="setting-row"><div><div class="setting-row-label">Interface sounds</div><div class="setting-row-hint">Use the music-note toggle at the bottom of the sidebar.</div></div><button class="button small" data-action="toggle-sounds-from-settings">${soundEnabled ? 'Mute sounds' : 'Enable sounds'}</button></div><div class="setting-row"><div><div class="setting-row-label">Reduce motion</div><div class="setting-row-hint">Turn off animations and transitions. Remembered in this browser.</div></div><button class="switch-btn" role="switch" aria-checked="${motionReduced()}" aria-label="Reduce motion" data-action="toggle-motion"></button></div></section>
-  ${extras.voiceSettingsCard()}
   ${extras.backupCard()}
   <section class="settings-card" id="installCard">${installCardInner()}</section>
   </div>`;
 }
 
-function renderXiaoZhiConversationDetail(conversation) {
-  if (!conversation) return `<div class="xio-detail-empty">Select a conversation to inspect its transcript.</div>`;
-  const messages = (conversation.messages || []).map((message) => `<article class="xio-message ${message.role === 'assistant' ? 'assistant' : 'user'}"><div class="xio-message-meta"><strong>${message.role === 'assistant' ? 'APEX' : 'User'}</strong><time>${escapeHtml(formatDate(message.timestamp, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }))}</time></div><p>${escapeHtml(message.text)}</p></article>`).join('');
-  return `<div class="xio-detail-head"><div><span class="eyebrow">CONVERSATION / ${escapeHtml(conversation.id.slice(0, 12))}</span><h3>${escapeHtml(brandText(conversation.deviceName))}</h3><p>${escapeHtml(formatDate(conversation.startedAt, { dateStyle: 'medium', timeStyle: 'short' }))} <span>·</span> ${conversation.messageCount} messages</p></div><div class="xio-detail-stats"><span>${conversation.avgResponseMs === null ? '—' : `${conversation.avgResponseMs} ms`}<small>AVG RESPONSE</small></span></div></div>${extras.conversationButtons(conversation)}<div class="xio-transcript">${messages || '<div class="empty-inline">No transcript text was received for this conversation. The server may have sent only session events.</div>'}</div>`;
-}
-
-async function renderXiaoZhiConversations() {
-  MAIN.innerHTML = `<div class="devices-loading"><span class="loading-orbit"></span><p>Loading Voice conversations…</p></div>`;
-  try {
-    let result = await api.xiaozhiConversations(ui.xiaozhiConversationOffset);
-    if (ui.page !== 'conversations') return;
-    if (result.total > 0 && result.conversations.length === 0 && ui.xiaozhiConversationOffset > 0) {
-      // The archive shrank since this page was opened: fall back to the last page that exists.
-      const size = result.limit || 50;
-      ui.xiaozhiConversationOffset = Math.max(0, Math.floor((result.total - 1) / size) * size);
-      result = await api.xiaozhiConversations(ui.xiaozhiConversationOffset);
-      if (ui.page !== 'conversations') return;
-    }
-    ui.xiaozhiConversations = result.conversations || [];
-    if (!ui.xiaozhiConversations.some((item) => item.id === ui.selectedXiaoZhiConversationId)) {
-      ui.selectedXiaoZhiConversationId = ui.xiaozhiConversations[0]?.id || null;
-    }
-    const selected = ui.xiaozhiConversations.find((item) => item.id === ui.selectedXiaoZhiConversationId);
-    const rows = ui.xiaozhiConversations.map((item) => `<button class="xio-conversation-row ${item.id === ui.selectedXiaoZhiConversationId ? 'active' : ''}" data-action="select-xiaozhi-conversation" data-id="${escapeHtml(item.id)}"><span class="xio-row-top"><strong>${escapeHtml(brandText(item.deviceName))}</strong><time>${escapeHtml(formatRelative(item.updatedAt))}</time></span><span class="xio-row-preview">${escapeHtml(item.preview || 'No message preview')}</span><span class="xio-row-bottom"><small>${item.messageCount} messages</small><small>${escapeHtml(formatDate(item.startedAt, { month: 'short', day: 'numeric' }))}</small></span></button>`).join('');
-    const pageSize = result.limit || 50;
-    const pageNumber = Math.floor((result.offset || 0) / pageSize) + 1;
-    const pageCount = Math.max(1, Math.ceil(result.total / pageSize));
-    const firstShown = result.total ? (result.offset || 0) + 1 : 0;
-    const lastShown = Math.min(result.total, (result.offset || 0) + ui.xiaozhiConversations.length);
-    MAIN.innerHTML = `<div class="page-head"><div><span class="eyebrow">VOICE / TRANSCRIPT ARCHIVE</span><h1 class="page-title">Voice conversations</h1><p class="page-subtitle">Transcripts are shown only when the voice server sends recognized user text and assistant reply text to Studio.</p></div><button class="button" data-action="refresh-xiaozhi-conversations">${svgIcon('refresh', 14)} Refresh</button></div><section class="xio-summary-strip"><div><strong>${result.total}</strong><span>CONVERSATIONS</span></div><div><strong>${result.retainedEvents}</strong><span>RETAINED EVENTS</span></div><div><strong>${ui.xiaozhiConversations.length}</strong><span>ON THIS PAGE</span></div></section><div class="xio-conversation-layout"><aside class="xio-conversation-list">${rows || `<div class="xio-empty">${svgIcon('assistant', 24)}<h3>No Voice conversations yet</h3><p>Once the voice server posts transcript events to <code>/api/ingest/events</code>, they will appear here.</p></div>`}</aside><section class="xio-conversation-detail">${renderXiaoZhiConversationDetail(selected)}</section></div><nav class="xio-pagination" aria-label="Conversation pages"><span>Showing ${firstShown}–${lastShown} of ${result.total}</span><div><button class="button" data-action="xiaozhi-conversations-prev" ${pageNumber <= 1 ? 'disabled' : ''}>Previous</button><span>Page ${pageNumber} of ${pageCount}</span><button class="button" data-action="xiaozhi-conversations-next" ${!result.hasMore ? 'disabled' : ''}>Next</button></div></nav>`;
-  } catch (error) {
-    if (ui.page !== 'conversations') return;
-    MAIN.innerHTML = `${pageHead('conversations', `<button class="button" data-action="refresh-xiaozhi-conversations">${svgIcon('refresh', 14)} Retry</button>`)}<section class="panel"><div class="panel-body"><div class="empty-inline">${escapeHtml(error.message)}</div></div></section>`;
-  }
-}
-
-function formatMilliseconds(value) {
-  if (!Number.isFinite(value)) return '—';
-  return value >= 1000 ? `${(value / 1000).toFixed(2)} s` : `${Math.round(value)} ms`;
-}
-
-function stageBreakdownHtml(metrics) {
-  const stages = metrics.stages || {};
-  const rows = [['stt', 'SPEECH TO TEXT', 'Hearing and recognising speech'], ['llm', 'LLM THINKING', 'Model reply generation'], ['tts', 'TEXT TO SPEECH', 'Turning the reply into audio']].map(([key, label, hint]) => ({ key, label, hint, avg: stages[key]?.avg ?? null, count: stages[key]?.count ?? 0 }));
-  const total = rows.reduce((sum, row) => sum + (row.avg || 0), 0);
-  if (!total) return `<section class="panel x-stage-panel"><div class="panel-head"><div><h2 class="panel-title">Response time breakdown</h2><span class="panel-meta">STT / LLM / TTS</span></div></div><div class="panel-body"><div class="empty-inline">No stage timings yet. Have the voice server add <code>sttMs</code>, <code>llmMs</code> and <code>ttsMs</code> to its <code>turn_complete</code> events (see docs/XIAOZHI_STUDIO_BRIDGE.md).</div></div></section>`;
-  return `<section class="panel x-stage-panel"><div class="panel-head"><div><h2 class="panel-title">Response time breakdown</h2><span class="panel-meta">AVERAGE PER STAGE</span></div><span class="panel-meta">${formatMilliseconds(total)} TOTAL</span></div><div class="panel-body"><div class="x-stage-bar" role="img" aria-label="Average time split between speech recognition, model and speech synthesis">${rows.map((row) => `<span class="x-stage x-stage-${row.key}" style="flex:${Math.max(row.avg || 0, 1)}" title="${row.label}: ${formatMilliseconds(row.avg)}"></span>`).join('')}</div><div class="x-stage-legend">${rows.map((row) => `<div><i class="x-stage-${row.key}"></i><strong>${row.label}</strong><span>${formatMilliseconds(row.avg)}</span><small>${row.avg === null ? 'not reported' : `${row.count} samples · ${row.hint}`}</small></div>`).join('')}</div></div></section>`;
-}
-
-async function renderXiaoZhiMetrics() {
-  MAIN.innerHTML = `<div class="devices-loading"><span class="loading-orbit"></span><p>Calculating Voice metrics…</p></div>`;
-  try {
-    const [metrics, status] = await Promise.all([api.xiaozhiMetrics(ui.xiaozhiMetricsRange), api.xiaozhiStatus()]);
-    if (ui.page !== 'metrics') return;
-    const max = Math.max(1, ...metrics.daily.map((item) => item.messages));
-    const bars = metrics.daily.map((item) => {
-      const height = Math.max(3, Math.round((item.messages / max) * 100));
-      const date = new Date(item.label);
-      const label = ui.xiaozhiMetricsRange === '24h' ? `${date.getHours()}:00` : new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short' }).format(date);
-      return `<div class="xio-chart-bar-wrap" title="${label}: ${item.messages} messages"><span class="xio-chart-value">${item.messages || ''}</span><div class="xio-chart-bar" style="height:${height}%"></div><small>${escapeHtml(label)}</small></div>`;
-    }).join('');
-    const configuredNote = status.configured ? 'Ingest token is configured. Metrics update as the voice server sends new events.' : 'Ingest is not configured yet. Add APEX_VOICE_DEVICE_TOKENS in the private .env file to begin.';
-    MAIN.innerHTML = `<div class="page-head"><div><span class="eyebrow">VOICE / PERFORMANCE</span><h1 class="page-title">Voice metrics</h1><p class="page-subtitle">${escapeHtml(configuredNote)}</p></div><label class="xio-range-label">TIME RANGE<select id="xiaozhiMetricsRange"><option value="24h" ${ui.xiaozhiMetricsRange === '24h' ? 'selected' : ''}>Last 24 hours</option><option value="7d" ${ui.xiaozhiMetricsRange === '7d' ? 'selected' : ''}>Last 7 days</option><option value="30d" ${ui.xiaozhiMetricsRange === '30d' ? 'selected' : ''}>Last 30 days</option><option value="all" ${ui.xiaozhiMetricsRange === 'all' ? 'selected' : ''}>All retained events</option></select></label></div><section class="xio-metric-grid"><article class="xio-metric-card"><span>USER MESSAGES</span><strong>${metrics.userMessages}</strong><small>Recognized user turns</small></article><article class="xio-metric-card"><span>ASSISTANT REPLIES</span><strong>${metrics.assistantMessages}</strong><small>Text replies reported</small></article><article class="xio-metric-card"><span>CONVERSATIONS</span><strong>${metrics.conversationCount}</strong><small>Distinct conversation IDs</small></article><article class="xio-metric-card"><span>AVG RESPONSE</span><strong>${formatMilliseconds(metrics.avgResponseMs)}</strong><small>${metrics.measuredTurns} measured turns</small></article><article class="xio-metric-card"><span>P95 RESPONSE</span><strong>${formatMilliseconds(metrics.p95ResponseMs)}</strong><small>95th percentile of reported latency</small></article><article class="xio-metric-card"><span>ERROR EVENTS</span><strong>${metrics.errorEvents}</strong><small>Reported by voice server</small></article></section>${stageBreakdownHtml(metrics)}${extras.liveSlotHtml}<section class="panel xio-chart-panel"><div class="panel-head"><div><h2 class="panel-title">Message activity</h2><span class="panel-meta">USER + ASSISTANT TRANSCRIPTS</span></div><span class="panel-meta">${metrics.messageCount} MESSAGES</span></div><div class="xio-chart">${bars}</div></section><div class="xio-metric-footnote">${ui.xiaozhiMetricsRange === 'all' ? 'The summary cards include all retained events. The activity chart shows the most recent 14 days.' : `The summary cards and activity chart cover the selected ${ui.xiaozhiMetricsRange === '24h' ? '24-hour' : ui.xiaozhiMetricsRange === '7d' ? '7-day' : '30-day'} window.`} Response times are not inferred by Studio. They appear only when the voice server includes a measured <code>latencyMs</code> value on a <code>turn_complete</code> event. This is the server-reported interval, not a guaranteed end-to-end microphone-to-speaker measurement.</div>${extras.summarySlotHtml}`;
-    extras.mountSlots();
-  } catch (error) {
-    if (ui.page !== 'metrics') return;
-    MAIN.innerHTML = `${pageHead('metrics', `<button class="button" data-action="refresh-xiaozhi-metrics">${svgIcon('refresh', 14)} Retry</button>`)}<section class="panel"><div class="panel-body"><div class="empty-inline">${escapeHtml(error.message)}</div></div></section>`;
-  }
-}
-
-async function loadXiaoZhiMemoryPanel() {
-  const panel = $('#xiaozhiMemoryList');
-  if (!panel || ui.page !== 'notes') return;
-  try {
-    const result = await api.xiaozhiMemories();
-    if (ui.page !== 'notes' || !$('#xiaozhiMemoryList')) return;
-    const count = $('#xiaozhiMemoryCount');
-    if (count) count.textContent = `${String(result.total).padStart(2, '0')} MIRRORED`;
-    panel.innerHTML = result.memories.length ? result.memories.map((memory) => `<article class="xio-memory-item"><div><p>${escapeHtml(memory.content)}</p><small>${escapeHtml(brandText(memory.deviceName || 'Voice device'))} · ${escapeHtml(formatDate(memory.updatedAt || memory.createdAt, { dateStyle: 'medium', timeStyle: 'short' }))}</small></div><span class="xio-source-pill">DEVICE</span></article>`).join('') : `<div class="empty-inline">No Device memory events received yet. When the voice server reports a saved memory, it will be mirrored here.</div>`;
-  } catch (error) {
-    panel.innerHTML = `<div class="empty-inline">${escapeHtml(error.message)}</div>`;
-  }
-}
-
 function renderCurrentPage() {
   const renderer = ({ overview: renderOverview, assistant: renderAssistant, tasks: renderTasks, reminders: renderReminders, notes: renderNotes, connections: renderConnections, settings: renderSettings, ...extras.renderers })[ui.page] || renderOverview;
   if (ui.page === 'devices') { void renderDevices(); }
-  else if (ui.page === 'conversations') { void renderXiaoZhiConversations(); }
-  else if (ui.page === 'metrics') { void renderXiaoZhiMetrics(); }
   else {
     MAIN.innerHTML = renderer();
     extras.mountSlots();
-    if (ui.page === 'notes') void loadXiaoZhiMemoryPanel();
     if (ui.page === 'settings') void loadInstallDevices();
   }
   $('#breadcrumbCurrent').textContent = pages[ui.page]?.title || 'Overview';
@@ -686,7 +586,7 @@ async function refreshWorkspace({ quiet = true, preserveFocus = false } = {}) {
   ui.health = health;
   checkVersion(health);
   // Background polls only redraw when the data really changed; otherwise API-backed pages
-  // (Devices, Conversations, Metrics) would flash their loading spinner every 15 seconds.
+  // (such as Devices) would flash their loading spinner every 15 seconds.
   const signature = JSON.stringify([health, workspace]);
   const unchanged = signature === ui.stateSignature;
   ui.stateSignature = signature;
@@ -1189,20 +1089,6 @@ async function handleClick(event) {
       case 'close-modal': closeModal(); break;
       case 'refresh': await refreshWorkspace({ quiet: false }); break;
       case 'refresh-devices': await renderDevices(); break;
-      case 'refresh-xiaozhi-conversations': await renderXiaoZhiConversations(); break;
-      case 'refresh-xiaozhi-metrics': await renderXiaoZhiMetrics(); break;
-      case 'refresh-xiaozhi-memory': await loadXiaoZhiMemoryPanel(); break;
-      case 'select-xiaozhi-conversation': ui.selectedXiaoZhiConversationId = id; renderCurrentPage(); break;
-      case 'xiaozhi-conversations-prev':
-        ui.xiaozhiConversationOffset = Math.max(0, ui.xiaozhiConversationOffset - 50);
-        ui.selectedXiaoZhiConversationId = null;
-        await renderXiaoZhiConversations();
-        break;
-      case 'xiaozhi-conversations-next':
-        ui.xiaozhiConversationOffset += 50;
-        ui.selectedXiaoZhiConversationId = null;
-        await renderXiaoZhiConversations();
-        break;
       case 'logout-current':
         if (await askConfirm('Log out of APEX Studio on this device? You will need the access password to sign in again.')) { await api.logout(); location.reload(); }
         break;
@@ -1281,11 +1167,6 @@ async function handleClick(event) {
         showModal('Connect Groq API', `<div class="api-setup-modal"><p>APEX keeps the Groq key on the backend. Do not paste it into this website, a task, a note, or the ESP32 firmware.</p><ol><li>Open the extracted <strong>apex-studio</strong> folder.</li><li>Copy <code>.env.example</code> to <code>.env</code>.</li><li>Replace <code>your_key_here</code> with your key, save, and restart APEX Studio.</li></ol><label class="field"><span class="field-label">Example environment settings</span><textarea readonly id="envExampleText" rows="4">${example}</textarea></label><div class="modal-form-actions"><button class="button" data-action="copy-env-template">Copy example</button><button class="button primary" data-action="close-modal">Got it</button></div></div>`, 'CONNECTION / PRIVATE SETUP');
         break;
       }
-      case 'show-xiaozhi-setup': {
-        const snippet = 'APEX_VOICE_DEVICE_TOKENS=esp32-s3-lab-unit-01:replace_with_a_long_random_secret\n# Shared-token alternative for one trusted server:\n# APEX_VOICE_INGEST_TOKEN=replace_with_a_long_random_secret';
-        showModal('Connect the voice server', `<div class="api-setup-modal"><p>Studio now has a dedicated event-ingest endpoint. It accepts server-to-server events using a private bearer token; the token is never shown in this page or stored in the browser.</p><ol><li>Generate a random secret in Command Prompt: <code>node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"</code>.</li><li>Add <code>APEX_VOICE_DEVICE_TOKENS=device-id:your_secret</code> to the Studio backend <code>.env</code>, then restart Studio. The device ID must match the ID the voice server sends.</li><li>Configure the same secret in the self-hosted voice server and post events to <code>http://YOUR-STUDIO-HOST:${ui.health?.port || 4173}/api/ingest/events</code>.</li><li>Open Conversations and Metrics in Studio after the first event batch arrives.</li></ol><label class="field"><span class="field-label">Environment variable template</span><textarea readonly id="xiaozhiEnvTemplate" rows=2>${snippet}</textarea></label><p class="settings-footnote">Do not use the public voice-service URL as the ingest destination. Studio must be reachable from the voice server. Use the server's private LAN address for a laptop-local setup.</p><div class="modal-form-actions"><button class="button" data-action="copy-xiaozhi-env">Copy template</button><button class="button primary" data-action="close-modal">Close</button></div></div>`, 'VOICE / SERVER BRIDGE');
-        break;
-      }
       case 'install-app': {
         const promptEvent = window.__apexInstallPrompt;
         if (!promptEvent) { notifyToast('One-click install is not available in this browser. Follow the steps below.', 'error'); refreshInstallCard(); break; }
@@ -1317,12 +1198,6 @@ async function handleClick(event) {
       case 'share-install-link': {
         try { await navigator.share({ title: 'APEX Studio', text: 'Open this link to install APEX Studio.', url: installAddress() }); }
         catch { /* share sheet closed */ }
-        break;
-      }
-      case 'copy-xiaozhi-env': {
-        const text = $('#xiaozhiEnvTemplate')?.value || 'APEX_VOICE_DEVICE_TOKENS=esp32-s3-lab-unit-01:replace_with_a_long_random_secret';
-        try { await navigator.clipboard.writeText(text); notifyToast('Environment template copied. Replace its placeholder with your private secret.'); }
-        catch { $('#xiaozhiEnvTemplate')?.focus(); $('#xiaozhiEnvTemplate')?.select(); notifyToast('Clipboard blocked. The template is selected so you can copy it manually.', 'error'); }
         break;
       }
       case 'copy-env-template': {
@@ -1369,9 +1244,6 @@ async function handleChange(event) {
   } else if (target.matches('#installDevice')) {
     ui.installTargetId = target.value || '';
     refreshInstallCard();
-  } else if (target.matches('#xiaozhiMetricsRange')) {
-    ui.xiaozhiMetricsRange = ['24h', '7d', '30d', 'all'].includes(target.value) ? target.value : '7d';
-    await renderXiaoZhiMetrics();
   } else if (target.matches('[data-action="toggle-memory"]')) {
     try { await api.settings({ memoryEnabled: target.checked }); await refreshWorkspace({ quiet: true }); notifyToast(target.checked ? 'Memory enabled. You control what gets saved.' : 'Memory disabled. Saved facts remain visible until deleted.'); }
     catch (error) { target.checked = !target.checked; notifyToast(error.message, 'error'); }
@@ -1563,7 +1435,7 @@ function showInstallRequestBanner(request) {
 }
 window.addEventListener('apex-installed', () => { void finishInstallRequest(); });
 
-const extras = initExtras({ ui, MAIN, api, escapeHtml, svgIcon, notifyToast, askConfirm, formatDate, formatRelative, pageHead, setPage, state, refreshWorkspace, showModal, brandText, sendChat });
+const extras = initExtras({ ui, MAIN, api, escapeHtml, svgIcon, notifyToast, askConfirm, formatDate, formatRelative, pageHead, setPage, state, refreshWorkspace, showModal, sendChat });
 
 warmVoices();
 boot();

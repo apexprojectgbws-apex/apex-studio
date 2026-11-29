@@ -1,4 +1,4 @@
-// Tests for the MCP server and the device tools. Offline: starts APEX on a spare port with a throw-away data folder.
+// Tests for the MCP server and its tools. Offline: starts APEX on a spare port with a throw-away data folder.
 //
 //   node scripts/test-mcp.js
 import fs from 'node:fs';
@@ -21,7 +21,7 @@ async function test(name, fn) {
 async function startServer(extraEnv) {
   const port = await freePort();
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'apex-mcp-test-'));
-  const env = { ...process.env, APEX_DATA_DIR: dataDir, APEX_PORT: String(port), APEX_HOST: '127.0.0.1', GROQ_API_KEY: '', APEX_DEMO_MODE: 'true', APEX_TTS: 'false', APEX_ACCESS_PASSWORD: '', APEX_VOICE_DEVICE_TOKENS: 'none', APEX_XIAOZHI_DEVICE_TOKENS: 'none', ...extraEnv }; // 'none' keeps a real .env from leaking into the test
+  const env = { ...process.env, APEX_DATA_DIR: dataDir, APEX_PORT: String(port), APEX_HOST: '127.0.0.1', GROQ_API_KEY: '', APEX_DEMO_MODE: 'true', APEX_TTS: 'false', APEX_ACCESS_PASSWORD: '', ...extraEnv };
   delete env.PORT; delete env.APEX_MCP_TOKEN; Object.assign(env, extraEnv);
   const child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = '';
@@ -35,8 +35,7 @@ const rpc = (base, body, headers = {}) => fetch(`${base}/mcp`, { method: 'POST',
 const call = async (base, name, args = {}, headers = {}, id = 9) => (await (await rpc(base, { jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }, headers)).json()).result;
 const text = (result) => JSON.parse(result.content[0].text);
 
-const DEVICE_TOKEN = 'a'.repeat(32);
-const local = await startServer({ APEX_VOICE_DEVICE_TOKENS: `desk-board:${DEVICE_TOKEN}` });
+const local = await startServer({});
 
 await test('initialize answers with protocol, tools capability and server info', async () => {
   const res = await rpc(local.base, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } } });
@@ -57,11 +56,12 @@ await test('ping works', async () => { assert.deepEqual((await (await rpc(local.
 await test('tools/list shows the APEX tools with valid schemas, including the device tools', async () => {
   const { result } = await (await rpc(local.base, { jsonrpc: '2.0', id: 3, method: 'tools/list' })).json();
   const names = result.tools.map((tool) => tool.name);
-  for (const wanted of ['create_task', 'list_tasks', 'create_reminder', 'create_note', 'search_notes', 'get_weather', 'web_search', 'calculate', 'list_devices', 'send_device_command']) assert.ok(names.includes(wanted), `missing ${wanted}`);
+  for (const wanted of ['create_task', 'list_tasks', 'create_reminder', 'create_note', 'search_notes', 'get_weather', 'web_search', 'calculate', 'list_devices']) assert.ok(names.includes(wanted), `missing ${wanted}`);
   for (const tool of result.tools) { assert.equal(tool.inputSchema.type, 'object'); assert.ok(tool.description.length > 10); assert.ok(!JSON.stringify(tool.inputSchema).includes('"null"'), `${tool.name} still has a null type`); }
   const task = result.tools.find((tool) => tool.name === 'create_task');
   assert.deepEqual(task.inputSchema.required, ['title', 'priority']); // "description" may be left out
   assert.ok(!names.includes('play_music'), 'play_music only works inside the APEX web page, so MCP clients must not see it');
+  assert.ok(!names.includes('send_device_command'), 'the voice-device command tool was removed');
 });
 await test('calculate and get_current_time run through tools/call', async () => {
   assert.equal(text(await call(local.base, 'calculate', { expression: '(2+3)*4' })).result, 20);
@@ -102,35 +102,15 @@ await test('a request that came through a proxy is refused when no token is set'
   assert.equal(res.status, 401);
 });
 
-await test('devices: listed, with only the token-holding XiaoZhi device command-ready', async () => {
+await test('devices: list_devices returns the signed-in browsers as a list', async () => {
   const { devices } = text(await call(local.base, 'list_devices'));
-  const board = devices.find((device) => device.id === 'desk-board');
-  assert.ok(board && board.canReceiveCommands);
+  assert.ok(Array.isArray(devices));
 });
-await test('devices: a command is queued, polled by the device with its token, and acknowledged', async () => {
-  const sent = text(await call(local.base, 'send_device_command', { device: 'desk', command: 'say hello to the judges' }));
-  assert.equal(sent.success, true); assert.equal(sent.device.id, 'desk-board');
-  const auth = { Authorization: `Bearer ${DEVICE_TOKEN}` };
-  const next = await (await fetch(`${local.base}/api/xiaozhi/device/commands/next`, { headers: auth })).json();
-  assert.equal(next.command.text, 'say hello to the judges');
-  const ack = await fetch(`${local.base}/api/xiaozhi/device/commands/ack`, { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ commandId: next.command.id, status: 'completed', result: 'spoken' }) });
-  assert.equal(ack.status, 200);
-  const history = await (await fetch(`${local.base}/api/xiaozhi/commands?deviceId=desk-board`)).json();
-  assert.equal(history.commands[0].status, 'completed');
-});
-await test('devices: wrong name, empty command are reported as tool errors', async () => {
-  const wrong = await call(local.base, 'send_device_command', { device: 'toaster', command: 'hi' });
-  assert.equal(wrong.isError, true); assert.match(wrong.content[0].text, /desk-board/);
-  const empty = await call(local.base, 'send_device_command', { device: '', command: '  ' });
-  assert.equal(empty.isError, true);
-});
-await test('the old /api/xiaozhi/commands endpoint still queues commands', async () => {
-  const res = await fetch(`${local.base}/api/xiaozhi/commands`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ deviceId: 'desk-board', text: 'stop' }) });
-  assert.equal(res.status, 202); assert.equal((await res.json()).command.status, 'queued');
-});
-await test('the assistant itself can use the device tools (demo-mode tools exist in the assistant list)', async () => {
+await test('the voice-device command tool is gone from MCP and from the assistant tool list', async () => {
+  const data = await (await rpc(local.base, { jsonrpc: '2.0', id: 11, method: 'tools/call', params: { name: 'send_device_command', arguments: { device: '', command: 'hi' } } })).json();
+  assert.equal(data.error.code, -32602);
   const { TOOL_DEFINITIONS } = await import('../src/tools.js');
-  assert.ok(TOOL_DEFINITIONS.some((tool) => tool.name === 'send_device_command'));
+  assert.ok(!TOOL_DEFINITIONS.some((tool) => tool.name === 'send_device_command'));
 });
 await test('/api/health reports the MCP endpoint', async () => {
   const health = await (await fetch(`${local.base}/api/health`)).json();
@@ -165,10 +145,6 @@ await test('with APEX_MCP_TOKEN set: no token or a wrong token is refused, the r
   const good = await rpc(secured.base, { jsonrpc: '2.0', id: 1, method: 'ping' }, { Authorization: 'Bearer secret-token-for-the-test-1234567890' });
   assert.equal(good.status, 200);
   assert.equal((await (await fetch(`${secured.base}/api/health`)).json()).mcp.tokenRequired, true);
-});
-await test('without any device token, sending a command explains what is missing', async () => {
-  const result = await call(secured.base, 'send_device_command', { device: '', command: 'hello' }, { Authorization: 'Bearer secret-token-for-the-test-1234567890' });
-  assert.equal(result.isError, true); assert.match(result.content[0].text, /APEX_VOICE_DEVICE_TOKENS/);
 });
 await stop(secured);
 

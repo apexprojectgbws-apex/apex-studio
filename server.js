@@ -9,9 +9,8 @@ import { chat, testConnection } from './src/assistant.js';
 import { transcribeAudio } from './src/transcribe.js';
 import { synthesize, ttsStatus, warmUpTts, stopTts } from './src/tts.js';
 import { ensureVoices } from './src/voicesetup.js';
-import { handlePublic, handleAuthed } from './src/extras.js';
+import { handleAuthed } from './src/extras.js';
 import { handleMcpRequest } from './src/mcp.js';
-import { queueDeviceCommand } from './src/devices.js';
 
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const APP_VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version || '1.4.12'; } catch { return '1.4.12'; } })();
@@ -56,170 +55,6 @@ function ensureObject(value) { return value && typeof value === 'object' && !Arr
 function notFound(response, message = 'This item was not found.') { sendJson(response, 404, { error: message }); }
 function badRequest(response, message) { sendJson(response, 400, { error: message }); }
 
-const XIAOZHI_EVENT_TYPES = new Set([
-  'conversation_started', 'conversation_ended', 'user_transcript', 'assistant_transcript',
-  'turn_complete', 'metric', 'memory_saved', 'memory_updated', 'memory_deleted', 'error',
-]);
-const XIAOZHI_EVENT_ALIASES = {
-  user_message: 'user_transcript', recognized_text: 'user_transcript', stt_result: 'user_transcript',
-  assistant_message: 'assistant_transcript', response_text: 'assistant_transcript', tts_text: 'assistant_transcript',
-  response_complete: 'turn_complete', turn_finished: 'turn_complete',
-  memory_created: 'memory_saved', memory_removed: 'memory_deleted',
-};
-
-function parseTimestamp(value) {
-  if (value === undefined || value === null || value === '') return new Date().toISOString();
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) throw Object.assign(new Error('Each event timestamp must be a valid date.'), { status: 400 });
-  return parsed.toISOString();
-}
-
-function normalizeXiaoZhiEvent(raw, defaults = {}) {
-  const event = ensureObject(raw);
-  let type = cleanText(event.type || event.eventType || event.event_type, 60).toLowerCase();
-  type = XIAOZHI_EVENT_ALIASES[type] || type;
-  if (!XIAOZHI_EVENT_TYPES.has(type)) {
-    throw Object.assign(new Error(`Unsupported XiaoZhi event type: ${type || '(missing)'}.`), { status: 400 });
-  }
-  const deviceId = cleanText(event.deviceId || event.device_id || defaults.deviceId, 120) || 'xiaozhi-device';
-  const deviceName = cleanText(event.deviceName || event.device_name || defaults.deviceName, 100) || 'XiaoZhi device';
-  const at = parseTimestamp(event.timestamp || event.at || event.createdAt || event.created_at);
-  const conversationId = cleanText(event.conversationId || event.conversation_id || event.sessionId || event.session_id || event.dialogueId || event.dialogue_id, 180);
-  if (['user_transcript', 'assistant_transcript', 'turn_complete', 'conversation_started', 'conversation_ended'].includes(type) && !conversationId) {
-    throw Object.assign(new Error(`A conversationId (or sessionId) is required for ${type} events.`), { status: 400 });
-  }
-  const text = cleanText(event.text ?? event.content ?? event.message ?? event.transcript ?? event.memory, 4000);
-  const rawLatency = event.latencyMs ?? event.latency_ms ?? event.responseMs ?? event.response_ms ?? event.durationMs ?? event.duration_ms;
-  const latencyMs = rawLatency === undefined || rawLatency === null || rawLatency === '' ? null : Number(rawLatency);
-  if (latencyMs !== null && (!Number.isFinite(latencyMs) || latencyMs < 0 || latencyMs > 3600000)) {
-    throw Object.assign(new Error('latencyMs must be a number between 0 and 3600000.'), { status: 400 });
-  }
-  const metricValueRaw = event.metricValue ?? event.metric_value ?? event.value;
-  const metricValue = metricValueRaw === undefined || metricValueRaw === null || metricValueRaw === '' ? null : Number(metricValueRaw);
-  if (metricValue !== null && !Number.isFinite(metricValue)) {
-    throw Object.assign(new Error('Metric value must be a finite number.'), { status: 400 });
-  }
-  const stage = (...values) => {
-    const raw = values.find((value) => value !== undefined && value !== null && value !== '');
-    if (raw === undefined) return null;
-    const number = Number(raw);
-    if (!Number.isFinite(number) || number < 0 || number > 3600000) throw Object.assign(new Error('Stage timings (sttMs, llmMs, ttsMs) must be numbers between 0 and 3600000.'), { status: 400 });
-    return number;
-  };
-  const sttMs = stage(event.sttMs, event.stt_ms);
-  const llmMs = stage(event.llmMs, event.llm_ms);
-  const ttsMs = stage(event.ttsMs, event.tts_ms);
-  const memoryId = cleanText(event.memoryId || event.memory_id || event.id, 180) || null;
-  const sourceEventId = cleanText(event.eventId || event.event_id, 180) || null;
-  if (['user_transcript', 'assistant_transcript'].includes(type) && !text) {
-    throw Object.assign(new Error(`A non-empty text value is required for ${type} events.`), { status: 400 });
-  }
-  if (['memory_saved', 'memory_updated'].includes(type) && !text) {
-    throw Object.assign(new Error(`A non-empty text value is required for ${type} events.`), { status: 400 });
-  }
-  if (['memory_updated', 'memory_deleted'].includes(type) && !memoryId) {
-    throw Object.assign(new Error(`A stable memoryId is required for ${type} events.`), { status: 400 });
-  }
-  const role = type === 'user_transcript' ? 'user' : type === 'assistant_transcript' ? 'assistant' : null;
-  return {
-    id: createId(), sourceEventId, source: 'xiaozhi', type, role, text,
-    deviceId, deviceName, conversationId: conversationId || null, memoryId,
-    timestamp: at, receivedAt: new Date().toISOString(), latencyMs, sttMs, llmMs, ttsMs,
-    metricName: cleanText(event.metricName || event.metric_name || event.name, 100) || null,
-    metricValue,
-    metricUnit: cleanText(event.metricUnit || event.metric_unit || event.unit, 40) || null,
-  };
-}
-
-function getXiaoZhiRangeStart(range) {
-  const now = Date.now();
-  if (range === '24h') return now - 24 * 60 * 60 * 1000;
-  if (range === '30d') return now - 30 * 24 * 60 * 60 * 1000;
-  if (range === 'all') return 0;
-  return now - 7 * 24 * 60 * 60 * 1000;
-}
-
-function buildXiaoZhiMetrics(events, range) {
-  const start = getXiaoZhiRangeStart(range);
-  const filtered = events.filter((event) => new Date(event.timestamp).getTime() >= start);
-  const users = filtered.filter((event) => event.type === 'user_transcript');
-  const assistants = filtered.filter((event) => event.type === 'assistant_transcript');
-  const latencies = filtered.filter((event) => event.type === 'turn_complete').map((event) => event.latencyMs).filter((value) => Number.isFinite(value)).sort((a, b) => a - b);
-  // Conversation IDs are generated by individual XiaoZhi sessions and may collide
-  // across devices. Treat the pair (deviceId, conversationId) as the identity.
-  const conversations = new Set(filtered
-    .filter((event) => event.conversationId)
-    .map((event) => `${event.deviceId || 'xiaozhi-device'}\u0000${event.conversationId}`));
-  // Per-stage timings arrive either on turn_complete events (sttMs / llmMs / ttsMs) or as
-  // metric events named stt_ms / llm_ms / tts_ms.
-  const stageAverage = (field, metricName) => {
-    const values = filtered.map((event) => Number.isFinite(event[field]) ? event[field] : (event.type === 'metric' && event.metricName === metricName && Number.isFinite(event.metricValue) ? event.metricValue : null)).filter((value) => value !== null);
-    return { avg: values.length ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length) : null, count: values.length };
-  };
-  const stt = stageAverage('sttMs', 'stt_ms');
-  const llm = stageAverage('llmMs', 'llm_ms');
-  const tts = stageAverage('ttsMs', 'tts_ms');
-  const dayCount = range === '24h' ? 24 : range === '30d' ? 30 : range === 'all' ? 14 : 7;
-  const bucketMs = range === '24h' ? 60 * 60 * 1000 : 24 * 60 * 60 * 1000;
-  const daily = Array.from({ length: dayCount }, (_, index) => {
-    const from = Date.now() - (dayCount - index - 1) * bucketMs;
-    const bucketStart = range === '24h' ? Math.floor(from / bucketMs) * bucketMs : new Date(new Date(from).setHours(0, 0, 0, 0)).getTime();
-    const bucketEnd = bucketStart + bucketMs;
-    const count = filtered.filter((event) => {
-      const time = new Date(event.timestamp).getTime();
-      return time >= bucketStart && time < bucketEnd && ['user_transcript', 'assistant_transcript'].includes(event.type);
-    }).length;
-    return { label: new Date(bucketStart).toISOString(), messages: count };
-  });
-  return {
-    range, eventCount: filtered.length, userMessages: users.length, assistantMessages: assistants.length,
-    messageCount: users.length + assistants.length, conversationCount: conversations.size,
-    chartWindow: range === 'all' ? '14d' : range,
-    avgResponseMs: latencies.length ? Math.round(latencies.reduce((sum, value) => sum + value, 0) / latencies.length) : null,
-    p95ResponseMs: latencies.length ? latencies[Math.min(latencies.length - 1, Math.ceil(latencies.length * 0.95) - 1)] : null,
-    measuredTurns: latencies.length,
-    stages: { stt, llm, tts },
-    memoryEvents: filtered.filter((event) => ['memory_saved', 'memory_updated', 'memory_deleted'].includes(event.type)).length,
-    errorEvents: filtered.filter((event) => event.type === 'error').length,
-    lastEventAt: filtered.length ? filtered.reduce((latest, event) => event.timestamp > latest ? event.timestamp : latest, filtered[0].timestamp) : null,
-    daily,
-  };
-}
-
-
-async function handleXiaoZhiDeviceCommand(request, response, url) {
-  if (!config.xiaozhiIngestToken && !config.xiaozhiDeviceTokens.length) return sendJson(response, 503, { error: 'XiaoZhi device tokens are not configured.' });
-  if (!deviceAuth(request)) return sendJson(response, 401, { error: 'A valid device bearer token is required.' });
-  const bearer = bearerToken(request);
-  const credential = config.xiaozhiDeviceTokens.find((entry) => safeEqual(bearer, entry.token));
-  if (!credential) return sendJson(response, 403, { error: 'Command polling requires a per-device token, not a shared ingest token.' });
-  if (request.method === 'GET' && url.pathname.endsWith('/next')) {
-    let command = null;
-    await updateState((draft) => {
-      draft.xiaozhiCommands ||= [];
-      const now = Date.now();
-      draft.xiaozhiCommands = draft.xiaozhiCommands.filter((item) => item.status !== 'queued' || new Date(item.expiresAt).getTime() > now);
-      command = draft.xiaozhiCommands.find((item) => item.deviceId === credential.deviceId && item.status === 'queued') || null;
-      if (command) { command.status = 'delivered'; command.deliveredAt = new Date().toISOString(); }
-    });
-    return sendJson(response, 200, { command });
-  }
-  if (request.method === 'POST' && url.pathname.endsWith('/ack')) {
-    const body = ensureObject(await readJson(request));
-    const commandId = cleanText(body.commandId || body.id, 120);
-    const status = body.status === 'failed' ? 'failed' : 'completed';
-    if (!commandId) return badRequest(response, 'commandId is required.');
-    let found = false;
-    await updateState((draft) => {
-      draft.xiaozhiCommands ||= [];
-      const command = draft.xiaozhiCommands.find((item) => item.id === commandId && item.deviceId === credential.deviceId);
-      if (command) { command.status = status; command.completedAt = new Date().toISOString(); command.result = cleanText(body.result, 500) || null; found = true; }
-    });
-    return found ? sendJson(response, 200, { ok: true }) : sendJson(response, 404, { error: 'Command not found for this device.' });
-  }
-  return sendJson(response, 405, { error: 'Method not allowed.' });
-}
-
 async function handleApi(request, response, url) {
   const method = request.method || 'GET';
   const pathname = url.pathname;
@@ -256,84 +91,10 @@ async function handleApi(request, response, url) {
       model: readState().settings.model || config.model, reasoningEffort: readState().settings.reasoningEffort || config.reasoningEffort,
       app: 'APEX Studio', version: APP_VERSION, host: config.host, port: config.port,
       api: config.apiKey ? 'connected-by-configuration' : 'not-configured',
-      xiaozhiIngestConfigured: Boolean(config.xiaozhiIngestToken || config.xiaozhiDeviceTokens.length),
       mcp: { path: '/mcp', tokenRequired: Boolean(config.mcpToken) },
       liveInfo: true, searchProvider: config.tavilyApiKey ? 'tavily+free' : 'free',
       tts: ttsStatus(readState().settings.voiceGender),
     });
-  }
-
-  if (method === 'POST' && pathname === '/api/xiaozhi/commands') {
-    const body = ensureObject(await readJson(request));
-    const deviceId = cleanText(body.deviceId || body.device_id, 120);
-    const text = cleanText(body.text || body.command, 1000);
-    if (!deviceId) return badRequest(response, 'deviceId is required.');
-    if (!text) return badRequest(response, 'Command text is required.');
-    const command = await queueDeviceCommand(deviceId, text);
-    return sendJson(response, 202, { ok: true, command });
-  }
-  if (method === 'GET' && pathname === '/api/xiaozhi/commands') {
-    const deviceId = cleanText(url.searchParams.get('deviceId'), 120);
-    const commands = (readState().xiaozhiCommands || []).filter((item) => (!deviceId || item.deviceId === deviceId));
-    return sendJson(response, 200, { commands: commands.slice(-100).reverse() });
-  }
-  if (method === 'GET' && pathname === '/api/xiaozhi/status') {
-    const current = readState();
-    return sendJson(response, 200, {
-      configured: Boolean(config.xiaozhiIngestToken || config.xiaozhiDeviceTokens.length),
-      authMode: config.xiaozhiDeviceTokens.length ? 'per-device' : config.xiaozhiIngestToken ? 'shared' : 'not-configured',
-      deviceCount: (current.xiaozhiDevices || []).length,
-      eventCount: (current.xiaozhiEvents || []).length,
-      memoryCount: (current.xiaozhiMemories || []).length,
-      lastEventAt: (current.xiaozhiEvents || []).reduce((latest, event) => !latest || event.timestamp > latest ? event.timestamp : latest, null),
-    });
-  }
-  if (method === 'GET' && pathname === '/api/xiaozhi/conversations') {
-    const events = readState().xiaozhiEvents || [];
-    const grouped = new Map();
-    for (const event of events) {
-      if (!event.conversationId) continue;
-      const deviceId = event.deviceId || 'xiaozhi-device';
-      const key = `${deviceId}\u0000${event.conversationId}`;
-      if (!grouped.has(key)) grouped.set(key, []);
-      grouped.get(key).push(event);
-    }
-    const conversations = [...grouped.entries()].map(([key, items]) => {
-      items.sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
-      const messages = items.filter((item) => ['user_transcript', 'assistant_transcript'].includes(item.type) && item.text).map((item) => ({
-        id: item.id, role: item.role, text: item.text, timestamp: item.timestamp,
-      }));
-      const latencies = items.map((item) => item.latencyMs).filter((value) => Number.isFinite(value));
-      const deviceId = items.at(-1)?.deviceId || 'xiaozhi-device';
-      const conversationId = items.at(-1)?.conversationId || key.split('\u0000').at(-1);
-      return {
-        // A composite ID prevents collisions when two devices reuse a session ID.
-        id: `${deviceId}::${conversationId}`, conversationId,
-        deviceId, deviceName: items.at(-1)?.deviceName || 'XiaoZhi device',
-        startedAt: items[0]?.timestamp || null, updatedAt: items.at(-1)?.timestamp || null,
-        eventCount: items.length, messageCount: messages.length,
-        userMessages: messages.filter((message) => message.role === 'user').length,
-        assistantMessages: messages.filter((message) => message.role === 'assistant').length,
-        avgResponseMs: latencies.length ? Math.round(latencies.reduce((sum, value) => sum + value, 0) / latencies.length) : null,
-        preview: messages.at(-1)?.text || 'Conversation event', messages: messages.slice(-150),
-      };
-    }).sort((a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0));
-    const limit = Math.min(100, Math.max(1, Number.parseInt(url.searchParams.get('limit') || '50', 10) || 50));
-    const offset = Math.max(0, Number.parseInt(url.searchParams.get('offset') || '0', 10) || 0);
-    const page = conversations.slice(offset, offset + limit);
-    return sendJson(response, 200, {
-      conversations: page, total: conversations.length, retainedEvents: events.length,
-      limit, offset, hasMore: offset + page.length < conversations.length,
-    });
-  }
-  if (method === 'GET' && pathname === '/api/xiaozhi/metrics') {
-    const requested = url.searchParams.get('range') || '7d';
-    const range = ['24h', '7d', '30d', 'all'].includes(requested) ? requested : '7d';
-    return sendJson(response, 200, buildXiaoZhiMetrics(readState().xiaozhiEvents || [], range));
-  }
-  if (method === 'GET' && pathname === '/api/xiaozhi/memories') {
-    const memories = (readState().xiaozhiMemories || []).slice().sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
-    return sendJson(response, 200, { memories, total: memories.length });
   }
 
   if (method === 'GET' && pathname === '/api/devices') {
@@ -387,11 +148,8 @@ async function handleApi(request, response, url) {
     return sendJson(response, 200, { ok: true });
   }
   if (method === 'GET' && pathname === '/api/state') {
-    // The UI fetches this endpoint frequently. getState() leaves out the large voice archive,
-    // which has its own paged APIs; the small device list is dropped too.
-    const workspace = getState();
-    delete workspace.xiaozhiDevices;
-    return sendJson(response, 200, workspace);
+    // The UI fetches this endpoint frequently. getState() leaves out the Spotify data.
+    return sendJson(response, 200, getState());
   }
   if (method === 'GET' && pathname === '/api/activity') return sendJson(response, 200, { activity: readState().activity });
 
@@ -605,89 +363,7 @@ async function handleApi(request, response, url) {
   return sendJson(response, 404, { error: 'API route not found.' });
 }
 
-function bearerToken(request) {
-  const header = String(request.headers.authorization || '');
-  return header.startsWith('Bearer ') ? header.slice(7).trim() : String(request.headers['x-apex-ingest-token'] || '').trim();
-}
-// True when the request carries a valid per-device or shared voice-server token.
-function deviceAuth(request) {
-  const supplied = bearerToken(request);
-  if (!supplied) return false;
-  return config.xiaozhiDeviceTokens.some((entry) => safeEqual(supplied, entry.token))
-    || Boolean(config.xiaozhiIngestToken && safeEqual(supplied, config.xiaozhiIngestToken));
-}
-const extraHelpers = { sendJson, readJson, badRequest, deviceAuth };
-
-async function handleXiaoZhiIngest(request, response) {
-  if (!config.xiaozhiIngestToken && !config.xiaozhiDeviceTokens.length) {
-    return sendJson(response, 503, { error: 'Voice ingest is not configured. Set APEX_VOICE_DEVICE_TOKENS or APEX_VOICE_INGEST_TOKEN and restart APEX Studio.' });
-  }
-  const header = String(request.headers.authorization || '');
-  const supplied = header.startsWith('Bearer ')
-    ? header.slice(7).trim()
-    : String(request.headers['x-apex-ingest-token'] || '').trim();
-  const deviceCredential = supplied ? config.xiaozhiDeviceTokens.find((entry) => safeEqual(supplied, entry.token)) : null;
-  const sharedCredentialValid = Boolean(supplied && config.xiaozhiIngestToken && safeEqual(supplied, config.xiaozhiIngestToken));
-  if (!deviceCredential && !sharedCredentialValid) {
-    return sendJson(response, 401, { error: 'A valid XiaoZhi ingest token is required.' });
-  }
-  const body = ensureObject(await readJson(request));
-  const claimedDeviceId = cleanText(body.deviceId || body.device_id, 120);
-  if (deviceCredential && claimedDeviceId && claimedDeviceId !== deviceCredential.deviceId) {
-    return sendJson(response, 403, { error: 'This ingest token is not authorised for the supplied deviceId.' });
-  }
-  const defaults = {
-    deviceId: deviceCredential?.deviceId || claimedDeviceId,
-    deviceName: cleanText(body.deviceName || body.device_name, 100),
-  };
-  const suppliedEvents = Array.isArray(body.events) ? body.events : body.event ? [body.event] : [body];
-  if (!suppliedEvents.length || suppliedEvents.length > 50) return badRequest(response, 'Send between 1 and 50 events per request.');
-  const normalized = suppliedEvents.map((event) => normalizeXiaoZhiEvent(event, defaults));
-  if (deviceCredential && normalized.some((event) => event.deviceId !== deviceCredential.deviceId)) {
-    return sendJson(response, 403, { error: 'This ingest token can only upload events for its assigned deviceId.' });
-  }
-  const now = new Date().toISOString();
-  let accepted = 0;
-  let duplicates = 0;
-  await updateState((draft) => {
-    draft.xiaozhiEvents ||= [];
-    draft.xiaozhiMemories ||= [];
-    draft.xiaozhiDevices ||= [];
-    const deviceMap = new Map(draft.xiaozhiDevices.map((device) => [device.id, device]));
-    const seenSourceIds = new Set(draft.xiaozhiEvents.filter((item) => item.sourceEventId).map((item) => `${item.deviceId}\u0000${item.sourceEventId}`));
-    for (const event of normalized) {
-      const existingDevice = deviceMap.get(event.deviceId) || { id: event.deviceId, name: event.deviceName, firstSeenAt: now };
-      existingDevice.name = event.deviceName;
-      existingDevice.lastSeenAt = now;
-      deviceMap.set(event.deviceId, existingDevice);
-      const dedupeKey = event.sourceEventId ? `${event.deviceId}\u0000${event.sourceEventId}` : '';
-      if (dedupeKey && seenSourceIds.has(dedupeKey)) {
-        duplicates += 1;
-        continue;
-      }
-      if (dedupeKey) seenSourceIds.add(dedupeKey);
-      draft.xiaozhiEvents.push(event);
-      accepted += 1;
-      if (['memory_saved', 'memory_updated'].includes(event.type) && event.text) {
-        if (event.memoryId) draft.xiaozhiMemories = draft.xiaozhiMemories.filter((memory) => memory.sourceMemoryId !== event.memoryId);
-        draft.xiaozhiMemories.unshift({
-          id: createId(), sourceMemoryId: event.memoryId, content: event.text,
-          deviceId: event.deviceId, deviceName: event.deviceName,
-          createdAt: event.timestamp, updatedAt: event.timestamp, source: 'xiaozhi',
-        });
-      }
-      if (event.type === 'memory_deleted' && event.memoryId) {
-        draft.xiaozhiMemories = draft.xiaozhiMemories.filter((memory) => memory.sourceMemoryId !== event.memoryId);
-      }
-    }
-    draft.xiaozhiDevices = [...deviceMap.values()].slice(-100);
-    // Keep a bounded local event window so the JSON store remains manageable.
-    draft.xiaozhiEvents = draft.xiaozhiEvents.slice(-10000);
-    draft.xiaozhiMemories = draft.xiaozhiMemories.slice(0, 5000);
-  });
-  if (accepted) logActivity('xiaozhi', `Received ${accepted} voice event${accepted === 1 ? '' : 's'} from ${defaults.deviceName || 'a device'}.`);
-  return sendJson(response, 202, { ok: true, accepted, duplicates, receivedAt: now });
-}
+const extraHelpers = { sendJson, readJson, badRequest };
 
 // Text assets are compressed once (brotli + gzip) and kept in memory until the file changes,
 // so repeat visits cost nothing and first loads transfer roughly a quarter of the bytes.
@@ -818,22 +494,10 @@ const server = http.createServer(async (request, response) => {
     if (request.method === 'OPTIONS') { response.writeHead(204); return response.end(); }
     const isLogin = url.pathname === '/api/auth/login' && request.method === 'POST';
     const isStatic = !url.pathname.startsWith('/api/');
-    const isXiaoZhiIngest = url.pathname === '/api/ingest/events';
-    const isXiaoZhiCommandDevice = url.pathname === '/api/xiaozhi/device/commands/next' || url.pathname === '/api/xiaozhi/device/commands/ack';
-    if (isXiaoZhiCommandDevice) {
-      await handleXiaoZhiDeviceCommand(request, response, url);
-      return;
-    }
     if (url.pathname === '/mcp') {
       await handleMcpRequest(request, response, { readBody: (req) => readJson(req, 1000000), send: (status, data) => sendJson(response, status, data) });
       return;
     }
-    if (isXiaoZhiIngest) {
-      if (request.method !== 'POST') return sendJson(response, 405, { error: 'Method not allowed.' });
-      await handleXiaoZhiIngest(request, response);
-      return;
-    }
-    if (await handlePublic(request, response, url, extraHelpers)) return;
     if (!isLogin && !isStatic && !checkAccess(request, response)) return;
     if (url.pathname.startsWith('/api/')) {
       if (!['GET', 'POST', 'PATCH', 'PUT', 'DELETE'].includes(request.method || 'GET')) return sendJson(response, 405, { error: 'Method not allowed.' });
@@ -853,7 +517,6 @@ server.listen(config.port, config.host, () => {
   console.log(`  Listening on: http://${config.host}:${config.port}`);
   console.log(`  Data folder: ${config.dataDir}`);
   console.log(`  Password protection: ${config.accessPassword ? 'on' : 'off'}`);
-  console.log(`  Voice ingest: ${config.xiaozhiDeviceTokens.length ? `per-device (${config.xiaozhiDeviceTokens.length})` : config.xiaozhiIngestToken ? 'shared token' : 'not configured'}`);
   console.log(`  AI mode: ${config.apiKey ? `live (${readState().settings.model || config.model})` : 'demo (no API key configured)'}`);
   const tts = ttsStatus(readState().settings.voiceGender);
   console.log(`  Voice replies: ${!tts.enabled ? 'off (APEX_TTS=false)' : tts.ready && tts.engine !== 'piper' ? `${tts.engine} cloud voice (${tts.voice}${tts.hindiReady ? ` + ${tts.hindiVoice}` : ''})` : tts.ready ? `Piper (${tts.voice}${tts.hindiReady ? ` + ${tts.hindiVoice}` : ''})` : 'browser voice for now (the Piper voices are being set up automatically)'}`);

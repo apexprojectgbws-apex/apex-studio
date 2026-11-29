@@ -10,7 +10,6 @@ export const DEFAULT_HARDWARE = [
   { id: 'oled', title: '0.91" OLED shows status text', done: false, note: '' },
   { id: 'mic', title: 'Microphone picks up speech clearly', done: false, note: '' },
   { id: 'speaker', title: 'Speaker amplifier plays audio at a safe volume', done: false, note: '' },
-  { id: 'server', title: 'Voice server posts events to Studio', done: false, note: '' },
   { id: 'rehearsal', title: 'Full demo rehearsal (3 times in a row)', done: false, note: '' },
 ];
 export const DEFAULT_DEMO = {
@@ -23,7 +22,6 @@ export const DEFAULT_DEMO = {
   ],
   recording: null,
 };
-export const DEFAULT_VOICE = { language: 'auto', wakeSensitivity: 50, volume: 70, updatedAt: null };
 
 const dataDir = config.dataDir;
 const stateFile = path.join(dataDir, 'state.json');
@@ -45,9 +43,6 @@ function initialState() {
       { id: randomUUID(), title: 'APEX build principle', content: 'Start small: typed chat first, then hardware bring-up, then speech. Keep API keys on the backend, never in firmware.', tags: ['project', 'safety'], sample: true, createdAt: now, updatedAt: now },
     ],
     memories: [],
-    xiaozhiMemories: [],
-    xiaozhiEvents: [],
-    xiaozhiDevices: [],
     devices: [],
     activity: [{ id: randomUUID(), type: 'system', message: 'APEX Studio workspace created with example items.', at: now }],
     settings: { model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b', reasoningEffort: process.env.GROQ_REASONING_EFFORT || 'low', memoryEnabled: false, voiceGender: 'male' },
@@ -64,15 +59,29 @@ let state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
 let writeQueue = Promise.resolve();
 let mutationQueue = Promise.resolve();
 
+// One-time clean-up of the data the old voice-server (XiaoZhi) integration stored. If any of it holds
+// records, the untouched file is copied to state.before-xiaozhi-removal.json first, so nothing is lost.
+{
+  const legacyKeys = ['xiaozhiEvents', 'xiaozhiMemories', 'xiaozhiDevices', 'xiaozhiCommands'];
+  const legacyActivity = Array.isArray(state.activity) ? state.activity.filter((item) => item?.type === 'xiaozhi') : [];
+  const present = legacyKeys.filter((key) => key in state);
+  const hasSettings = Boolean(state.settings && typeof state.settings === 'object' && 'voice' in state.settings);
+  if (present.length || hasSettings || legacyActivity.length) {
+    const hasRecords = present.some((key) => Array.isArray(state[key]) && state[key].length) || legacyActivity.length;
+    const backupFile = path.join(dataDir, 'state.before-xiaozhi-removal.json');
+    if (hasRecords && !fs.existsSync(backupFile)) fs.copyFileSync(stateFile, backupFile);
+    for (const key of legacyKeys) delete state[key];
+    if (hasSettings) delete state.settings.voice;
+    if (legacyActivity.length) state.activity = state.activity.filter((item) => item?.type !== 'xiaozhi');
+    fs.writeFileSync(stateFile, JSON.stringify(state));
+  }
+}
+
 if (!Array.isArray(state.devices)) state.devices = [];
-if (!Array.isArray(state.xiaozhiEvents)) state.xiaozhiEvents = [];
-if (!Array.isArray(state.xiaozhiMemories)) state.xiaozhiMemories = [];
-if (!Array.isArray(state.xiaozhiDevices)) state.xiaozhiDevices = [];
 if (!Array.isArray(state.hardware)) state.hardware = structuredClone(DEFAULT_HARDWARE);
 if (!state.demo || typeof state.demo !== 'object') state.demo = structuredClone(DEFAULT_DEMO);
 if (!state.spotify || typeof state.spotify !== 'object') state.spotify = null;
 if (!state.settings) state.settings = { model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b', reasoningEffort: 'low', memoryEnabled: false };
-if (!state.settings.voice || typeof state.settings.voice !== 'object') state.settings.voice = { ...DEFAULT_VOICE };
 if (!['male', 'female'].includes(state.settings.voiceGender)) state.settings.voiceGender = 'male'; // spoken voice: male unless the user asks for female
 if (!state.settings.model || /^gpt-6/i.test(state.settings.model)) {
   state.settings.model = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
@@ -105,9 +114,9 @@ function persist() {
   return writeQueue;
 }
 
-// Full snapshot without the large voice archive (events/memories); safe to modify.
+// Full snapshot (without the Spotify data); safe to modify.
 export function getState() {
-  const { xiaozhiEvents, xiaozhiMemories, spotify, ...rest } = state;
+  const { spotify, ...rest } = state;
   return structuredClone(rest);
 }
 
@@ -116,14 +125,9 @@ export function readState() {
   return state;
 }
 
-// The voice archive (events, memories) is only ever replaced or appended, never edited in
-// place, so the draft gets cheap array copies instead of a deep clone of up to 10,000 events.
 export function updateState(mutator) {
   const operation = mutationQueue.then(async () => {
-    const { xiaozhiEvents, xiaozhiMemories, ...rest } = state;
-    const draft = structuredClone(rest);
-    draft.xiaozhiEvents = xiaozhiEvents.slice();
-    draft.xiaozhiMemories = xiaozhiMemories.slice();
+    const draft = structuredClone(state);
     const result = await mutator(draft);
     state = draft;
     await persist();

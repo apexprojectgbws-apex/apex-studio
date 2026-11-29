@@ -33,7 +33,7 @@ async function main() {
   console.log(`Checking APEX Studio at ${base}`);
   await signInForVerification();
   if (verifyOrigin) {
-    const preflight = await fetch(`${base}/api/xiaozhi/conversations`, {
+    const preflight = await fetch(`${base}/api/health`, {
       method: 'OPTIONS',
       headers: { Origin: verifyOrigin, 'Access-Control-Request-Method': 'GET', 'Access-Control-Request-Headers': 'authorization' },
     });
@@ -53,34 +53,11 @@ async function main() {
   }
   console.log('✓ Workspace data shape');
 
-  const xiaozhiStatus = await (await get('/api/xiaozhi/status')).json();
-  if (typeof xiaozhiStatus.configured !== 'boolean' || !('eventCount' in xiaozhiStatus) || !('memoryCount' in xiaozhiStatus)) throw new Error('XiaoZhi status route is incomplete.');
-  if ('xiaozhiEvents' in state || 'xiaozhiMemories' in state) throw new Error('The general workspace endpoint should not send the full voice archive on every refresh.');
-  console.log('✓ XiaoZhi status route and voice archive separation');
-
-  const conversations = await (await get('/api/xiaozhi/conversations?limit=10&offset=0')).json();
-  if (!Array.isArray(conversations.conversations) || !Number.isInteger(conversations.total) || !Number.isInteger(conversations.retainedEvents) || !Number.isInteger(conversations.limit) || !Number.isInteger(conversations.offset) || typeof conversations.hasMore !== 'boolean') {
-    throw new Error('Conversations API response shape is incomplete.');
-  }
-  const expectedRanges = ['24h', '7d', '30d', 'all'];
-  for (const range of expectedRanges) {
-    const metrics = await (await get(`/api/xiaozhi/metrics?range=${range}`)).json();
-    for (const key of ['eventCount', 'userMessages', 'assistantMessages', 'messageCount', 'conversationCount', 'measuredTurns', 'errorEvents']) {
-      if (!Number.isInteger(metrics[key]) || metrics[key] < 0) throw new Error(`Metrics ${range} response has an invalid ${key}.`);
-    }
-    if (!Array.isArray(metrics.daily) || !metrics.daily.length || metrics.range !== range) throw new Error(`Metrics ${range} chart data is missing or mismatched.`);
-  }
-  console.log('✓ Conversations API and Metrics API (24h / 7d / 30d / all)');
-
-  const live = await (await get('/api/voice/live')).json();
-  if (!Array.isArray(live.devices) || !Array.isArray(live.recent)) throw new Error('Live voice status route is incomplete.');
   const search = await (await get('/api/search?q=apex')).json();
   if (!Array.isArray(search.results)) throw new Error('Search route is incomplete.');
   const music = await (await get('/api/music/status')).json();
   if (typeof music.configured !== 'boolean') throw new Error('Music status route is incomplete.');
-  const metricsNow = await (await get('/api/xiaozhi/metrics?range=7d')).json();
-  if (!metricsNow.stages || !('stt' in metricsNow.stages)) throw new Error('Metrics are missing the per-stage timing breakdown.');
-  console.log('✓ Live status, search, music status and stage timings');
+  console.log('✓ Search and music status');
 
   const html = await (await get('/')).text();
   if (!html.includes('APEX Studio') || !html.includes('/js/app.js')) throw new Error('App shell could not be found.');
@@ -108,8 +85,7 @@ async function main() {
   if (!css.includes('@font-face') || !css.includes('Bebas Neue') || !css.includes('Anurati') || !css.includes('font-size: 14px') || !/\.side-card-title\s*\{\s*font-size:\s*14px/.test(css) || !css.includes('max-width: 28px')) throw new Error('Logo bounds, readable side-panel typography, or local fonts are missing.');
   if (!css.includes('.side-card-head .panel-meta') || !css.includes('.nav-item::before') || !css.includes('prefers-reduced-motion')) throw new Error('Sidebar alignment or accessible motion styling is missing.');
   if (!css.includes('html[data-theme=\"dark\"]') || !/scrollbar-color:\s*rgba/.test(css) || !css.includes('.theme-options') || !/appearance:\s*none/.test(css)) throw new Error('Theme switching, refined dropdowns, or translucent scrollbars are missing.');
-  if (!css.includes('.xio-conversation-layout') || !css.includes('.xio-metric-grid') || !css.includes('.xio-memory-item') || !css.includes('.xio-pagination')) throw new Error('XiaoZhi dashboard styles are missing.');
-  console.log('✓ Styles, readable typography, theme palettes, XiaoZhi dashboards, dropdowns, and supplied fonts');
+  console.log('✓ Styles, readable typography, theme palettes, dropdowns, and supplied fonts');
 
   for (const assetPath of ['/assets/apex-logo-black.png', '/assets/apex-logo-white.png']) {
     const logo = await (await get(assetPath)).arrayBuffer();
@@ -123,19 +99,15 @@ async function main() {
   if (!js.includes('soundToggle')) throw new Error('The interface sound control is missing from the frontend.');
   if (!js.includes("function svgIcon") || !js.includes("case 'set-theme'") || !js.includes("case 'show-api-setup'") || !js.includes("Plan Spotify integration")) throw new Error('SVG icons or Connections/Settings interactions are missing.');
   if (!js.includes("sidebar.addEventListener('click', handleClick)")) throw new Error('Sidebar event delegation is missing; Connections and Settings may not respond to clicks.');
-  if (!html.includes('data-page="connections"') || !html.includes('data-page="devices"') || !html.includes('data-page="settings"') || !html.includes('data-page="conversations"') || !html.includes('data-page="metrics"') || !js.includes('connections: renderConnections') || !js.includes('settings: renderSettings') || !js.includes('async function renderDevices') || !js.includes('async function renderXiaoZhiConversations') || !js.includes('async function renderXiaoZhiMetrics')) throw new Error('Connections/Settings/XiaoZhi navigation or page renderer is missing.');
+  if (!html.includes('data-page="connections"') || !html.includes('data-page="devices"') || !html.includes('data-page="settings"') || !js.includes('connections: renderConnections') || !js.includes('settings: renderSettings') || !js.includes('async function renderDevices')) throw new Error('Connections/Settings navigation or page renderer is missing.');
   if (js.includes("$('#primaryNav').addEventListener('click', handleClick)")) throw new Error('Only the workspace nav has a click listener; the system navigation would not respond.');
   if (!/app\.js\?v=[\w-]+/.test(html) || !/app\.css\?v=[\w-]+/.test(html)) throw new Error('Navigation fix cache-busting version is missing.');
   const extrasJs = await (await get('/js/extras.js')).text();
-  if (!extrasJs.includes('initExtras') || !extrasJs.includes('present-open') || !extrasJs.includes('restoreFromFile')) throw new Error('Extras module (presentation, search, hardware, demo, backup) is missing.');
+  if (!extrasJs.includes('initExtras') || !extrasJs.includes('restoreFromFile')) throw new Error('Extras module (search, hardware, demo, backup) is missing.');
   const apiJs = await (await get('/js/api.js')).text();
   if (!apiJs.includes('/api/auth/login') || !apiJs.includes('apex-device-id')) throw new Error('Device sign-in and browser identification are missing.');
-  if (!apiJs.includes('/api/xiaozhi/conversations') || !apiJs.includes('/api/xiaozhi/metrics') || !apiJs.includes('/api/xiaozhi/memories')) throw new Error('XiaoZhi dashboard APIs are missing.');
   if (!js.includes('revoke-device') || !js.includes('logout-others')) throw new Error('Device session management actions are missing.');
-  if (!js.includes('Device memory') || !js.includes('show-xiaozhi-setup')) throw new Error('XiaoZhi memory mirror or setup guide is missing.');
-  if (!js.includes('xiaozhi-conversations-next') || !js.includes('xiaozhi-conversations-prev') || !js.includes('Showing ${firstShown}')) throw new Error('Conversation pagination controls are missing.');
-  if (!js.includes('The summary cards include all retained events')) throw new Error('All-time metrics chart scope is not explained.');
-  console.log('✓ Frontend JavaScript, SVG icon system, Devices, Connections, Settings and XiaoZhi interactions');
+  console.log('✓ Frontend JavaScript, SVG icon system, Devices, Connections and Settings interactions');
 
   const mark = await (await get('/assets/fonts/BebasNeue-Regular.ttf')).arrayBuffer();
   if (mark.byteLength < 1000) throw new Error('The Bebas Neue font file did not load.');

@@ -16,8 +16,6 @@ services:
         sync: false          # choose a long password; this is the app's login
       - key: APEX_ALLOWED_ORIGINS
         sync: false          # Firebase site address(es), see docs/FIREBASE_DEPLOYMENT.md (leave blank if not using Firebase)
-      - key: APEX_XIAOZHI_DEVICE_TOKENS
-        sync: false          # per-device id:token entries, see docs/XIAOZHI_STUDIO_BRIDGE.md
       - key: TAVILY_API_KEY
         sync: false          # optional: free key from app.tavily.com for better web search (news and weather work without it)
       - key: APEX_DEFAULT_LOCATION

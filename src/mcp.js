@@ -1,5 +1,5 @@
 // APEX Studio as an MCP server (Model Context Protocol), so Claude Desktop, Cursor, Claude Code or any other
-// MCP client can use APEX's tools: tasks, reminders, notes, memory, weather, web search, time, and connected devices.
+// MCP client can use APEX's tools: tasks, reminders, notes, memory, weather, web search, time, and signed-in devices.
 //
 // Transport: "Streamable HTTP", POST /mcp with JSON-RPC 2.0 (one JSON answer per request, no streaming needed).
 // For clients that only speak stdio, scripts/mcp-stdio.js forwards to this endpoint.
@@ -44,7 +44,7 @@ export async function handleMcpMessage(message) {
         protocolVersion: PROTOCOLS.includes(wanted) ? wanted : PROTOCOLS[0],
         capabilities: { tools: { listChanged: false } },
         serverInfo: SERVER_INFO,
-        instructions: 'APEX Studio tools: tasks, reminders, notes, saved memories, weather, web search, time, and connected devices (list_devices, send_device_command).',
+        instructions: 'APEX Studio tools: tasks, reminders, notes, saved memories, weather, web search, time, and signed-in devices (list_devices).',
       });
     }
     case 'ping': return ok(id, {});

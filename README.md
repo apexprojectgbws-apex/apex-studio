@@ -6,6 +6,8 @@ This is a working **first software milestone**, not a claim that the ESP32 voice
 
 ## What works in this version
 
+**New in 1.8.0:** the XiaoZhi integration is removed from the backend and the web app (event ingestion, command queue, conversation archive, metrics, live status, presentation mode, device memory mirror); see `CHANGELOG-1.8.0.md`.
+
 **New in 1.7.8:** minimal black-and-white start-up animation, cloud voices so a Render-hosted APEX speaks with a male Hindi/English voice and never the browser voice (see `docs/CLOUD_VOICE.md`).
 
 **New in 1.7.7:** a new, smoother start-up animation (a ring of sound bars rippling around the APEX mark, then a circular reveal); see `CHANGELOG-1.7.7.md`.
@@ -24,11 +26,10 @@ This is a working **first software milestone**, not a claim that the ESP32 voice
 
 **New in 1.5.0:** live voice status, presentation mode, response-time breakdown, Demo page (script + fallback recording), Hardware checklist, Search, daily summary, conversation export, voice settings, voice commands endpoint, backup restore and Spotify. See `CHANGELOG-1.5.0.md`.
 
-- A responsive overview, assistant chat, XiaoZhi conversation archive, XiaoZhi performance metrics, task list, reminders, notes, separate APEX/XiaoZhi memory views, connections, and settings.
+- A responsive overview, assistant chat, task list, reminders, notes, APEX memory, connections, and settings.
 - Local tasks: create, search, set priority, change status, and delete.
 - Local reminders: create, complete, and delete. When the Node.js server is running, due reminders create in-app alerts. Optional browser notifications work while the browser allows them.
 - Notes and JSON export for the local workspace.
-- Token-protected XiaoZhi event ingestion for self-hosted servers, transcript aggregation, response-time metrics, and a read-only memory mirror.
 - Opt-in memory that is off by default, with visible delete controls.
 - A safe arithmetic calculator and AI tool-calling path for tasks, notes, reminders, time, and memory.
 - Demo mode so the UI and a few starter commands work **without an API key**.
@@ -42,7 +43,7 @@ This is a working **first software milestone**, not a claim that the ESP32 voice
 
 ## What is not connected yet
 
-The web app does **not** yet capture microphone audio, run an ESP32 wake word, draw to the OLED, play through the MAX98357A, or control a phone. The XiaoZhi bridge only receives events after its server-side callbacks are connected; it does not automatically read public xiaozhi.me cloud conversations. It also does not make calls, place orders, move money, or control Spotify. Those need separate integrations and real hardware tests. The Connections page labels these honestly.
+The web app does **not** yet capture microphone audio, run an ESP32 wake word, draw to the OLED, play through the MAX98357A, or control a phone. It also does not make calls, place orders, move money, or control Spotify. Those need separate integrations and real hardware tests. The Connections page labels these honestly.
 
 ## Quick setup (Windows, without PowerShell)
 
@@ -124,8 +125,6 @@ apex-studio/
     tools.js                 task/reminder/note/memory tools, safe calculator, and the search tools
     web.js                   live information: news, weather, places and web search
     assistant.js             demo mode and Groq Chat Completions API integration
-  integrations/
-    xiaozhi_studio_client.py  async, dependency-free sender for the XiaoZhi Python server
   public/
     index.html               application shell
     css/app.css              black-and-white responsive design
@@ -139,12 +138,7 @@ apex-studio/
     ARCHITECTURE.md          how the pieces talk to each other
     DEPLOYMENT.md            step-by-step online deployment (Render)
     FIREBASE_DEPLOYMENT.md   website on Firebase Hosting + backend on Render
-    XIAOZHI_STUDIO_BRIDGE.md event schema, token setup, and server hook guide
 ```
-
-## Connect a self-hosted XiaoZhi server
-
-See [docs/XIAOZHI_STUDIO_BRIDGE.md](docs/XIAOZHI_STUDIO_BRIDGE.md) for the token-protected event endpoint, event schema, Python helper, and remaining server-hook work. Studio can display only the events that the XiaoZhi server actually sends; this does not connect to public `xiaozhi.me` cloud history.
 
 ## Deploying online
 
@@ -157,8 +151,8 @@ See **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)** for a step-by-step GitHub + Ren
 - The browser conversation history is stored in that browser's local storage. Clear it through **Settings → Clear chat**.
 - Export the workspace through **Tasks → Export workspace JSON** or **Connections → Export JSON**.
 - Do not put API keys, passwords, or other secrets in notes or memories.
-- The API key and XiaoZhi ingest token are loaded by Node.js from `.env`; neither is sent to the browser or placed in firmware.
-- Without `APEX_ACCESS_PASSWORD` the API has no login, which is fine only on a local machine. Keep `APEX_HOST=127.0.0.1` there. The XiaoZhi server authenticates to the ingest endpoint with its separate bearer token. The ESP32 itself does not need the Studio ingest token.
+- The API key is loaded by Node.js from `.env`; it is never sent to the browser or placed in firmware.
+- Without `APEX_ACCESS_PASSWORD` the API has no login, which is fine only on a local machine. Keep `APEX_HOST=127.0.0.1` there.
 
 ## Useful commands
 
@@ -168,11 +162,11 @@ Run these in **Command Prompt** or another JavaScript-friendly terminal, not Pow
 node --version
 node server.js
 npm run check
-npm run test:xiaozhi
+npm run test:web
 npm run verify
 ```
 
-`npm run check` checks JavaScript syntax. `npm run test:xiaozhi` starts an isolated temporary server and tests XiaoZhi ingestion, authentication, CORS, conversation grouping/pagination, all metric ranges, and persistence; it does not modify your real `data/state.json`. `npm run verify` checks the running app's API, Conversations/Metrics response shapes, UI assets, fonts and demo calculator. Keep the server running in another terminal first. For a deployed Render or Firebase setup, see the deployment guide's remote verification commands. Neither command replaces testing with the actual XiaoZhi callbacks, a real API key, or physical hardware.
+`npm run check` checks JavaScript syntax. `npm run test:web` and `npm run test:mcp` start isolated temporary servers and do not modify your real `data/state.json`. `npm run verify` checks the running app's API, UI assets, fonts and demo calculator. Keep the server running in another terminal first. For a deployed Render or Firebase setup, see the deployment guide's remote verification commands. Neither command replaces testing with a real API key or physical hardware.
 
 ## Next build milestones
 
@@ -196,8 +190,3 @@ Model names, access, pricing, and account limits can change. Confirm current det
 
 ## Music (YouTube), new in 1.5.2
 Free. Create an API key: Google Cloud Console > new project > APIs & Services > Library > "YouTube Data API v3" > Enable > Credentials > Create credentials > API key. Put `YOUTUBE_API_KEY=your-key` in `.env`, restart. Use the Music card on Connections, or type "play <song>" in the Assistant. Free quota is about 100 searches a day per Google Cloud project. Playing songs does not use the quota; only searching does. Searches are remembered for 24 hours (saved in `data/music-cache.json`), so repeating a search costs nothing. For more searches, make a key in a second Google Cloud project and put both in `.env` separated by a comma (`YOUTUBE_API_KEY=key1,key2`); APEX switches to the next key when one runs out. See `docs/YOUTUBE_KEYS.md`.
-
-
-## XiaoZhi integration (1.6.1)
-
-See [`docs/XIAOZHI_STUDIO_BRIDGE.md`](docs/XIAOZHI_STUDIO_BRIDGE.md) for event sync and command queue setup, and [`docs/XIAOZHI_GATEWAY_ADAPTER.md`](docs/XIAOZHI_GATEWAY_ADAPTER.md) for the required gateway-side adapter. The ESP32 firmware ZIP is not the cloud/server gateway.

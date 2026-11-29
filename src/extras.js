@@ -1,56 +1,16 @@
-// Extra APEX Studio features: live voice status, search, daily summary, hardware checklist,
-// demo script/recording, voice settings, backup restore, device-side endpoints and YouTube music search.
+// Extra APEX Studio features: search, daily summary, hardware checklist,
+// demo script/recording, backup restore and YouTube music search.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.js';
-import { readState, getState, updateState, createId, logActivity, DEFAULT_VOICE } from './store.js';
-import { chat, summarizeText } from './assistant.js';
+import { readState, getState, updateState, createId, logActivity } from './store.js';
+import { summarizeText } from './assistant.js';
 
 const text = (value, max) => String(value ?? '').trim().slice(0, max);
 const obj = (value) => (value && typeof value === 'object' && !Array.isArray(value) ? value : {});
 const httpError = (status, message) => Object.assign(new Error(message), { status });
 const validIso = (value) => { const d = new Date(value); return value && !Number.isNaN(d.getTime()) ? d.toISOString() : null; };
-const eventTime = (event) => Date.parse(event.receivedAt || event.timestamp) || 0;
-
-// ---- Live voice status ------------------------------------------------------------
-function liveStatus() {
-  const events = readState().xiaozhiEvents || [];
-  const now = Date.now();
-  const devices = new Map();
-  const recent = [];
-  for (let i = events.length - 1, scanned = 0; i >= 0 && scanned < 1500; i -= 1, scanned += 1) {
-    const event = events[i];
-    const id = event.deviceId || 'xiaozhi-device';
-    let device = devices.get(id);
-    if (!device) {
-      if (devices.size >= 20) continue;
-      device = { id, name: event.deviceName || 'Voice device', lastEventAt: event.receivedAt || event.timestamp, lastEventType: '', conversationId: event.conversationId || null, lastUserText: '', lastAssistantText: '', lastLatencyMs: null };
-      devices.set(id, device);
-    }
-    // Metric events (timings) say nothing about what the device is doing, so they don't set its state.
-    if (!device.lastEventType && event.type !== 'metric') { device.lastEventType = event.type; device.stateAt = event.receivedAt || event.timestamp; }
-    if (!device.lastUserText && event.type === 'user_transcript') device.lastUserText = event.text;
-    if (!device.lastAssistantText && event.type === 'assistant_transcript') device.lastAssistantText = event.text;
-    if (device.lastLatencyMs === null && event.type === 'turn_complete' && Number.isFinite(event.latencyMs)) device.lastLatencyMs = event.latencyMs;
-    if (recent.length < 8 && ['user_transcript', 'assistant_transcript'].includes(event.type) && event.text) {
-      recent.unshift({ role: event.role, text: event.text, at: event.timestamp, deviceName: event.deviceName });
-    }
-  }
-  const list = [...devices.values()].map((device) => {
-    const age = now - (Date.parse(device.lastEventAt) || 0);
-    const stateAge = now - (Date.parse(device.stateAt || device.lastEventAt) || 0);
-    let state = 'idle';
-    if (age > 10 * 60 * 1000) state = 'offline';
-    else if (device.lastEventType === 'error') state = 'error';
-    else if (device.lastEventType === 'user_transcript' && stateAge < 60000) state = 'thinking';
-    else if (device.lastEventType === 'assistant_transcript' && stateAge < 20000) state = 'speaking';
-    else if (device.lastEventType === 'conversation_started' && stateAge < 120000) state = 'listening';
-    const { stateAt, ...publicDevice } = device;
-    return { ...publicDevice, state, ageMs: age };
-  }).sort((a, b) => a.ageMs - b.ageMs);
-  return { devices: list, recent, serverTime: new Date().toISOString() };
-}
 
 // ---- Search ---------------------------------------------------------------------------
 function snippet(value, query) {
@@ -70,14 +30,6 @@ function runSearch(rawQuery) {
   for (const item of state.reminders || []) if (has(item.title, item.notes)) results.push({ type: 'reminder', id: item.id, title: item.title, snippet: snippet(item.notes || item.title, query), at: item.dueAt, page: 'reminders' });
   for (const item of state.notes || []) if (has(item.title, item.content, (item.tags || []).join(' '))) results.push({ type: 'note', id: item.id, title: item.title, snippet: snippet(item.content, query), at: item.updatedAt, page: 'notes' });
   for (const item of state.memories || []) if (has(item.content)) results.push({ type: 'memory', id: item.id, title: 'Saved memory', snippet: snippet(item.content, query), at: item.createdAt, page: 'notes' });
-  const events = state.xiaozhiEvents || [];
-  let voice = 0;
-  for (let i = events.length - 1; i >= 0 && voice < 40; i -= 1) {
-    const event = events[i];
-    if (!['user_transcript', 'assistant_transcript'].includes(event.type) || !event.text || !event.text.toLowerCase().includes(query)) continue;
-    voice += 1;
-    results.push({ type: 'voice', id: event.id, title: event.role === 'user' ? 'You said' : 'APEX said', snippet: snippet(event.text, query), at: event.timestamp, page: 'conversations', conversationKey: `${event.deviceId || 'xiaozhi-device'}::${event.conversationId}` });
-  }
   return { query, results: results.slice(0, 120) };
 }
 
@@ -86,22 +38,15 @@ async function dailySummary() {
   const since = Date.now() - 24 * 60 * 60 * 1000;
   const state = readState();
   const recent = (ts) => (Date.parse(ts) || 0) >= since;
-  const voice = (state.xiaozhiEvents || []).filter((e) => ['user_transcript', 'assistant_transcript'].includes(e.type) && recent(e.timestamp));
-  const turns = (state.xiaozhiEvents || []).filter((e) => e.type === 'turn_complete' && recent(e.timestamp) && Number.isFinite(e.latencyMs));
-  const avg = turns.length ? Math.round(turns.reduce((sum, e) => sum + e.latencyMs, 0) / turns.length) : null;
   const doneTasks = (state.tasks || []).filter((t) => t.status === 'done' && recent(t.updatedAt));
   const newTasks = (state.tasks || []).filter((t) => recent(t.createdAt));
   const openTasks = (state.tasks || []).filter((t) => t.status !== 'done');
-  const errors = (state.xiaozhiEvents || []).filter((e) => e.type === 'error' && recent(e.timestamp)).length;
   const hardware = state.hardware || [];
-  const stats = { voiceMessages: voice.length, measuredTurns: turns.length, avgResponseMs: avg, tasksDone: doneTasks.length, tasksCreated: newTasks.length, tasksOpen: openTasks.length, errors, hardwareDone: hardware.filter((h) => h.done).length, hardwareTotal: hardware.length };
+  const stats = { tasksDone: doneTasks.length, tasksCreated: newTasks.length, tasksOpen: openTasks.length, hardwareDone: hardware.filter((h) => h.done).length, hardwareTotal: hardware.length };
   const facts = [
-    `Voice messages in the last 24 hours: ${stats.voiceMessages}${avg !== null ? `, average response time ${avg} ms over ${turns.length} measured turns` : ' (no response times reported)'}.`,
-    `Voice errors reported: ${errors}.`,
     `Tasks completed: ${doneTasks.length}${doneTasks.length ? ` (${doneTasks.slice(0, 6).map((t) => t.title).join('; ')})` : ''}. Tasks created: ${newTasks.length}. Tasks still open: ${openTasks.length}.`,
     `Hardware checklist: ${stats.hardwareDone} of ${stats.hardwareTotal} items done. Still to do: ${hardware.filter((h) => !h.done).slice(0, 6).map((h) => h.title).join('; ') || 'nothing'}.`,
-    voice.length ? `Sample of what was said:\n${voice.slice(-12).map((e) => `${e.role === 'user' ? 'User' : 'APEX'}: ${String(e.text).slice(0, 160)}`).join('\n')}` : '',
-  ].filter(Boolean).join('\n');
+  ].join('\n');
   if (config.apiKey) {
     try { return { text: await summarizeText(`Write today's summary from these facts:\n${facts}`, getState().settings), mode: 'ai', stats }; }
     catch (error) { return { text: localSummary(stats), mode: 'local', stats, note: error.message }; }
@@ -110,7 +55,6 @@ async function dailySummary() {
 }
 function localSummary(s) {
   const lines = [
-    `Voice: ${s.voiceMessages} message${s.voiceMessages === 1 ? '' : 's'} in the last 24 hours${s.avgResponseMs !== null ? `, average response ${s.avgResponseMs} ms (${s.measuredTurns} measured turns)` : ''}${s.errors ? `, ${s.errors} error${s.errors === 1 ? '' : 's'} reported` : ''}.`,
     `Tasks: ${s.tasksDone} completed, ${s.tasksCreated} created, ${s.tasksOpen} still open.`,
     `Hardware checklist: ${s.hardwareDone} of ${s.hardwareTotal} done.`,
   ];
@@ -242,37 +186,13 @@ async function youtubeSearch(query) {
 }
 export { youtubeSearch };
 
-// ---- Routers ----------------------------------------------------------------------------------
-// Public (no sign-in header): device-token endpoints.
-export async function handlePublic(request, response, url, h) {
-  const { pathname } = url;
-  const method = request.method || 'GET';
-  if (method === 'GET' && pathname === '/api/voice/config') {
-    if (!h.deviceAuth(request)) { h.sendJson(response, 401, { error: 'A valid device token is required.' }); return true; }
-    h.sendJson(response, 200, readState().settings.voice || DEFAULT_VOICE);
-    return true;
-  }
-  if (method === 'POST' && pathname === '/api/voice/command') {
-    if (!h.deviceAuth(request)) { h.sendJson(response, 401, { error: 'A valid device token is required.' }); return true; }
-    const body = obj(await h.readJson(request));
-    const content = text(body.text, 1000);
-    if (!content) { h.badRequest(response, 'Send the recognized speech as "text".'); return true; }
-    try {
-      const result = await chat({ messages: [{ role: 'user', content }], settings: getState().settings });
-      h.sendJson(response, 200, { reply: result.text, toolsUsed: result.toolsUsed || [], mode: result.mode });
-    } catch (error) { h.sendJson(response, 502, { error: error.message || 'The assistant request failed.' }); }
-    return true;
-  }
-  return false;
-}
-
+// ---- Router ----------------------------------------------------------------------------------
 // Signed-in endpoints.
 export async function handleAuthed(request, response, url, h) {
   const { pathname } = url;
   const method = request.method || 'GET';
   const send = (status, data) => { h.sendJson(response, status, data); return true; };
 
-  if (method === 'GET' && pathname === '/api/voice/live') return send(200, liveStatus());
   if (method === 'GET' && pathname === '/api/search') return send(200, runSearch(url.searchParams.get('q')));
   if (method === 'POST' && pathname === '/api/summary/daily') {
     try { return send(200, await dailySummary()); } catch (error) { return send(500, { error: error.message || 'Could not write the summary.' }); }
@@ -288,20 +208,6 @@ export async function handleAuthed(request, response, url, h) {
     const demo = cleanDemo(body);
     await updateState((draft) => { draft.demo = demo; });
     return send(200, { demo });
-  }
-  if (method === 'PUT' && pathname === '/api/voice/settings') {
-    const body = obj(await h.readJson(request));
-    const clamp = (value, fallback) => { const n = Math.round(Number(value)); return Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : fallback; };
-    const current = readState().settings.voice || DEFAULT_VOICE;
-    const voice = {
-      language: ['auto', 'en', 'hi'].includes(body.language) ? body.language : current.language,
-      wakeSensitivity: clamp(body.wakeSensitivity, current.wakeSensitivity),
-      volume: clamp(body.volume, current.volume),
-      updatedAt: new Date().toISOString(),
-    };
-    await updateState((draft) => { draft.settings.voice = voice; });
-    logActivity('settings', 'Voice settings updated.');
-    return send(200, { voice });
   }
   if (method === 'POST' && pathname === '/api/restore') {
     const body = obj(await h.readJson(request, 8 * 1024 * 1024));

@@ -1,6 +1,6 @@
 {
   "name": "apex-studio",
-  "version": "1.8.0",
+  "version": "1.8.2",
   "private": true,
   "description": "A responsive APEX assistant workspace with light/dark themes, SVG controls, and a modular JavaScript backend.",
   "type": "module",

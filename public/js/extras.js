@@ -152,7 +152,7 @@ export function initExtras(ctx) {
     if (mini) return mini;
     mini = document.createElement('div');
     mini.className = 'x-mini'; mini.hidden = true;
-    mini.innerHTML = '<div class="x-mini-head"><strong id="xMiniTitle">Music</strong><button type="button" class="x-mini-x" data-xm="close" aria-label="Stop and close player">×</button></div><div class="x-mini-video"><div id="xMiniPlayer"></div></div><div class="x-mini-ctl"><button type="button" class="row-icon-button" data-xm="prev" aria-label="Previous song">⏮</button><button type="button" class="row-icon-button" data-xm="toggle" aria-label="Play or pause">⏯</button><button type="button" class="row-icon-button" data-xm="next" aria-label="Next song">⏭</button></div>';
+    mini.innerHTML = '<div class="x-mini-head"><strong id="xMiniTitle">Music</strong><button type="button" class="x-mini-x" data-xm="close" aria-label="Stop and close player">×</button></div><div class="x-mini-video"><div id="xMiniPlayer"></div></div><div class="x-mini-ctl"><button type="button" class="row-icon-button" data-xm="prev" aria-label="Previous song"><svg class="icon-svg" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" stroke="none" aria-hidden="true"><path d="M6 5h2v14H6zM20 5v14L9.5 12z"/></svg></button><button type="button" class="row-icon-button" data-xm="toggle" aria-label="Play or pause"><svg class="icon-svg" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" stroke="none" aria-hidden="true"><path d="M5 5v14l8-7zM15 5h3v14h-3z"/></svg></button><button type="button" class="row-icon-button" data-xm="next" aria-label="Next song"><svg class="icon-svg" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" stroke="none" aria-hidden="true"><path d="M16 5h2v14h-2zM4 5v14l10.5-7z"/></svg></button></div>';
     document.body.appendChild(mini);
     mini.addEventListener('click', (event) => {
       const t = event.target.closest('[data-xm]'); if (!t) return;
@@ -173,13 +173,21 @@ export function initExtras(ctx) {
   function miniArea() {
     const gap = 16;
     const bar = document.getElementById('sidebar');
-    const r = bar ? bar.getBoundingClientRect() : null;
-    const barVisible = r && r.width > 0 && r.right > 0 && getComputedStyle(bar).visibility !== 'hidden';
-    return { left: barVisible ? Math.round(r.right) + gap : gap, right: window.innerWidth - gap, top: gap, bottom: window.innerHeight - gap };
+    let barRight = 0;
+    if (bar) {
+      if (window.innerWidth <= 960) {
+        // Drawer mode: the sidebar slides in over the page, so use its final width (not the mid-animation position).
+        if (bar.classList.contains('open')) barRight = Math.min(300, window.innerWidth * 0.86);
+      } else {
+        const r = bar.getBoundingClientRect();
+        if (r.width > 0 && r.right > 0 && getComputedStyle(bar).visibility !== 'hidden') barRight = r.right;
+      }
+    }
+    return { left: barRight ? Math.round(barRight) + gap : gap, right: window.innerWidth - gap, top: gap, bottom: window.innerHeight - gap };
   }
   function miniCornerPos(corner) {
     const a = miniArea(); const w = mini.offsetWidth; const h = mini.offsetHeight;
-    const left = Math.max(a.left, corner.endsWith('l') ? a.left : a.right - w);
+    const left = Math.max(Math.min(a.left, a.right - w), corner.endsWith('l') ? a.left : a.right - w);
     const top = Math.max(a.top, corner.startsWith('t') ? a.top : a.bottom - h);
     return { left, top };
   }
@@ -220,6 +228,9 @@ export function initExtras(ctx) {
     head.addEventListener('pointerup', finish);
     head.addEventListener('pointercancel', finish);
     window.addEventListener('resize', () => placeMini());
+    // When the sidebar drawer opens the player slides to the right of it, and slides back when it closes.
+    const bar = document.getElementById('sidebar');
+    if (bar && 'MutationObserver' in window) new MutationObserver(() => placeMini(miniCorner, true)).observe(bar, { attributes: true, attributeFilter: ['class'] });
   }
   function toggleMusic() { if (!yt) return; try { (yt.getPlayerState() === 1 ? yt.pauseVideo : yt.playVideo).call(yt); } catch { /* player not ready */ } }
   function stopMusic() {

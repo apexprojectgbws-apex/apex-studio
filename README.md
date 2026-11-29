@@ -6,7 +6,7 @@ This is a working **first software milestone**, not a claim that the ESP32 voice
 
 ## What works in this version
 
-**New in 1.8.0:** the XiaoZhi integration is removed from the backend and the web app (event ingestion, command queue, conversation archive, metrics, live status, presentation mode, device memory mirror); see `CHANGELOG-1.8.0.md`.
+**New in 1.8.2:** several Groq keys can be listed in `GROQ_API_KEY` (comma-separated) and are used in turn; the music player sits under the sidebar. **In 1.8.0:** the XiaoZhi integration is removed from the backend and the web app (event ingestion, command queue, conversation archive, metrics, live status, presentation mode, device memory mirror); see `CHANGELOG-1.8.0.md`.
 
 **New in 1.7.8:** minimal black-and-white start-up animation, cloud voices so a Render-hosted APEX speaks with a male Hindi/English voice and never the browser voice (see `docs/CLOUD_VOICE.md`).
 

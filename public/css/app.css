@@ -6998,14 +6998,21 @@ input::selection, textarea::selection { background: Highlight; color: HighlightT
 .x-mini.dragging .x-mini-head { cursor: grabbing; }
 .x-mini.dragging { box-shadow: 0 16px 40px rgba(0,0,0,.5); }
 .x-mini.dragging .x-mini-video { pointer-events: none; }
-.x-mini.snap { transition: left .2s ease, top .2s ease; }
+.x-mini.snap { transition: left .28s ease, top .28s ease; }
 @media (prefers-reduced-motion: reduce) { .x-mini.snap { transition: none; } }
 .x-mini-head strong { font-size: 12px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .x-mini-x { background: none; border: 0; color: var(--ink); font-size: 18px; cursor: pointer; line-height: 1; }
 .x-mini-video { width: 260px; height: 200px; background: #000; }
 .x-mini-video iframe { width: 100%; height: 100%; border: 0; display: block; }
 .x-mini-ctl { display: flex; justify-content: center; gap: 10px; padding: 8px; }
-@media (max-width: 600px) { .x-mini { right: 8px; bottom: 8px; } }
+.x-mini-ctl .row-icon-button { width: 26px; height: 26px; border-radius: 7px; font-size: 0; }
+.x-mini-ctl .row-icon-button .icon-svg { width: 18px; height: 18px; }
+@media (max-width: 600px) {
+  .x-mini { right: 8px; bottom: 8px; width: 216px; border-radius: 12px; }
+  .x-mini-video { width: 216px; height: 160px; }
+  .x-mini-head { padding: 6px 8px; }
+  .x-mini-ctl { padding: 6px; }
+}
 
 .x-music-list li.bad { opacity: .45; }
 

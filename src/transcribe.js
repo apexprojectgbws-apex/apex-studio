@@ -1,4 +1,5 @@
 import { config } from './config.js';
+import { groqFetch } from './groqKeys.js';
 
 // Server-side speech-to-text. The browser records audio with the microphone and posts it here;
 // we send it to Groq's Whisper model and return the text.
@@ -49,9 +50,9 @@ async function runWhisper(model, { audio, type, extension, language = '', prompt
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 30000);
   try {
-    const response = await fetch(`${config.apiBaseUrl}/audio/transcriptions`, {
+    const response = await groqFetch(`${config.apiBaseUrl}/audio/transcriptions`, model, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${config.apiKey}` },
+      headers: {},
       body: form,
       signal: controller.signal,
     });

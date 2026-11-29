@@ -1,4 +1,5 @@
 import { config } from './config.js';
+import { groqFetch } from './groqKeys.js';
 import { logActivity, readState, updateState } from './store.js';
 import { TOOL_DEFINITIONS, executeTool, parseDemoCommand, executeDemoCommand } from './tools.js';
 import { detectLiveRequest, runLiveRequest } from './web.js';
@@ -143,9 +144,9 @@ async function requestCompletion(messages, settings, signal, { useTools = true, 
   let soonestWait = Infinity;
   let onlyLimits = true;
   for (const model of available) {
-    const response = await fetch(`${config.apiBaseUrl}/chat/completions`, {
+    const response = await groqFetch(`${config.apiBaseUrl}/chat/completions`, model, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model,
         messages,

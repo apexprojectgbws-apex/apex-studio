@@ -36,7 +36,9 @@ export const config = {
   // Secret for the MCP endpoint (/mcp). Empty = only programs on this same computer may use it.
   mcpToken: (process.env.APEX_MCP_TOKEN || '').trim(),
   allowPublicWithoutPassword: (process.env.APEX_ALLOW_PUBLIC_NO_AUTH || '').toLowerCase() === 'true',
-  apiKey: process.env.GROQ_API_KEY || '',
+  // One Groq key, or several separated by commas / semicolons / spaces. When one key is rate-limited the next is used.
+  apiKeys: [...new Set(`${process.env.GROQ_API_KEY || ''},${process.env.GROQ_API_KEYS || ''}`.split(/[\s,;]+/).map((k) => k.trim()).filter(Boolean))],
+  apiKey: (process.env.GROQ_API_KEY || process.env.GROQ_API_KEYS || '').split(/[\s,;]+/).map((k) => k.trim()).filter(Boolean)[0] || '',
   model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b',
   apiBaseUrl: (process.env.GROQ_BASE_URL || 'https://api.groq.com/openai/v1').replace(/\/$/, ''),
   reasoningEffort: allowedEfforts.has(process.env.GROQ_REASONING_EFFORT || 'low')

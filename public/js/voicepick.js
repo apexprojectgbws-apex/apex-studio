@@ -1,5 +1,5 @@
-// Picks the best built-in browser voice (the backup used when the Piper voice is not reachable, e.g. on a phone
-// that talks to the hosted backend) and tunes it so it sounds like the gender the user chose.
+// Picks the best built-in browser voice (the main voice of APEX, also the backup if a cloud voice fails) and tunes it so it
+// sounds like the gender the user chose.
 const FEMALE_NAME = /female|woman|zira|heera|neerja|swara|kalpana|aria|jenny|samantha|susan|hazel|veena|lekha|priya|aditi|raveena|karen|tessa|moira|fiona|sara\b|emma|google\s*(?:हिन्दी|hindi)|google\s*uk\s*english\s*female|siri\s*female/i;
 const MALE_NAME = /\bmale\b|\bman\b|david|mark\b|ravi|hemant|prabhat|madhur|guy\b|ryan|george|james|daniel|rishi|aarav|arjun|brian|christopher|eric|roger|thomas|alex\b|google\s*uk\s*english\s*male/i;
 const NATURAL = /natural|neural|online|enhanced|premium/i;
@@ -52,8 +52,9 @@ export function warmVoices() {
   } catch { /* speech synthesis not available */ }
 }
 
-// APEX speaks with the server's voice (Piper or a cloud voice). The built-in browser voice is only a last resort the user
-// can switch on by hand (run  localStorage.setItem('apex-browser-voice','1')  in the browser console); it is OFF by default.
+// APEX speaks with the phone's or browser's own voice. A cloud voice is tried first only when the server has one set up; if that
+// cannot speak (wrong key, allowance used up), this voice takes over, so APEX is never silent. It is ON by default;
+// to turn it off run  localStorage.setItem('apex-browser-voice','0')  in the browser console.
 export function allowBrowserVoice() {
-  try { return localStorage.getItem('apex-browser-voice') === '1'; } catch { return false; }
+  try { return localStorage.getItem('apex-browser-voice') !== '0'; } catch { return true; }
 }

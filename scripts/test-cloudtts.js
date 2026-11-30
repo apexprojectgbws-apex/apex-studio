@@ -11,12 +11,12 @@ const realFetch = globalThis.fetch;
 let calls = [];
 function fakeFetch(handler) { calls = []; globalThis.fetch = async (url, options) => { calls.push({ url: String(url), options }); return handler(String(url), options); }; }
 
-await test('no key: Piper is used; keys pick the provider; TTS_PROVIDER can force one', () => {
+await test('no key: the browser voice is used; keys pick the provider; TTS_PROVIDER can force one', () => {
   clear(); assert.equal(cloudProvider(), '');
   process.env.AZURE_SPEECH_KEY = 'a'; assert.equal(cloudProvider(), 'azure');
   process.env.GOOGLE_TTS_API_KEY = 'g'; assert.equal(cloudProvider(), 'google');
   process.env.TTS_PROVIDER = 'azure'; assert.equal(cloudProvider(), 'azure');
-  process.env.TTS_PROVIDER = 'piper'; assert.equal(cloudProvider(), '');
+  process.env.TTS_PROVIDER = 'browser'; assert.equal(cloudProvider(), '');
   process.env.TTS_PROVIDER = 'elevenlabs'; assert.equal(cloudProvider(), 'google'); // forced provider has no key: falls back to auto
   clear();
 });

@@ -1,5 +1,13 @@
 const API_BASE = String(window.APEX_API_BASE || '').replace(/\/$/, '');
 const TOKEN_KEY = 'apex-access-token';
+// APEX speaks with the phone's or browser's own voice by default. A server (cloud) voice is only used when the server says one is
+// set up (health.tts.ready). Server voice patience: base wait plus a little per character. A cloud voice that is slower than this
+// is skipped so the phone's own voice speaks at once; it is tried again after the cool-off.
+const VOICE_WAIT_MS = 4000;
+const VOICE_WAIT_PER_CHAR_MS = 15;
+const VOICE_COOLOFF_SHORT_MS = 30 * 1000;
+const VOICE_COOLOFF_LONG_MS = 5 * 60 * 1000;
+const voiceGate = { until: 0, message: '', off: false };
 const DEVICE_KEY = 'apex-device-id';
 const readToken = () => { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; } };
 const saveToken = (value) => { try { value ? localStorage.setItem(TOKEN_KEY, value) : localStorage.removeItem(TOKEN_KEY); } catch { /* storage unavailable */ } };
@@ -86,18 +94,41 @@ export const api = {
   health: () => request('/api/health'),
   state: () => request('/api/state'),
   chat: (messages, { voice = false, language = '' } = {}) => request('/api/chat', json('POST', { messages, voice, language })),
-  // Spoken reply: returns a WAV Blob made by Piper on the server.
+  // Called with the voice status the server reports in /api/health: with no cloud voice set up the server is never asked to speak,
+  // so the phone's own voice starts at once.
+  noteServerVoice: (tts) => { voiceGate.off = !(tts && tts.ready); },
+  // Spoken reply: returns a WAV Blob made by a cloud voice on the server.
+  // No waiting: if the server voice is slow (still starting up) or has failed, the caller gets an error straight away and the
+  // phone's own voice speaks at once. After a failure the server voice is skipped for a while (voiceGate), so later sentences do not wait either.
   speak: async (text) => {
+    if (voiceGate.off) throw Object.assign(new Error('No server voice is set up'), { status: 503, skipped: true });
+    if (Date.now() < voiceGate.until) throw Object.assign(new Error(voiceGate.message || 'The server voice is not available right now.'), { status: 503, skipped: true });
     const headers = { 'Content-Type': 'application/json' };
     const token = readToken(); if (token) headers.Authorization = `Bearer ${token}`;
-    let response;
-    try { response = await fetch(`${API_BASE}/api/tts`, { method: 'POST', headers, body: JSON.stringify({ text }) }); }
-    catch { throw new Error('Cannot reach the APEX server to speak.'); }
-    if (!response.ok) {
-      const payload = await response.json().catch(() => ({}));
-      throw Object.assign(new Error(payload.error || `Speech request failed (${response.status}).`), { status: response.status });
-    }
-    return response.blob();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), VOICE_WAIT_MS + String(text || '').length * VOICE_WAIT_PER_CHAR_MS);
+    const giveUp = (message, status, coolOffMs) => {
+      if (coolOffMs) { voiceGate.until = Date.now() + coolOffMs; voiceGate.message = message; }
+      return Object.assign(new Error(message), status ? { status } : {});
+    };
+    try {
+      let response;
+      try { response = await fetch(`${API_BASE}/api/tts`, { method: 'POST', headers, body: JSON.stringify({ text }), signal: controller.signal }); }
+      catch (error) {
+        throw error?.name === 'AbortError' ? giveUp('The server voice is too slow', 504, VOICE_COOLOFF_SHORT_MS) : giveUp('Cannot reach the APEX server to speak', 0, VOICE_COOLOFF_SHORT_MS);
+      }
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        const message = payload.error || `Speech request failed (${response.status}).`;
+        // 400 = nothing to say, 401 = sign in again: neither means the voice is broken. Anything else is a setup problem that will not fix itself in seconds.
+        throw giveUp(message, response.status, response.status === 400 || response.status === 401 ? 0 : VOICE_COOLOFF_LONG_MS);
+      }
+      let blob;
+      try { blob = await response.blob(); }
+      catch { throw giveUp('The server voice was cut off', 504, VOICE_COOLOFF_SHORT_MS); }
+      voiceGate.until = 0; voiceGate.message = '';
+      return blob;
+    } finally { clearTimeout(timer); }
   },
   transcribe: (blob, language = '') => request(`/api/transcribe${language ? `?language=${encodeURIComponent(language)}` : ''}`, { method: 'POST', body: blob, headers: { 'Content-Type': blob.type || 'application/octet-stream' } }),
   testAI: () => request('/api/test-ai', json('POST', {})),

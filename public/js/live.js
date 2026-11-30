@@ -3,7 +3,7 @@
 // notices when you start and stop talking, the clip is transcribed on the server, APEX answers,
 // speaks the answer, and then goes straight back to listening. No mic button clicks in between.
 import { createOrb } from './live-orb.js?v=174';
-import { allowBrowserVoice } from './voicepick.js?v=178';
+import { allowBrowserVoice } from './voicepick.js?v=185';
 
 const PREROLL_MS = 450;       // audio kept from just before speech was noticed, so the first word is not clipped
 const BARGE_PREROLL_MS = 1400; // audio kept while APEX is talking, so an interruption keeps its first words
@@ -283,7 +283,7 @@ export function initLive(deps) {
     backToListening(session);
   }
 
-  // ---- speaking: Piper audio through the Web Audio graph (so the sphere can follow it), browser voice as backup ----
+  // ---- speaking: cloud-voice audio through the Web Audio graph (so the sphere can follow it) when one is set up, otherwise the phone's or browser voice ----
   function decode(ctx, data) {
     return new Promise((resolve, reject) => {
       const promise = ctx.decodeAudioData(data, resolve, reject);
@@ -330,8 +330,8 @@ export function initLive(deps) {
   async function browserSpeak(session, my, text) {
     const alive = () => s === session && session.active && session.turn === my;
     if (/[\u0900-\u097F]/.test(text) && !(window.speechSynthesis?.getVoices?.() || []).some((voice) => /^hi/i.test(voice.lang))) {
-      // Neither the Piper Hindi voice nor a browser Hindi voice exists: the reply stays on screen as text.
-      warnVoice(session, 'No Hindi voice is available on this device, so the Hindi reply is shown as text. Install a Hindi voice in the phone or browser settings, or install the Piper Hindi voice on the computer that runs APEX.');
+      // No Hindi voice exists on this device: the reply stays on screen as text.
+      warnVoice(session, 'No Hindi voice is available on this device, so the Hindi reply is shown as text. Install a Hindi voice in the phone or browser settings (for example the Google Hindi voice).');
       return;
     }
     const utterance = makeUtterance(text);
@@ -362,7 +362,7 @@ export function initLive(deps) {
       const buffer = await jobs[i];
       if (!alive()) return;
       if (!buffer) {
-        // The server voice failed. The browser voice is only used if the user switched it on; otherwise say what is wrong.
+        // No server voice (the normal case) or it failed: the phone's or browser's own voice speaks, unless it was switched off.
         if (!session.loggedVoice) { session.loggedVoice = true; console.info(`[APEX live] Server voice unavailable (${session.lastVoiceError}).`); }
         if (allowBrowserVoice()) await browserSpeak(session, my, chunks.slice(i).join(' '));
         else warnVoice(session, `APEX could not speak: ${session.lastVoiceError || 'the voice server is not set up'}. The reply is shown as text.`);

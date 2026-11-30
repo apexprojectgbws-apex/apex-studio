@@ -1,8 +1,8 @@
-import { api } from './api.js';
+import { api } from './api.js?v=185';
 import { initExtras } from './extras.js?v=183';
 import { initLive } from './live.js?v=178';
-import { pickBrowserVoice, tuneUtterance, warmVoices, allowBrowserVoice } from './voicepick.js?v=178';
-const PAGE_VERSION = '1.8.2'; // must match package.json; used to spot old/new files mixed together
+import { pickBrowserVoice, tuneUtterance, warmVoices, allowBrowserVoice } from './voicepick.js?v=185';
+const PAGE_VERSION = '1.8.5'; // must match package.json; used to spot old/new files mixed together
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -339,7 +339,7 @@ function renderAssistant() {
   return `${pageHead('assistant', `<button class="button" data-action="clear-chat"><span class="button-icon">${svgIcon('refresh', 15)}</span> New conversation</button>`)}
   <div class="assistant-layout"><section class="chat-panel"><div class="chat-panel-head"><div class="assistant-profile"><div class="assistant-avatar"><img src="/assets/apex-logo-white.png" alt="APEX" /></div><div><div class="assistant-name">APEX ASSISTANT</div><div class="assistant-status ${ui.health?.aiConfigured ? 'is-live' : ''}"><span class="live-indicator"></span>${ui.health?.aiConfigured ? 'AI key configured · tool access enabled' : 'Demo mode · local actions only'}</div></div></div><div class="chat-head-actions"><button class="icon-button tiny" data-action="scroll-chat-bottom" aria-label="Scroll to latest message">${svgIcon('arrowdown', 16)}</button><button class="icon-button tiny" data-action="clear-chat" aria-label="New conversation">${svgIcon('plus', 16)}</button></div></div>
   <div class="chat-scroll" id="chatScroll"><div class="chat-date-line">SESSION / ${escapeHtml(new Intl.DateTimeFormat('en-US', { month: 'short', day: '2-digit', year: 'numeric' }).format(new Date()).toUpperCase())}</div>${ui.chat.map(renderChatMessage).join('')}${ui.chatSending ? '<div class="typing-row" id="typingRow"><span class="message-avatar"><img src="/assets/apex-logo-white.png" alt="" /></span><span>APEX is working</span><span class="typing-dots"><i></i><i></i><i></i></span></div>' : ''}</div>
-  ${chatSuggestions()}<div class="chat-composer-wrap"><form id="chatForm"><div class="chat-composer"><textarea id="chatInput" rows="1" aria-label="Message APEX" placeholder="${micPlaceholder()}" ${ui.chatSending ? 'disabled' : ''}></textarea>${speakerButtonHtml()}${micButtonHtml()}${liveButtonHtml()}<button class="send-button" id="sendButton" type="submit" aria-label="Send message" ${ui.chatSending ? 'disabled' : ''}>${svgIcon('arrowup', 18)}</button></div><div class="composer-foot"><span><strong>${ui.health?.aiConfigured ? 'LIVE AI' : 'DEMO MODE'}</strong> · YOUR DATA STAYS LOCAL${voiceRepliesOn() ? (ui.health?.tts?.ready ? ' · PIPER VOICE' : ui.health?.tts?.setup?.state === 'downloading' ? ' · VOICE DOWNLOADING…' : '') : ''}</span></div></form></div></section>
+  ${chatSuggestions()}<div class="chat-composer-wrap"><form id="chatForm"><div class="chat-composer"><textarea id="chatInput" rows="1" aria-label="Message APEX" placeholder="${micPlaceholder()}" ${ui.chatSending ? 'disabled' : ''}></textarea>${speakerButtonHtml()}${micButtonHtml()}${liveButtonHtml()}<button class="send-button" id="sendButton" type="submit" aria-label="Send message" ${ui.chatSending ? 'disabled' : ''}>${svgIcon('arrowup', 18)}</button></div><div class="composer-foot"><span><strong>${ui.health?.aiConfigured ? 'LIVE AI' : 'DEMO MODE'}</strong> · YOUR DATA STAYS LOCAL${voiceRepliesOn() ? ' · VOICE ON' : ''}</span></div></form></div></section>
   <aside class="chat-side"><section class="side-card"><div class="side-card-head"><h3 class="side-card-title">What APEX can do</h3><span class="panel-meta">TOOLS / 08</span></div><div class="side-card-body"><div class="tool-list"><div class="tool-row"><span class="tool-icon">${svgIcon('tasks', 18)}</span><div><strong>Organise tasks</strong><small>Create, list, and update work items.</small></div></div><div class="tool-row"><span class="tool-icon">${svgIcon('reminders', 18)}</span><div><strong>Manage reminders</strong><small>Schedule a future nudge and mark it done.</small></div></div><div class="tool-row"><span class="tool-icon">${svgIcon('calc', 18)}</span><div><strong>Calculate</strong><small>Run safe arithmetic without executing code.</small></div></div><div class="tool-row"><span class="tool-icon">${svgIcon('notes', 18)}</span><div><strong>Save project notes</strong><small>Keep details in your local workspace.</small></div></div><div class="tool-row"><span class="tool-icon">${svgIcon('search', 18)}</span><div><strong>Search the internet</strong><small>News, weather, places and quick facts.</small></div></div><div class="tool-row"><span class="tool-icon">${svgIcon('shield', 18)}</span><div><strong>Opt-in memory</strong><small>Only saves a fact when you ask.</small></div></div></div></div></section>
   <section class="side-card"><div class="side-card-head"><h3 class="side-card-title">Workspace context</h3><span class="panel-meta">NOW</span></div><div class="side-card-body"><div class="side-stat-row"><span>Open tasks</span><strong>${openTasks().length}</strong></div><div class="side-stat-row"><span>Upcoming reminders</span><strong>${activeReminders().length}</strong></div><div class="side-stat-row"><span>Notes</span><strong>${state().notes.length}</strong></div><div class="side-stat-row"><span>Memory</span><strong>${settings.memoryEnabled ? 'ON' : 'OFF'}</strong></div><div class="side-stat-row"><span>Model</span><strong>${escapeHtml(settings.model || ui.health?.model || 'not set')}</strong></div></div></section>
   <div class="side-callout"><span class="eyebrow">NEXT MILESTONE</span><p>Get text chat and local tools reliable before moving into microphones, wake word, and audio.</p><button class="button" data-page="tasks">View build tasks ${svgIcon('arrow', 15)}</button></div></aside></div>`;
@@ -584,6 +584,7 @@ function scrollChatToBottom(smooth = true) {
 async function refreshWorkspace({ quiet = true, preserveFocus = false } = {}) {
   const [health, workspace] = await Promise.all([api.health(), api.state()]);
   ui.health = health;
+  api.noteServerVoice(health?.tts);
   checkVersion(health);
   // Background polls only redraw when the data really changed; otherwise API-backed pages
   // (such as Devices) would flash their loading spinner every 15 seconds.
@@ -610,7 +611,7 @@ async function refreshWorkspace({ quiet = true, preserveFocus = false } = {}) {
   }
 }
 
-// ---- Voice replies: APEX speaks its answer with the Piper voice (browser voice as a backup) ----
+// ---- Voice replies: APEX speaks its answer with the phone's or browser's own voice (a cloud voice first, only if one is set up) ----
 // When you speak to APEX with the mic, the answer comes back short and is read aloud.
 // The speaker button next to the mic turns voice replies on or off, and stops APEX mid-sentence.
 const VOICE_REPLY_KEY = 'apex-voice-replies';
@@ -676,7 +677,7 @@ function stopSpeaking() {
   if (speech.url) { URL.revokeObjectURL(speech.url); speech.url = ''; }
   if (speech.state !== 'idle') { speech.state = 'idle'; syncSpeakerUi(); }
 }
-// Backup voice built into the browser, used when the Piper voice cannot be reached.
+// The voice built into the phone or browser. It is the main voice unless a cloud voice is set up, and the backup if that one fails.
 function makeUtterance(text) {
   const synth = window.speechSynthesis;
   if (!synth || typeof SpeechSynthesisUtterance === 'undefined') return null;
@@ -717,7 +718,7 @@ async function speakReply(value) {
   } catch (error) {
     if (epoch !== speech.epoch) return;
     if (error?.name === 'NotAllowedError') { endSpeaking(epoch); return; } // the browser wants a click first; stay quiet
-    // The server voice could not speak. The browser voice is not used unless the user switched it on; say what is wrong instead.
+    // No server voice, or it could not speak: the browser's own voice takes over (unless it was switched off), otherwise say what is wrong.
     if (allowBrowserVoice()) { browserSpeak(text, epoch); return; }
     endSpeaking(epoch);
     const now = Date.now();
@@ -1371,6 +1372,7 @@ async function boot() {
   try {
     const [health, workspace] = await Promise.all([api.health(), api.state()]);
     ui.health = health;
+    api.noteServerVoice(health?.tts);
     checkVersion(health);
     ui.state = workspace;
     setHealthLabels();

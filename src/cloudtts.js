@@ -1,10 +1,10 @@
-// Cloud voices for hosted copies of APEX (Render, Railway, ...), where Piper cannot run.
-// The server asks a speech service to speak the reply and sends the audio (a WAV file) back to the browser,
-// so the browser's own voice is never needed. Choose ONE provider by setting its key in the hosting dashboard:
+// Optional cloud voices. Without a key, APEX speaks with the voice built into the phone or browser (instant, nothing to set up).
+// With a key, the server asks a speech service to speak the reply and sends the audio (a WAV file) back to the browser;
+// if the service fails, the browser's own voice takes over. Choose ONE provider by setting its key (in .env or the hosting dashboard):
 //   GOOGLE_TTS_API_KEY   Google Cloud Text-to-Speech (Neural2 voices, male Hindi + Indian English)
 //   AZURE_SPEECH_KEY     Azure AI Speech (hi-IN-MadhurNeural and en-IN-PrabhatNeural are male)  + AZURE_SPEECH_REGION
 //   ELEVENLABS_API_KEY   ElevenLabs (free account, no card, small monthly allowance)
-// Optionally force one with TTS_PROVIDER=google|azure|elevenlabs|piper.
+// Optionally force one with TTS_PROVIDER=google|azure|elevenlabs, or TTS_PROVIDER=browser to never use a cloud voice.
 
 const RATE = 24000;
 const TIMEOUT_MS = 25000;
@@ -14,7 +14,7 @@ const env = (name) => String(process.env[name] || '').trim();
 export function cloudProvider() {
   const keys = { google: env('GOOGLE_TTS_API_KEY'), azure: env('AZURE_SPEECH_KEY'), elevenlabs: env('ELEVENLABS_API_KEY') };
   const wanted = env('TTS_PROVIDER').toLowerCase();
-  if (wanted === 'piper') return '';
+  if (wanted === 'browser' || wanted === 'piper') return ''; // 'piper' is the old name for "no cloud voice"
   if (wanted && keys[wanted]) return wanted;
   return ['google', 'azure', 'elevenlabs'].find((name) => keys[name]) || '';
 }

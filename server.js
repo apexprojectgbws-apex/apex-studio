@@ -7,8 +7,7 @@ import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { chat, testConnection } from './src/assistant.js';
 import { transcribeAudio } from './src/transcribe.js';
-import { synthesize, ttsStatus, warmUpTts, stopTts } from './src/tts.js';
-import { ensureVoices } from './src/voicesetup.js';
+import { synthesize, ttsStatus } from './src/tts.js';
 import { handleAuthed } from './src/extras.js';
 import { handleMcpRequest } from './src/mcp.js';
 
@@ -188,7 +187,7 @@ async function handleApi(request, response, url) {
     }
   }
 
-  // Spoken replies: the browser sends a short sentence, Piper turns it into a WAV file.
+  // Spoken replies from a cloud voice (only when a key is set): the browser sends a short sentence and gets a WAV file back.
   if (method === 'POST' && pathname === '/api/tts') {
     const body = ensureObject(await readJson(request, 64 * 1024));
     try {
@@ -196,7 +195,6 @@ async function handleApi(request, response, url) {
       response.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': audio.length, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
       return response.end(audio);
     } catch (error) {
-      if (error.voiceMissing) void ensureVoices(); // fetch the missing voice in the background
       return sendJson(response, error.status || 502, { error: error.message || 'Could not create the spoken reply.' });
     }
   }
@@ -519,13 +517,12 @@ server.listen(config.port, config.host, () => {
   console.log(`  Password protection: ${config.accessPassword ? 'on' : 'off'}`);
   console.log(`  AI mode: ${config.apiKey ? `live (${readState().settings.model || config.model}, ${config.apiKeys.length} Groq key${config.apiKeys.length === 1 ? '' : 's'})` : 'demo (no API key configured)'}`);
   const tts = ttsStatus(readState().settings.voiceGender);
-  console.log(`  Voice replies: ${!tts.enabled ? 'off (APEX_TTS=false)' : tts.ready && tts.engine !== 'piper' ? `${tts.engine} cloud voice (${tts.voice}${tts.hindiReady ? ` + ${tts.hindiVoice}` : ''})` : tts.ready ? `Piper (${tts.voice}${tts.hindiReady ? ` + ${tts.hindiVoice}` : ''})` : 'browser voice for now (the Piper voices are being set up automatically)'}`);
+  console.log(`  Voice replies: ${!tts.enabled ? 'off (APEX_TTS=false)' : tts.ready ? `${tts.engine} cloud voice (${tts.voice} + ${tts.hindiVoice}), the phone or browser voice if it fails` : 'the phone or browser voice (instant, nothing to install)'}`);
   console.log(`  MCP tools: http://${config.host === '0.0.0.0' ? 'localhost' : config.host}:${config.port}/mcp (${config.mcpToken ? 'token required' : 'this computer only'})`);
   console.log('  Stop the server with Ctrl+C in this terminal.\n');
-  void ensureVoices().then(() => warmUpTts(readState().settings.voiceGender));
 });
 
 setInterval(() => { void checkDueReminders(); }, 15000).unref();
 
-process.on('SIGINT', () => { console.log('\nAPEX Studio stopped.'); stopTts(); server.close(() => process.exit(0)); });
-process.on('SIGTERM', () => { stopTts(); server.close(() => process.exit(0)); });
+process.on('SIGINT', () => { console.log('\nAPEX Studio stopped.'); server.close(() => process.exit(0)); });
+process.on('SIGTERM', () => { server.close(() => process.exit(0)); });

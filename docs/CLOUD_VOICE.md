@@ -1,8 +1,10 @@
-# A male voice on Render (no browser voice)
+# Voice: the phone's own voice (default) or an optional cloud voice
 
-Render's free server cannot run Piper (no Python, 512 MB memory, a very slow CPU). So a hosted APEX uses a **cloud voice**: the server asks a speech service to speak the reply and sends the audio to the phone. The phone's own voice is never used (it is switched off by default in 1.7.8).
+From 1.8.5 APEX speaks with the voice built into the phone or browser. It starts at once, needs nothing installed, and works on the laptop, on Render and on Firebase. The Chrome "Google" voices (for example Google हिन्दी and Google UK English Male) are used automatically when the device has them; the gender you choose picks a matching voice.
 
-Pick ONE of the three. Add the key in **Render > your service > Environment**, save, and wait for the redeploy. The Render log then says `Voice replies: google cloud voice (...)`.
+Optionally, a **cloud voice** gives a more natural male voice: the server asks a speech service to speak the reply and sends the audio to the phone. If that service fails, the phone's own voice takes over. Without a key, nothing below is needed.
+
+Pick ONE of the three (all optional). Add the key in **Render > your service > Environment** (or in `.env` on a computer), save, and wait for the redeploy. The Render log then says `Voice replies: google cloud voice (...)`.
 
 ## 1. Google Cloud Text-to-Speech (recommended)
 Voices: `hi-IN-Neural2-B` (male Hindi) and `en-IN-Neural2-B` (male Indian English).
@@ -21,10 +23,5 @@ Free account without a card, but the monthly allowance is small (about 10,000 ch
 ## Changing a voice
 Optional variables, for example `GOOGLE_TTS_VOICE_MALE_HI=hi-IN-Neural2-C`. The pattern is `<PROVIDER>_VOICE_<MALE|FEMALE>_<HI|EN>`.
 
-## Instead of Render: keep Piper
-If you want the free offline Piper voices, the backend needs Python and about 1 GB of memory, so it cannot be Render's free plan. Options:
-- **Your own laptop** (Windows): run APEX as you do now and give the phone a public address with a Cloudflare Tunnel (`cloudflared tunnel --url http://localhost:4374`). Point `public/config.js` at that address.
-- **A small server (VPS)** such as Oracle Cloud "Always Free" (ARM, up to 24 GB) or any 2 GB VPS: install Node 22 and Python 3, copy this folder, run `node server.js` with `APEX_HOST=0.0.0.0` and `APEX_ACCESS_PASSWORD` set, and do NOT set `PORT` (then APEX downloads the Piper male voices by itself on first start).
-
 ## If a phone says "APEX could not speak"
-The key is missing or wrong, the API is not enabled, or the free allowance is used up. The message says which. To bring the old browser voice back as a last resort, open the browser console on the page and run `localStorage.setItem('apex-browser-voice','1')`.
+The key is missing or wrong, the API is not enabled, or the free allowance is used up. The message says which. From 1.8.4 the phone's or browser's own voice takes over automatically when the server voice cannot speak. To switch that backup off, open the browser console on the page and run `localStorage.setItem('apex-browser-voice','0')`.

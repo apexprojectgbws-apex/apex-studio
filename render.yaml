@@ -21,7 +21,7 @@ services:
       - key: APEX_DEFAULT_LOCATION
         sync: false          # recommended online: the city to use for "weather" when none is named, e.g. Jaipur, India
       - key: GOOGLE_TTS_API_KEY
-        sync: false          # recommended: a male cloud voice (English + Hindi) so the browser voice is never used, see docs/CLOUD_VOICE.md
+        sync: false          # optional: a male cloud voice (English + Hindi); leave blank to use the phone's own voice, see docs/CLOUD_VOICE.md
       - key: AZURE_SPEECH_KEY
         sync: false          # alternative to the Google key
       - key: AZURE_SPEECH_REGION

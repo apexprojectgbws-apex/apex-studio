@@ -193,7 +193,8 @@ await test('webSearch: falls back to DuckDuckGo when Google News fails', async (
 await test('webSearch: general search posts a form to DuckDuckGo', async () => {
   reset();
   const r = await web.webSearch({ query: 'who is the prime minister of India', topic: 'general' });
-  assert.equal(r.searched_with, 'DuckDuckGo');
+  assert.match(r.searched_with, /DuckDuckGo/);
+  assert.match(r.searched_with, /Google News \(latest\)/, 'a "who is the ..." office question also reads the newest headlines');
   const ddg = calls.find((call) => call.url.includes('html.duckduckgo.com'));
   assert.equal(ddg.init.method, 'POST');
   assert.match(String(ddg.init.body), /q=who\+is\+the\+prime\+minister\+of\+India/);
@@ -524,6 +525,122 @@ await test('assistant: demo mode (no AI key) answers weather and news by itself'
     const calc = await assistant.chat({ messages: [{ role: 'user', content: 'Calculate (12 + 8) / 4' }], settings: {} });
     assert.match(calc.text, /= 5/, 'the old demo commands must still work');
   } finally { config.apiKey = saved; }
+});
+
+// ---- 1.8.6: search before answering, famous names, current office holders ----------------------------------------
+const BIHAR_FEED = googleFeed([
+  { id: 'B1', title: 'Samrat Choudhary takes oath as Bihar CM, first BJP leader to hold post - Scroll.in', source: 'Scroll.in', date: hoursAgo(24 * 20) },
+  { id: 'B2', title: 'Bihar Chief Minister Samrat Choudhary reviews flood preparedness - The Hindu', source: 'The Hindu', date: hoursAgo(30) },
+]);
+const wikidataReply = (items) => ({ search: items });
+await test('needsLiveGrounding: office holders, "current/latest", names and bare names are searched; chit-chat is not', () => {
+  for (const q of ['Who is the current chief minister of Bihar', 'who is the chief minister of bihar?', 'Techno Gamerz', 'yash actor', 'Yash Actor', 'tell me about Yash',
+    'do you know Techno Gamerz', 'who is the prime minister of India', 'latest iPhone', 'बिहार के मुख्यमंत्री कौन हैं', 'Who is the CEO of Google', 'Elvish Yadav', 'search for Mr Beast']) assert.ok(web.needsLiveGrounding(q), q);
+  for (const q of ['hi', 'hello apex', 'how are you', 'what is photosynthesis', 'play tumhi ho', 'set a reminder at 5', "what's the weather in Delhi", 'who made you', 'who are you',
+    'tell me a joke', '2+2', 'thank you', 'change your voice to male', 'who is Madhu Priya', 'open the tasks', 'explain gravity', 'good morning', 'I am bored']) assert.ok(!web.needsLiveGrounding(q), q);
+});
+await test('helpers: nameOnly, newsWords, isCurrentFactQuery', () => {
+  assert.equal(web.nameOnly('Yash actor'), 'Yash');
+  assert.equal(web.nameOnly('who is Techno Gamerz youtuber'), 'Techno Gamerz');
+  assert.equal(web.newsWords('who is the current chief minister of Bihar'), 'chief minister of Bihar');
+  assert.ok(web.isCurrentFactQuery('who is the chief minister of Bihar'));
+  assert.ok(web.isCurrentFactQuery('current captain of India'));
+  assert.ok(!web.isCurrentFactQuery('what is photosynthesis'));
+  assert.ok(web.looksLikeEntity('yash actor') && web.looksLikeEntity('techno gamerz youtuber'));
+  assert.ok(!web.looksLikeEntity('how do planes fly'));
+});
+await test('webSearch: the newest headlines come first for "current chief minister" and carry a freshness note', async () => {
+  reset((url) => {
+    if (url.includes('news.google.com')) return reply(BIHAR_FEED, 200, 'application/rss+xml');
+    if (url.includes('wikipedia.org')) return reply({ query: { pages: [{ index: 1, title: 'Chief Minister of Bihar', extract: 'The Chief Minister of Bihar is the head of government of the Indian state of Bihar.', fullurl: 'https://en.wikipedia.org/wiki/Chief_Minister_of_Bihar' }] } });
+    if (url.includes('wikidata.org')) return reply(wikidataReply([]));
+    if (url.includes('html.duckduckgo.com')) return reply(DDG_HTML, 200, 'text/html');
+    return reply('nope', 404);
+  });
+  const r = await web.webSearch({ query: 'who is the current chief minister of Bihar', topic: 'general' });
+  assert.equal(r.results[0].newest, true);
+  assert.match(r.results[0].title, /Samrat Choudhary/);
+  assert.match(r.freshness_note, /newer than your own memory/);
+  assert.match(r.searched_with, /^Google News \(latest\)/);
+  const newsCall = calls.find((c) => c.url.includes('news.google.com'));
+  assert.match(decodeURIComponent(newsCall.url), /chief minister of Bihar when:30d/);
+});
+await test('webSearch: a famous name is recognised through Wikidata even when Wikipedia and the engines find nothing', async () => {
+  reset((url) => {
+    if (url.includes('wikidata.org')) return reply(wikidataReply([{ id: 'Q1', label: 'Techno Gamerz', description: 'Indian YouTuber', concepturi: 'http://www.wikidata.org/entity/Q1' }]));
+    if (url.includes('wikipedia.org')) return reply({ query: { pages: [] } });
+    return reply('blocked', 403);
+  });
+  const r = await web.webSearch({ query: 'Techno Gamerz', topic: 'general' });
+  assert.match(r.searched_with, /Wikidata/);
+  assert.match(r.results[0].title, /Techno Gamerz — Indian YouTuber/);
+  const wd = calls.find((c) => c.url.includes('wikidata.org'));
+  assert.match(wd.url, /wbsearchentities/);
+});
+await test('webSearch: "yash actor" searches Wikidata with the name only', async () => {
+  reset((url) => {
+    if (url.includes('wikidata.org')) return reply(wikidataReply([{ id: 'Q2', label: 'Yash', description: 'Indian actor', concepturi: 'http://www.wikidata.org/entity/Q2' }]));
+    return reply('blocked', 403);
+  });
+  const r = await web.webSearch({ query: 'yash actor', topic: 'general' });
+  assert.match(r.results[0].title, /Yash — Indian actor/);
+  assert.match(decodeURIComponent(calls.find((c) => c.url.includes('wikidata.org')).url), /search=yash&/i);
+});
+await test('parseDdgLite and parseMojeek read result pages', () => {
+  const lite = `<table><tr><td><a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.org%2Fa" class='result-link'>Example A</a></td></tr><tr><td class='result-snippet'>About A &amp; more</td></tr></table>`;
+  const a = web.parseDdgLite(lite, 5);
+  assert.equal(a.length, 1);
+  assert.equal(a[0].url, 'https://example.org/a');
+  assert.equal(a[0].snippet, 'About A & more');
+  const moj = `<ul class="results-standard"><li><h2><a class="title" href="https://example.net/x">Example &amp; X</a></h2><p class="s">Short text here</p></li></ul>`;
+  const b = web.parseMojeek(moj, 5);
+  assert.equal(b.length, 1);
+  assert.equal(b[0].title, 'Example & X');
+  assert.equal(b[0].url, 'https://example.net/x');
+});
+await test('webSearch: when DuckDuckGo blocks, the next engines are tried (Lite, Bing, Mojeek)', async () => {
+  reset((url) => {
+    if (url.includes('mojeek.com')) return reply(`<li><a class="title" href="https://example.net/ok">Found it</a><p class="s">Text</p></li>`, 200, 'text/html');
+    return reply('blocked', 403);
+  });
+  const r = await web.webSearch({ query: 'some obscure topic words', topic: 'general' });
+  assert.match(r.searched_with, /Mojeek/);
+  assert.equal(r.results[0].title, 'Found it');
+});
+await test('assistant: a "current chief minister" question is searched on the server BEFORE the model answers', async () => {
+  reset((url) => {
+    if (url.includes('api.groq.com')) return reply({ choices: [{ message: { role: 'assistant', content: 'Samrat Choudhary has been Bihar\'s chief minister since April 2026.' } }] });
+    if (url.includes('news.google.com')) return reply(BIHAR_FEED, 200, 'application/rss+xml');
+    if (url.includes('html.duckduckgo.com')) return reply(DDG_HTML, 200, 'text/html');
+    if (url.includes('wikipedia.org')) return reply({ query: { pages: [] } });
+    if (url.includes('wikidata.org')) return reply(wikidataReply([]));
+    return reply('nope', 404);
+  });
+  const out = await assistant.chat({ messages: [{ role: 'user', content: 'Who is the current chief minister of Bihar?' }], settings: {} });
+  assert.match(out.text, /Samrat Choudhary/);
+  assert.ok(out.toolsUsed.includes('web_search'));
+  const [first] = groqBodies();
+  const system = first.messages.filter((m) => m.role === 'system');
+  assert.equal(system.length, 2, 'the search results travel as a second system message');
+  assert.match(system[1].content, /LIVE SEARCH RESULTS/);
+  assert.match(system[1].content, /\[NEWEST\] Samrat Choudhary takes oath as Bihar CM/);
+  assert.match(system[1].content, /NEWER than your training data/);
+});
+await test('assistant: if that search fails, the model is told to say so and not answer from memory', async () => {
+  reset((url) => {
+    if (url.includes('api.groq.com')) return reply({ choices: [{ message: { role: 'assistant', content: 'I could not look that up right now.' } }] });
+    throw new TypeError('fetch failed');
+  });
+  await assistant.chat({ messages: [{ role: 'user', content: 'Who is the prime minister of India?' }], settings: {} });
+  const system = groqBodies()[0].messages.filter((m) => m.role === 'system');
+  assert.match(system[1].content, /search was tried .* but failed/);
+  assert.match(system[1].content, /Do not answer from memory/);
+});
+await test('assistant: normal chat is NOT searched (no extra system message, no delay)', async () => {
+  reset((url) => (url.includes('api.groq.com') ? reply({ choices: [{ message: { role: 'assistant', content: 'Doing great!' } }] }) : reply('nope', 404)));
+  await assistant.chat({ messages: [{ role: 'user', content: 'how are you today' }], settings: {} });
+  assert.equal(groqBodies()[0].messages.filter((m) => m.role === 'system').length, 1);
+  assert.equal(calls.filter((c) => !c.url.includes('api.groq.com')).length, 0);
 });
 
 globalThis.fetch = realFetch;

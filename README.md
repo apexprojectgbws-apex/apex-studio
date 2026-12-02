@@ -6,6 +6,8 @@ This is a working **first software milestone**, not a claim that the ESP32 voice
 
 ## What works in this version
 
+**New in 1.8.6:** male/female voice switch in Settings (and the "change your voice" command works again, also in Live voice), APEX searches the web before answering questions about people and "current" facts (Wikipedia, Wikidata, latest news, several engines), long text no longer overlaps in tasks and reminders, and the status dot is white in dark mode; see `CHANGELOG-1.8.6.md`.
+
 **New in 1.8.5:** Piper is removed. APEX speaks with the voice built into the phone or browser (instant, nothing to install, same on the laptop and on Render). A cloud voice (Google, Azure or ElevenLabs) is only used if you add its key, see docs/CLOUD_VOICE.md.
 
 **New in 1.8.2:** several Groq keys can be listed in `GROQ_API_KEY` (comma-separated) and are used in turn; the music player sits under the sidebar. **In 1.8.0:** the XiaoZhi integration is removed from the backend and the web app (event ingestion, command queue, conversation archive, metrics, live status, presentation mode, device memory mirror); see `CHANGELOG-1.8.0.md`.

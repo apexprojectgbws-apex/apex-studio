@@ -1,8 +1,8 @@
-import { api } from './api.js?v=185';
+import { api } from './api.js?v=186';
 import { initExtras } from './extras.js?v=183';
-import { initLive } from './live.js?v=178';
-import { pickBrowserVoice, tuneUtterance, warmVoices, allowBrowserVoice } from './voicepick.js?v=185';
-const PAGE_VERSION = '1.8.5'; // must match package.json; used to spot old/new files mixed together
+import { initLive } from './live.js?v=186';
+import { pickBrowserVoice, tuneUtterance, warmVoices, allowBrowserVoice, listVoices, describeVoice, getSavedVoiceName, saveVoiceName } from './voicepick.js?v=186';
+const PAGE_VERSION = '1.8.6'; // must match package.json; used to spot old/new files mixed together
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -537,6 +537,53 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
   if (document.readyState === 'complete') registerWorker(); else window.addEventListener('load', registerWorker);
 }
 
+// ---- Settings > Assistant voice: male / female switch, the device voice for each language, and a Test button ----
+function voiceCardHtml() {
+  const synth = window.speechSynthesis;
+  const supported = Boolean(synth && typeof SpeechSynthesisUtterance !== 'undefined');
+  const gender = state().settings?.voiceGender === 'female' ? 'female' : 'male';
+  const wantMale = gender === 'male';
+  const cloud = Boolean(ui.health?.tts?.ready);
+  const rows = ['en', 'hi'].map((base) => {
+    const label = base === 'hi' ? 'Hindi voice' : 'English voice';
+    if (!supported) return '';
+    const voices = listVoices(synth, base, wantMale);
+    if (!voices.length) return `<div class="field"><label>${label}</label><p class="voice-hint">No ${base === 'hi' ? 'Hindi' : 'English'} voice was found on this device yet. Install one in the phone or browser speech settings (for example Google हिन्दी / Microsoft Hemant), then reopen this page.</p></div>`;
+    const saved = getSavedVoiceName(gender, base);
+    const info = describeVoice(synth, base, wantMale);
+    const options = [`<option value="" ${saved ? '' : 'selected'}>Automatic (best ${gender} match)</option>`]
+      .concat(voices.map((voice) => `<option value="${escapeHtml(voice.name)}" ${saved === voice.name ? 'selected' : ''}>${escapeHtml(voice.name)} (${escapeHtml(String(voice.lang || '').replace('_', '-'))})</option>`)).join('');
+    const status = info.chosen ? `Using your pick: ${info.voice.name}.`
+      : info.knownGender ? `Using ${info.voice.name}, a ${gender} voice.`
+        : `No ${gender} voice was found on this device, so APEX uses ${info.voice.name} with a ${wantMale ? 'lower' : 'higher'} pitch. Some phone voices ignore pitch: pick another voice from the list, or install a ${gender} voice in the device speech settings.`;
+    return `<div class="field"><label for="voicePick-${base}">${label}</label><select id="voicePick-${base}" data-action="pick-voice" data-lang="${base}">${options}</select><p class="voice-hint">${escapeHtml(status)}</p></div>`;
+  }).join('');
+  return `<section class="settings-card" id="voiceCard"><span class="eyebrow">02B / VOICE</span><h3>Assistant voice</h3><p>Choose whether APEX speaks with a male or a female voice. You can also just say “change your voice to female” or “change your voice to male”.</p><div class="filter-group voice-gender-group" role="group" aria-label="Voice gender"><button type="button" class="filter-button ${wantMale ? 'active' : ''}" data-action="set-voice-gender" data-gender="male" aria-pressed="${wantMale}">Male</button><button type="button" class="filter-button ${wantMale ? '' : 'active'}" data-action="set-voice-gender" data-gender="female" aria-pressed="${!wantMale}">Female</button></div>${supported ? rows : '<p class="voice-hint">This browser cannot speak out loud.</p>'}${cloud ? '<p class="voice-hint">A cloud voice is set up on the server, so the male or female choice also applies to it.</p>' : ''}<button type="button" class="button" data-action="test-voice" ${supported || cloud ? '' : 'disabled'}>Test voice ${svgIcon('volume', 14)}</button></section>`;
+}
+function testVoice() {
+  const gender = state().settings?.voiceGender === 'female' ? 'female' : 'male';
+  const english = `Hello, I am APEX. This is my ${gender} voice.`;
+  const hindi = gender === 'male' ? 'नमस्ते, मैं एपेक्स बोल रहा हूँ।' : 'नमस्ते, मैं एपेक्स बोल रही हूँ।';
+  stopSpeaking();
+  if (ui.health?.tts?.ready) { void speakReply(`${english} ${hindi}`); return; }
+  const synth = window.speechSynthesis;
+  if (!synth) { notifyToast('This browser cannot speak out loud.', 'error'); return; }
+  const first = makeUtterance(english, gender);
+  if (!first) { notifyToast('No voice is available on this device.', 'error'); return; }
+  try {
+    synth.cancel();
+    synth.speak(first);
+    if (listVoices(synth, 'hi', gender === 'male').length) { const second = makeUtterance(hindi, gender); if (second) synth.speak(second); }
+  } catch { notifyToast('The voice could not start. Try again.', 'error'); }
+}
+async function setVoiceGender(gender) {
+  const next = gender === 'female' ? 'female' : 'male';
+  if (ui.state?.settings) ui.state.settings.voiceGender = next; // takes effect at once, even before the server answers
+  renderCurrentPage();
+  try { await api.settings({ voiceGender: next }); await refreshWorkspace({ quiet: true }); notifyToast(`Voice set to ${next}.`, 'success', 2500); testVoice(); }
+  catch (error) { notifyToast(error.message || 'Could not save the voice.', 'error'); }
+}
+
 function renderSettings() {
   const settings = state().settings;
   const aiReady = Boolean(ui.health?.aiConfigured);
@@ -544,6 +591,7 @@ function renderSettings() {
   return `${pageHead('settings', `<button class="button" data-action="export-data">Export my data ${svgIcon('upright', 13)}</button>`)}<div class="settings-grid">
   <section class="settings-card"><span class="eyebrow">01 / APPEARANCE</span><h3>Theme</h3><p>Choose the look for the entire workspace. The sidebar, page content, cards, menus, and dialogs all switch together.</p><div class="theme-options" role="group" aria-label="Color theme"><button class="theme-option ${theme === 'light' ? 'selected' : ''}" data-action="set-theme" data-theme-choice="light" aria-pressed="${theme === 'light'}"><span class="theme-preview theme-preview-light"><i></i><i></i><i></i></span><span class="theme-option-copy"><strong>White mode</strong><small>Bright, clean workspace</small></span><span class="theme-choice-check">${theme === 'light' ? svgIcon('check', 15) : ''}</span></button><button class="theme-option ${theme === 'dark' ? 'selected' : ''}" data-action="set-theme" data-theme-choice="dark" aria-pressed="${theme === 'dark'}"><span class="theme-preview theme-preview-dark"><i></i><i></i><i></i></span><span class="theme-option-copy"><strong>Dark mode</strong><small>Low-light workspace</small></span><span class="theme-choice-check">${theme === 'dark' ? svgIcon('check', 15) : ''}</span></button></div><div class="setting-row appearance-current"><div><div class="setting-row-label">Current theme</div><div class="setting-row-hint">${theme === 'dark' ? 'Dark mode is active across the sidebar and content.' : 'White mode is active across the sidebar and content.'}</div></div><span class="status-pill">${theme === 'dark' ? 'DARK' : 'WHITE'}</span></div></section>
   <section class="settings-card"><span class="eyebrow">02 / AI BEHAVIOUR</span><h3>Model runtime</h3><p>Choose the Groq model and reasoning effort. Saved settings apply on your next assistant message.</p><div class="field"><label for="settingsModel">Model ID</label><select id="settingsModel"><option value="openai/gpt-oss-120b" ${settings.model === 'openai/gpt-oss-120b' ? 'selected' : ''}>GPT-OSS 120B — recommended</option><option value="openai/gpt-oss-20b" ${settings.model === 'openai/gpt-oss-20b' ? 'selected' : ''}>GPT-OSS 20B — smaller</option><option value="qwen/qwen3.8-27b" ${settings.model === 'qwen/qwen3.8-27b' ? 'selected' : ''}>Qwen 3.8 27B — alternative</option></select></div><div class="field"><label for="settingsReasoning">Reasoning effort</label><select id="settingsReasoning"><option value="low" ${(settings.reasoningEffort || 'low') === 'low' ? 'selected' : ''}>Low — faster replies</option><option value="medium" ${settings.reasoningEffort === 'medium' ? 'selected' : ''}>Medium — balanced</option><option value="high" ${settings.reasoningEffort === 'high' ? 'selected' : ''}>High — deeper reasoning</option></select></div><button class="button primary" data-action="save-settings">Save AI settings ${svgIcon('check', 14)}</button><p class="settings-footnote">Live replies require a working Groq key on the backend.</p></section>
+  ${voiceCardHtml()}
   <section class="settings-card"><span class="eyebrow">03 / PRIVACY</span><h3>Memory controls</h3><p>Memory is off by default. When enabled, APEX may save facts only when you explicitly tell it to remember them.</p><div class="setting-row"><div><div class="setting-row-label">Long-term memory</div><div class="setting-row-hint">${settings.memoryEnabled ? `${state().memories.length} saved facts are visible in Memory & notes.` : 'No facts are saved by assistant memory while this is off.'}</div></div><input class="memory-toggle" type="checkbox" data-action="toggle-memory" ${settings.memoryEnabled ? 'checked' : ''} aria-label="Enable long-term memory" /></div><div class="setting-row"><div><div class="setting-row-label">Conversation history</div><div class="setting-row-hint">The chat in this browser is stored in browser local storage.</div></div><button class="button small" data-action="clear-chat">Clear chat</button></div><div class="setting-row"><div><div class="setting-row-label">Saved memories</div><div class="setting-row-hint">Delete saved facts at any time.</div></div><button class="button small danger" data-action="forget-all" ${state().memories.length ? '' : 'disabled'}>Forget all</button></div></section>
   <section class="settings-card"><span class="eyebrow">04 / SYSTEM</span><h3>Runtime status</h3><p>This instance runs on your own computer and is bound to the local address by default.</p><div class="side-stat-row"><span>Web server</span><strong>ONLINE</strong></div><div class="side-stat-row"><span>AI key</span><strong>${aiReady ? 'CONFIGURED' : 'MISSING'}</strong></div><div class="side-stat-row"><span>Mode</span><strong>${aiReady ? 'LIVE API' : 'DEMO'}</strong></div><div class="side-stat-row"><span>Data storage</span><strong>LOCAL JSON</strong></div><button class="button full-width" style="margin-top:16px" data-page="connections">View all connections ${svgIcon('external', 14)}</button></section>
   <section class="settings-card"><span class="eyebrow">05 / SAFETY</span><h3>Actions APEX can take</h3><p>Available actions are intentionally limited in this first version.</p><div class="setting-row"><div><div class="setting-row-label">Local tasks, notes, reminders</div><div class="setting-row-hint">Can be created or changed in this workspace.</div></div><span class="status-pill">ENABLED</span></div><div class="setting-row"><div><div class="setting-row-label">Web search, news, weather, places</div><div class="setting-row-hint">Read-only lookups on the internet. Results can be wrong or out of date, so APEX names its sources.</div></div><span class="status-pill">ENABLED</span></div><div class="setting-row"><div><div class="setting-row-label">Orders, purchases, transfers, phone calls</div><div class="setting-row-hint">No connected tools exist for these actions. APEX should never pretend they succeeded.</div></div><span class="status-pill">NOT BUILT</span></div><div class="setting-row"><div><div class="setting-row-label">API key in firmware</div><div class="setting-row-hint">Keep the secret on the Node.js backend, not in the browser or ESP32.</div></div><span class="status-pill">BLOCKED</span></div></section>
@@ -678,13 +726,13 @@ function stopSpeaking() {
   if (speech.state !== 'idle') { speech.state = 'idle'; syncSpeakerUi(); }
 }
 // The voice built into the phone or browser. It is the main voice unless a cloud voice is set up, and the backup if that one fails.
-function makeUtterance(text) {
+function makeUtterance(text, genderOverride) {
   const synth = window.speechSynthesis;
   if (!synth || typeof SpeechSynthesisUtterance === 'undefined') return null;
   const hindi = /[ऀ-ॿ]/.test(text);
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.lang = hindi ? 'hi-IN' : 'en-IN';
-  const wantMale = state().settings?.voiceGender !== 'female';
+  const wantMale = (genderOverride || state().settings?.voiceGender) !== 'female';
   const { voice, knownGender } = pickBrowserVoice(synth, utterance.lang, wantMale);
   if (voice) { utterance.voice = voice; utterance.lang = voice.lang || utterance.lang; }
   tuneUtterance(utterance, { hindi, wantMale, knownGender });
@@ -934,6 +982,9 @@ async function sendChat(text, { viaVoice = false, live = false, language = '' } 
     const response = await api.chat(ui.chat.slice(-16).map(({ role, content: message }) => ({ role, content: message })), { voice: speakIt || live, language });
     ui.chat.push({ id: crypto.randomUUID(), role: 'assistant', content: response.text, at: new Date().toISOString(), mode: response.mode, toolsUsed: response.toolsUsed || [] });
     saveChat();
+    // "Change your voice to male/female" is saved by the server; use the new voice for this very reply (also inside Live voice,
+    // where the workspace is not reloaded until it closes).
+    if (['male', 'female'].includes(response.voiceGender) && ui.state?.settings) ui.state.settings.voiceGender = response.voiceGender;
     if (response.notice) notifyToast(response.notice, 'error', 7000);
     const songRequest = (response.actions || []).find((action) => action?.type === 'play_music' && action.query);
     if (songRequest) {
@@ -1227,6 +1278,8 @@ async function handleClick(event) {
       }
       case 'export-data': downloadWorkspace(); break;
       case 'enable-notifications': await requestNotifications(); break;
+      case 'set-voice-gender': await setVoiceGender(target.dataset.gender); break;
+      case 'test-voice': testVoice(); break;
       case 'save-settings': {
         markBusy(target, true, 'Saving…');
         try { await api.settings({ model: $('#settingsModel')?.value, reasoningEffort: $('#settingsReasoning')?.value || 'low' });
@@ -1242,6 +1295,11 @@ async function handleChange(event) {
   if (target.matches('[data-action="task-status"]')) {
     try { await api.updateTask(target.dataset.id, { status: target.value }); await refreshWorkspace({ quiet: true }); notifyToast('Task status updated.'); }
     catch (error) { notifyToast(error.message, 'error'); }
+  } else if (target.matches('[data-action="pick-voice"]')) {
+    const gender = state().settings?.voiceGender === 'female' ? 'female' : 'male';
+    saveVoiceName(gender, target.dataset.lang === 'hi' ? 'hi' : 'en', target.value);
+    renderCurrentPage();
+    testVoice();
   } else if (target.matches('#installDevice')) {
     ui.installTargetId = target.value || '';
     refreshInstallCard();
@@ -1439,7 +1497,7 @@ window.addEventListener('apex-installed', () => { void finishInstallRequest(); }
 
 const extras = initExtras({ ui, MAIN, api, escapeHtml, svgIcon, notifyToast, askConfirm, formatDate, formatRelative, pageHead, setPage, state, refreshWorkspace, showModal, sendChat });
 
-warmVoices();
+warmVoices(() => { if (ui.page === 'settings' && !document.querySelector('.ap-select.open')) renderCurrentPage(); });
 boot();
 // Version banner: warns when the page files and the server files come from different releases.
 function checkVersion(health) {

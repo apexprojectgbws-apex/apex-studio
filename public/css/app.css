@@ -7239,3 +7239,104 @@ body.apex-live-open .x-mini .x-mini-video { width: 220px; height: 124px; }
 @keyframes apexUnlockUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 @keyframes apexCardGlow{0%{box-shadow:0 30px 100px #0008}45%{box-shadow:0 0 0 6px rgba(120,200,150,.28),0 30px 100px #0008;transform:scale(1.015)}100%{box-shadow:0 30px 100px #0008;transform:scale(1)}}
 @media (prefers-reduced-motion:reduce){.apex-auth-card.unlocking,.apex-unlock h2,.apex-unlock p,.apex-unlock-ring circle,.apex-unlock-ring path{animation-duration:.01s!important;animation-delay:0s!important}.apex-auth-overlay{transition-duration:.01s}}
+
+/* ===== v1.8.6: long text can never overlap other parts of a card, and the live dot is white in dark mode ===== */
+/* Very long words or unbroken text (for example "HHHHHHHH...") wrap inside their own box instead of running across the page. */
+.task-row-main,
+.task-row-text,
+.reminder-card > div:nth-child(2),
+.note-list-item > *,
+.memory-item > *,
+.task-preview-row > *,
+.message-body,
+.message-content,
+.activity-item > * {
+  min-width: 0
+}
+
+.task-row-title,
+.task-row-desc,
+.task-preview-title,
+.task-preview-description,
+.reminder-title,
+.reminder-sub,
+.note-list-title,
+.note-list-preview,
+.memory-item p,
+.activity-message,
+.message-content,
+.page-subtitle {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  max-width: 100%
+}
+
+.task-list-panel,
+.reminder-card,
+.note-list-item,
+.memory-item {
+  overflow-wrap: anywhere
+}
+
+/* the tick / cross buttons keep their size and never sit on top of the text */
+.reminder-actions,
+.row-actions {
+  flex-shrink: 0;
+  position: relative;
+  z-index: 1
+}
+
+.reminder-card {
+  grid-template-columns: 43px minmax(0, 1fr) auto;
+  overflow: hidden
+}
+
+.reminder-datebox {
+  min-width: 43px
+}
+
+/* header status dot: black on the white theme, white on the dark theme */
+.assistant-status .live-indicator {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  background: #9a9b94
+}
+
+.assistant-status.is-live .live-indicator {
+  background: #111
+}
+
+html[data-theme="dark"] .assistant-status .live-indicator {
+  background: #8d8e87
+}
+
+html[data-theme="dark"] .assistant-status.is-live .live-indicator {
+  background: #fff;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, .14)
+}
+
+/* Settings > Assistant voice */
+.voice-gender-group {
+  margin: 4px 0 14px
+}
+
+.voice-hint {
+  margin: 6px 0 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #8b8d85;
+  overflow-wrap: anywhere
+}
+
+html[data-theme="dark"] .voice-hint {
+  color: #a3a49c
+}
+
+#voiceCard .field {
+  margin-bottom: 14px
+}
+
+#voiceCard .button {
+  margin-top: 4px
+}

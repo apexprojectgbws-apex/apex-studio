@@ -11,6 +11,7 @@
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import { config } from './config.js';
+import { groqFetch } from './groqKeys.js';
 
 export class WebError extends Error {}
 
@@ -293,6 +294,176 @@ async function recentNewsProvider({ query, limit }) {
   return [];
 }
 
+// ---- More engines: Bing and Yahoo result pages (no key), YouTube channels, news mentions, Groq's built-in web search ----------
+const decodeBase64Url = (value) => {
+  try { return Buffer.from(String(value).replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'); } catch { return ''; }
+};
+// Bing hides the real address in  https://www.bing.com/ck/a?...&u=a1<base64 of the address>
+export function bingTarget(href) {
+  const raw = decodeEntities(String(href || ''));
+  if (!/^https?:\/\/(?:www\.)?bing\.com\/(?:ck\/a|aclick)/i.test(raw)) return /^https?:\/\//i.test(raw) ? raw : '';
+  try {
+    const u = new URL(raw).searchParams.get('u') || '';
+    if (/^a1/.test(u)) { const target = decodeBase64Url(u.slice(2)); if (/^https?:\/\//i.test(target)) return target; }
+  } catch { /* ignore */ }
+  return '';
+}
+export function parseBingHtml(html, limit) {
+  const parts = String(html || '').split(/<li\b[^>]*\bclass="[^"]*\bb_algo\b[^"]*"[^>]*>/i).slice(1);
+  const results = [];
+  for (const part of parts) {
+    const block = part.split(/<\/li>/i)[0];
+    const link = /<h2\b[^>]*>\s*<a\b[^>]*\bhref="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i.exec(block);
+    if (!link) continue;
+    const url = bingTarget(link[1]);
+    const title = stripTags(link[2]);
+    if (!url || !title) continue;
+    const after = block.slice(block.indexOf(link[0]) + link[0].length);
+    const snippet = /<p\b[^>]*>([\s\S]*?)<\/p>/i.exec(after)?.[1] || /<div\b[^>]*\bclass="[^"]*b_caption[^"]*"[^>]*>([\s\S]*?)<\/div>/i.exec(after)?.[1] || '';
+    let site = '';
+    try { site = new URL(url).hostname.replace(/^www\./, ''); } catch { /* ignore */ }
+    results.push({ title: clip(title, 220), source: site || undefined, snippet: clip(stripTags(snippet), 320), url: clip(url, 300) });
+    if (results.length >= limit) break;
+  }
+  return results;
+}
+async function bingHtmlProvider({ query, limit }) {
+  const region = config.newsRegion || 'IN';
+  const response = await httpRequest(`https://www.bing.com/search?${new URLSearchParams({ q: query, setlang: 'en', cc: region, mkt: `en-${region}` })}`, { timeoutMs: 7000 });
+  if (!response.ok) throw new WebError(`HTTP ${response.status}`);
+  return parseBingHtml(response.text, limit);
+}
+
+export function yahooTarget(href) {
+  const raw = decodeEntities(String(href || ''));
+  const ru = /\/RU=([^/]+)\/R[KV]=/i.exec(raw);
+  if (ru) { try { const target = decodeURIComponent(ru[1]); if (/^https?:\/\//i.test(target)) return target; } catch { /* ignore */ } }
+  return /^https?:\/\//i.test(raw) && !/search\.yahoo\.com\/(?:search|_ylt)/i.test(raw) ? raw : '';
+}
+export function parseYahooHtml(html, limit) {
+  const parts = String(html || '').split(/<div\b[^>]*\bclass="[^"]*\balgo\b[^"]*"[^>]*>/i).slice(1);
+  const results = [];
+  for (const part of parts) {
+    const head = /<h3\b[^>]*>([\s\S]*?)<\/h3>/i.exec(part);
+    const link = head ? /<a\b[^>]*\bhref="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i.exec(head[1]) : null;
+    if (!link) continue;
+    const url = yahooTarget(link[1]);
+    let title = stripTags(link[2]);
+    if (!url || !title) continue;
+    // Yahoo puts "site.com › path" in front of the title inside the same link: remove it (only when it really is the site's address).
+    try { const host = new URL(url).hostname.replace(/^www\./, '').toLowerCase(); if (title.toLowerCase().startsWith(host)) title = title.slice(host.length).replace(/^(?:\s*›\s*\S+)*\s*/, '').trim() || title; } catch { /* ignore */ }
+    const snippet = /<div\b[^>]*\bclass="[^"]*compText[^"]*"[^>]*>([\s\S]*?)<\/div>/i.exec(part)?.[1] || /<p\b[^>]*>([\s\S]*?)<\/p>/i.exec(part)?.[1] || '';
+    let site = '';
+    try { site = new URL(url).hostname.replace(/^www\./, ''); } catch { /* ignore */ }
+    results.push({ title: clip(title, 220), source: site || undefined, snippet: clip(stripTags(snippet), 320), url: clip(url, 300) });
+    if (results.length >= limit) break;
+  }
+  return results;
+}
+async function yahooProvider({ query, limit }) {
+  const response = await httpRequest(`https://search.yahoo.com/search?${new URLSearchParams({ p: query, ei: 'UTF-8' })}`, { timeoutMs: 7000 });
+  if (!response.ok) throw new WebError(`HTTP ${response.status}`);
+  return parseYahooHtml(response.text, limit);
+}
+
+// Headlines that mention the name (any date): enough to recognise a YouTuber, actor or sportsperson that has no Wikipedia page.
+async function newsMentionsProvider({ query, limit }) {
+  const words = nameOnly(query) || query;
+  const response = await httpRequest(googleNewsUrl(`"${words}"`, null, false), { timeoutMs: 7000 });
+  if (!response.ok) throw new WebError(`HTTP ${response.status}`);
+  return newsFromRss(response.text, Math.min(4, limit));
+}
+
+// A YouTube channel by name (uses YOUTUBE_API_KEY, the same key as the music player). Only asked when Wikipedia knows nothing
+// about the name, and remembered for hours, because every channel search spends 100 of the free 10,000 daily points.
+const compact = (value) => String(value || '').toLowerCase().replace(/z/g, 's').replace(/[^a-z0-9ऀ-ॿ]/g, '');
+const formatCount = (value) => { const n = Number(value); if (!Number.isFinite(n)) return ''; if (n >= 1e7) return `${(n / 1e7).toFixed(1)} crore`; if (n >= 1e5) return `${(n / 1e5).toFixed(1)} lakh`; return String(n); };
+export async function youtubeChannelProvider({ query }) {
+  const keys = config.youtubeApiKeys || [];
+  if (!keys.length) throw new WebError('no YouTube key');
+  const name = nameOnly(query) || query;
+  if (compact(name).length < 3) return [];
+  const cacheKey = `ytchannel|${compact(name)}`;
+  const cached = cacheGet(cacheKey);
+  if (cached) return cached;
+  let lastError = 'failed';
+  for (const key of keys) {
+    const search = await httpRequest(`https://www.googleapis.com/youtube/v3/search?${new URLSearchParams({ part: 'snippet', type: 'channel', q: name.slice(0, 80), maxResults: '5', key })}`, { timeoutMs: 7000 });
+    if (!search.ok) { lastError = `YouTube HTTP ${search.status}`; continue; }
+    const ids = (safeJson(search.text).items || []).map((item) => item?.snippet?.channelId || item?.id?.channelId).filter(Boolean).slice(0, 5);
+    if (!ids.length) { cacheSet(cacheKey, [], 6 * 3600 * 1000); return []; }
+    const detail = await httpRequest(`https://www.googleapis.com/youtube/v3/channels?${new URLSearchParams({ part: 'snippet,statistics', id: ids.join(','), key })}`, { timeoutMs: 7000 });
+    if (!detail.ok) { lastError = `YouTube HTTP ${detail.status}`; continue; }
+    const want = compact(name);
+    const channels = (safeJson(detail.text).items || []).filter((item) => {
+      const title = compact(item?.snippet?.title);
+      return title.length >= 3 && (title.includes(want) || want.includes(title));
+    }).sort((a, b) => Number(b?.statistics?.subscriberCount || 0) - Number(a?.statistics?.subscriberCount || 0)).slice(0, 2);
+    const out = channels.map((item) => {
+      const stats = item.statistics || {};
+      const facts = [stats.hiddenSubscriberCount ? '' : (stats.subscriberCount ? `${formatCount(stats.subscriberCount)} subscribers` : ''), stats.videoCount ? `${stats.videoCount} videos` : '', item.snippet?.country ? `country ${item.snippet.country}` : '', item.snippet?.publishedAt ? `started ${String(item.snippet.publishedAt).slice(0, 4)}` : ''].filter(Boolean).join(', ');
+      return {
+        title: clip(`${item.snippet?.title} (YouTube channel)`, 220), source: 'youtube.com',
+        snippet: clip(`YouTube channel "${item.snippet?.title}"${facts ? `: ${facts}` : ''}. ${item.snippet?.description || ''}`, 420),
+        url: `https://www.youtube.com/channel/${item.id}`, kind: 'encyclopedia',
+      };
+    });
+    cacheSet(cacheKey, out, 6 * 3600 * 1000);
+    return out;
+  }
+  throw new WebError(lastError);
+}
+
+// Groq's own web-search model ("compound"): used only as a last resort when every free engine found nothing, with the same Groq key.
+async function groqSearchProvider({ query, limit }) {
+  if (!config.apiKey) throw new WebError('no Groq key');
+  const model = 'groq/compound-mini';
+  const response = await groqFetch(`${config.apiBaseUrl}/chat/completions`, model, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(22000),
+    body: JSON.stringify({ model, temperature: 0.1, max_tokens: 500, messages: [
+      { role: 'system', content: 'Search the web for the user\'s question. Reply with the key facts in at most 4 short sentences, using only what the search results say. If you cannot find it, say so.' },
+      { role: 'user', content: query },
+    ] }),
+  }).catch((error) => { throw new WebError(error?.name === 'TimeoutError' ? 'the request timed out' : 'could not connect'); });
+  if (!response.ok) throw new WebError(`HTTP ${response.status}`);
+  const message = (await response.json().catch(() => ({})))?.choices?.[0]?.message || {};
+  const found = (Array.isArray(message.executed_tools) ? message.executed_tools : []).flatMap((tool) => tool?.search_results?.results || []);
+  const out = [];
+  const answer = clip(message.content, 600);
+  if (answer && !/^(?:i (?:could not|couldn.t|can.t|cannot)|sorry)/i.test(answer)) out.push({ title: 'Web answer (Groq search)', source: 'groq.com', snippet: answer });
+  for (const item of found) {
+    if (!item?.title || !item?.url) continue;
+    let site = '';
+    try { site = new URL(item.url).hostname.replace(/^www\./, ''); } catch { /* ignore */ }
+    out.push({ title: clip(item.title, 220), source: site || undefined, snippet: clip(item.content, 320), url: clip(item.url, 300) });
+  }
+  return out.slice(0, limit);
+}
+
+// All free engines are asked AT THE SAME TIME (a blocked or slow one no longer delays the others), and their results are mixed
+// rank by rank, so one engine's mistake does not decide the answer.
+const urlKey = (item) => String(item.url || item.title || '').toLowerCase().replace(/^https?:\/\/(?:www\.)?/, '').replace(/[?#].*$/, '').replace(/\/+$/, '');
+async function searchEngines(engines, args) {
+  const settled = await Promise.all(engines.map(async ([name, provider]) => {
+    try { return { name, ok: true, results: await provider(args) }; } catch (error) { return { name, ok: false, error: `${name}: ${error?.message || 'failed'}` }; }
+  }));
+  const lists = settled.filter((item) => item.ok && item.results.length);
+  const merged = [];
+  const seen = new Set();
+  const used = [];
+  for (let rank = 0; merged.length < args.limit && lists.some((list) => list.results[rank]); rank += 1) {
+    for (const list of lists) {
+      const item = list.results[rank];
+      if (!item || merged.length >= args.limit) continue;
+      const key = urlKey(item);
+      if (seen.has(key)) continue;
+      seen.add(key); merged.push(item);
+      if (!used.includes(list.name)) used.push(list.name);
+    }
+  }
+  return { name: used.join(' + '), results: merged, failures: settled.filter((item) => !item.ok).map((item) => item.error), answered: settled.some((item) => item.ok) };
+}
+
 // ---- Wikipedia (free, no key): short, reliable summaries for people, places and organisations ----------------
 async function wikipediaProvider({ query, limit }) {
   const lang = /[ऀ-ॿ]/.test(query) ? 'hi' : 'en';
@@ -418,7 +589,7 @@ async function addExcerpts(results, count = 2) {
   const targets = results.filter((item) => item.url && item.kind !== 'encyclopedia' && !/\.wikipedia\.org$/.test(item.source || '')).slice(0, count);
   await Promise.race([
     Promise.allSettled(targets.map(async (item) => { const excerpt = await pageExcerpt(item.url); if (excerpt) item.excerpt = excerpt; })),
-    new Promise((resolve) => { setTimeout(resolve, 5200); }),
+    new Promise((resolve) => { setTimeout(resolve, 4000); }),
   ]);
 }
 
@@ -468,74 +639,120 @@ export async function webSearch({ query, topic = 'general', timeRange = 'any', m
   const cached = cacheGet(cacheKey);
   if (cached) return cached;
 
-  const google = ['Google News', googleNewsProvider];
-  const tavily = ['Tavily', tavilyProvider];
-  const providers = [];
-  if (generic) providers.push(google);
-  if (config.tavilyApiKey) providers.push(tavily);
-  if (kind === 'news' && !generic) providers.push(google);
-  // Several free engines in turn: if one blocks this computer or server, the next answers.
-  providers.push(['DuckDuckGo', ddgProvider], ['DuckDuckGo Lite', ddgLiteProvider], ['Bing', bingProvider], ['Mojeek', mojeekProvider]);
+  // 1) Providers that are asked one after another (news, or Tavily when a key is set). 2) All free engines at once.
+  const first = [];
+  if (generic) first.push(['Google News', googleNewsProvider]);
+  if (config.tavilyApiKey) first.push(['Tavily', tavilyProvider]);
+  if (kind === 'news' && !generic) first.push(['Google News', googleNewsProvider]);
+  const engines = [['DuckDuckGo', ddgProvider], ['DuckDuckGo Lite', ddgLiteProvider], ['Bing', bingHtmlProvider], ['Bing RSS', bingProvider], ['Yahoo', yahooProvider], ['Mojeek', mojeekProvider]];
 
   const effectiveQuery = generic ? 'top news headlines today' : q;
   // News defaults to the last week; if that finds nothing, look again without the date limit.
   let range = userRange || (kind === 'news' && !generic ? 'week' : null);
   const none = { name: '', results: [], failures: [], answered: false };
-  // General questions also ask Wikipedia and Wikidata at the same time when they are about a person, place or thing,
-  // and ask the newest news when the answer can change over time ("current chief minister").
+  // General questions also ask Wikipedia, Wikidata and the news at the same time when they are about a person, place or thing,
+  // and the newest news when the answer can change over time ("current chief minister").
   const wantWiki = kind === 'general' && looksLikeEntity(effectiveQuery);
   const wantFresh = kind === 'general' && isCurrentFactQuery(effectiveQuery);
-  const wikiRun = wantWiki ? runProviders([['Wikipedia', wikipediaProvider]], { query: effectiveQuery, kind, range: null, limit, generic }) : Promise.resolve(none);
-  const dataRun = wantWiki ? runProviders([['Wikidata', wikidataProvider]], { query: effectiveQuery, kind, range: null, limit, generic }) : Promise.resolve(none);
-  const freshRun = wantFresh ? runProviders([['Google News', recentNewsProvider]], { query: effectiveQuery, kind, range: null, limit: 5, generic }) : Promise.resolve(none);
-  let outcome = await runProviders(providers, { query: effectiveQuery, kind, range, limit, generic });
+  const side = (name, provider, extra = {}) => runProviders([[name, provider]], { query: effectiveQuery, kind, range: null, limit, generic, ...extra });
+  const wikiRun = wantWiki ? side('Wikipedia', wikipediaProvider) : Promise.resolve(none);
+  const dataRun = wantWiki ? side('Wikidata', wikidataProvider) : Promise.resolve(none);
+  const freshRun = wantFresh ? side('Google News', recentNewsProvider, { limit: 5 }) : Promise.resolve(none);
+  const mentionRun = wantWiki && !wantFresh ? side('Google News', newsMentionsProvider) : Promise.resolve(none);
+
+  const search = async (text, searchRange) => {
+    const failures = [];
+    let answered = false;
+    if (first.length) {
+      const outcome = await runProviders(first, { query: text, kind, range: searchRange, limit, generic });
+      failures.push(...outcome.failures); answered = answered || outcome.answered;
+      if (outcome.results.length) return { ...outcome, failures, answered };
+    }
+    const outcome = await searchEngines(engines, { query: text, kind, range: searchRange, limit, generic });
+    return { ...outcome, failures: [...failures, ...outcome.failures], answered: answered || outcome.answered };
+  };
+  let outcome = await search(effectiveQuery, range);
   if (!outcome.results.length && outcome.answered && range && !userRange) {
     range = null;
-    const again = await runProviders(providers, { query: effectiveQuery, kind, range, limit, generic });
+    const again = await search(effectiveQuery, range);
     if (again.results.length) outcome = { ...again, failures: [...outcome.failures, ...again.failures] };
   }
   // Still nothing: try a shorter version of the question once, then just the name.
   const shorter = !generic && !outcome.results.length ? simplerQuery(effectiveQuery) : '';
   if (shorter) {
-    const again = await runProviders(providers, { query: shorter, kind, range: null, limit, generic });
-    if (again.results.length) outcome = { ...again, failures: [...outcome.failures, ...again.failures] };
-    else outcome = { ...outcome, answered: outcome.answered || again.answered, failures: [...outcome.failures, ...again.failures] };
+    const again = await search(shorter, null);
+    outcome = again.results.length ? { ...again, failures: [...outcome.failures, ...again.failures] } : { ...outcome, answered: outcome.answered || again.answered, failures: [...outcome.failures, ...again.failures] };
   }
   const bare = wantWiki && !outcome.results.length ? nameOnly(effectiveQuery) : '';
-  if (bare && bare.toLowerCase() !== effectiveQuery.toLowerCase() && !shorter) {
-    const again = await runProviders(providers, { query: bare, kind, range: null, limit, generic });
+  if (bare && bare.toLowerCase() !== effectiveQuery.toLowerCase() && bare.toLowerCase() !== (shorter || '').toLowerCase()) {
+    const again = await search(bare, null);
     if (again.results.length) outcome = { ...again, failures: [...outcome.failures, ...again.failures] };
   }
-  const [wiki, data, fresh] = await Promise.all([wikiRun, dataRun, freshRun]);
+  const [wiki, data, fresh, mention] = await Promise.all([wikiRun, dataRun, freshRun, mentionRun]);
+  // A name Wikipedia does not know (many YouTubers and gamers): ask YouTube for the channel.
+  const channel = wantWiki && kind === 'general' && !wiki.results.length && (config.youtubeApiKeys || []).length ? await side('YouTube', youtubeChannelProvider) : none;
 
   let results = outcome.results;
   let names = outcome.name ? [outcome.name] : [];
-  const encyclopedia = [...wiki.results.slice(0, 2), ...data.results.slice(0, 2)];
+  const encyclopedia = [...channel.results.slice(0, 1), ...wiki.results.slice(0, 2), ...data.results.slice(0, 2)];
+  const encyclopediaNames = [...(channel.results.length ? ['YouTube'] : []), ...(wiki.results.length ? ['Wikipedia'] : []), ...(data.results.length ? ['Wikidata'] : [])];
   if (encyclopedia.length) {
     // "Who is ..." questions put the encyclopedia first; for other questions it follows the first web result.
-    const lead = ENTITY_QUESTION.test(effectiveQuery) || !results.length;
+    const lead = ENTITY_QUESTION.test(effectiveQuery) || !results.length || looksLikeEntity(effectiveQuery);
     results = dedupeResults(lead ? [...encyclopedia, ...results] : [...results.slice(0, 1), ...encyclopedia, ...results.slice(1)]);
-    names = lead ? [...(wiki.results.length ? ['Wikipedia'] : []), ...(data.results.length ? ['Wikidata'] : []), ...names] : [...names, ...(wiki.results.length ? ['Wikipedia'] : []), ...(data.results.length ? ['Wikidata'] : [])];
+    names = lead ? [...encyclopediaNames, ...names] : [...names, ...encyclopediaNames];
   }
+  // Headlines that mention the name come last: they help when nothing else knows it.
+  if (mention.results.length) { results = dedupeResults([...results, ...mention.results.map((item) => ({ ...item, kind: 'mention' }))]); names = [...names, 'Google News']; }
   // The newest headlines go first for "current ..." questions: they are newer than the AI's memory and than most web pages.
   if (fresh.results.length) {
     results = [...fresh.results.slice(0, 4).map((item) => ({ ...item, kind: 'latest-news' })), ...results];
     names = ['Google News (latest)', ...names];
   }
-  results = results.slice(0, limit + (fresh.results.length ? 4 : 0));
-  if (!results.length && !outcome.answered && !wiki.answered && !data.answered && !fresh.answered) {
-    throw new WebError(`I couldn't reach any search service right now (${[...outcome.failures, ...wiki.failures, ...data.failures, ...fresh.failures].join('; ') || 'no connection'}). Check the internet connection and try again.`);
+  const failures = [...outcome.failures, ...wiki.failures, ...data.failures, ...fresh.failures, ...mention.failures, ...channel.failures];
+  // Every free source came back empty: ask Groq's own web search (same key) as the last resort.
+  if (!results.length && kind === 'general' && config.apiKey) {
+    const groq = await runProviders([['Groq search', groqSearchProvider]], { query: effectiveQuery, kind, range: null, limit, generic });
+    failures.push(...groq.failures);
+    if (groq.results.length) { results = groq.results; names = ['Groq web search']; }
+  }
+  results = results.slice(0, limit + (fresh.results.length ? 4 : 0) + (encyclopedia.length ? 2 : 0) + (mention.results.length ? 2 : 0));
+  const anyAnswered = outcome.answered || wiki.answered || data.answered || fresh.answered || mention.answered || channel.answered;
+  if (!results.length && !anyAnswered) {
+    throw new WebError(`I couldn't reach any search service right now (${failures.join('; ') || 'no connection'}). Check the internet connection and try again.`);
   }
   if (kind === 'general' && results.length) await addExcerpts(results, 2);
   const value = {
     query: asked, ...(q !== asked ? { searched_for: q } : {}), topic: kind, searched_with: names.join(' + ') || undefined, retrieved_at: nowIst(),
     ...(userRange ? { time_range: userRange } : {}),
     ...(fresh.results.length ? { freshness_note: 'Items marked newest are the latest news headlines. They are newer than your own memory and than older web pages: when they disagree, they are right.' } : {}),
-    results: results.map(({ kind: resultKind, ...item }) => ({ ...item, ...(resultKind === 'latest-news' ? { newest: true } : {}) })),
+    results: results.map(({ kind: resultKind, ...item }) => ({ ...item, ...(resultKind === 'latest-news' ? { newest: true } : {}), ...(resultKind === 'mention' ? { headline: true } : {}) })),
     ...(results.length ? {} : { note: 'No results were found. Say so plainly; do not guess an answer.' }),
   };
   cacheSet(cacheKey, value, 4 * 60 * 1000);
   return value;
+}
+
+// For the Settings / "Test search" page: asks every source separately and reports what each one answered on THIS computer or server.
+export async function diagnoseSearch(query = 'Techno Gamerz', { deep = false } = {}) {
+  const name = clip(query, 100) || 'Techno Gamerz';
+  const args = { query: name, kind: 'general', range: null, limit: 5, generic: false };
+  const sources = [
+    ['Wikipedia', wikipediaProvider], ['Wikidata', wikidataProvider], ['Google News (mentions)', newsMentionsProvider], ['Google News (latest)', recentNewsProvider],
+    ['DuckDuckGo', ddgProvider], ['DuckDuckGo Lite', ddgLiteProvider], ['Bing', bingHtmlProvider], ['Bing RSS', bingProvider], ['Yahoo', yahooProvider], ['Mojeek', mojeekProvider],
+  ];
+  if (config.tavilyApiKey) sources.push(['Tavily', tavilyProvider]);
+  if ((config.youtubeApiKeys || []).length) sources.push(['YouTube channel (uses 101 free points)', youtubeChannelProvider]);
+  if (deep && config.apiKey) sources.push(['Groq web search (uses Groq allowance)', groqSearchProvider]);
+  return Promise.all(sources.map(async ([label, provider]) => {
+    const started = Date.now();
+    try {
+      const results = await provider(args);
+      return { source: label, ok: true, count: results.length, ms: Date.now() - started, first: results[0] ? clip(results[0].title, 90) : '' };
+    } catch (error) {
+      return { source: label, ok: false, count: 0, ms: Date.now() - started, error: error?.message || 'failed' };
+    }
+  }));
 }
 
 // ---- Places and weather (Open-Meteo, no key) ----------------------------------------------------------
@@ -760,7 +977,7 @@ export function needsLiveGrounding(rawText) {
 export function groundingText(result) {
   const lines = [];
   for (const item of result.results || []) {
-    const bits = [item.newest ? '[NEWEST] ' : '', item.title, item.source ? ` — ${item.source}` : '', item.published ? ` (${item.published})` : ''].join('');
+    const bits = [item.newest ? '[NEWEST] ' : '', item.headline ? '[news headline] ' : '', item.title, item.source ? ` — ${item.source}` : '', item.published ? ` (${item.published})` : ''].join('');
     const detail = clip(item.excerpt || item.snippet || '', 330);
     lines.push(`- ${bits}${detail ? `: ${detail}` : ''}`);
   }
@@ -769,7 +986,7 @@ export function groundingText(result) {
   return text;
 }
 
-export async function groundingSearch(text, { timeoutMs = 9000 } = {}) {
+export async function groundingSearch(text, { timeoutMs = 15000 } = {}) {
   let timer;
   try {
     const result = await Promise.race([
@@ -777,9 +994,10 @@ export async function groundingSearch(text, { timeoutMs = 9000 } = {}) {
       new Promise((_, reject) => { timer = setTimeout(() => reject(new WebError('the search took too long')), timeoutMs); }),
     ]);
     const body = groundingText(result);
-    if (!body) return { ok: true, empty: true, searchedWith: result.searched_with || '', text: '' };
-    return { ok: true, empty: false, searchedWith: result.searched_with || '', retrievedAt: result.retrieved_at, note: result.freshness_note || '', text: body };
+    const currentFact = isCurrentFactQuery(text);
+    if (!body) return { ok: true, empty: true, currentFact, searchedWith: result.searched_with || '', text: '' };
+    return { ok: true, empty: false, currentFact, searchedWith: result.searched_with || '', retrievedAt: result.retrieved_at, note: result.freshness_note || '', text: body };
   } catch (error) {
-    return { ok: false, error: error instanceof WebError ? error.message : 'the search failed', text: '' };
+    return { ok: false, currentFact: isCurrentFactQuery(text), error: error instanceof WebError ? error.message : 'the search failed', text: '' };
   } finally { clearTimeout(timer); }
 }

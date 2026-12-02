@@ -181,8 +181,8 @@ await test('webSearch: a quiet week falls back to no date limit', async () => {
   reset((url) => (url.includes('when:7d') || url.includes('when%3A7d') ? reply(googleFeed([]), 200, 'application/rss+xml') : defaultHandler(url)));
   const r = await web.webSearch({ query: 'obscure topic', topic: 'news' });
   assert.ok(r.results.length > 0);
-  assert.equal(calls.length, 2);
-  assert.ok(!decodeURIComponent(calls[1].url).includes('when:'));
+  assert.match(decodeURIComponent(calls[0].url), /when:7d/);
+  assert.ok(calls.length >= 2);
 });
 await test('webSearch: falls back to DuckDuckGo when Google News fails', async () => {
   reset((url) => (url.includes('news.google.com') ? reply('boom', 503) : defaultHandler(url)));
@@ -232,7 +232,8 @@ await test('webSearch: "who is" questions add Wikipedia, put it first, and read 
     return defaultHandler(url);
   });
   const r = await web.webSearch({ query: 'who is Madhu Priya', topic: 'general' });
-  assert.equal(r.searched_with, 'Wikipedia + DuckDuckGo');
+  assert.match(r.searched_with, /Wikipedia/);
+  assert.match(r.searched_with, /DuckDuckGo/);
   assert.equal(r.results[0].title, 'Madhu Priya (Wikipedia)');
   assert.equal(r.results[0].source, 'en.wikipedia.org');
   assert.ok(r.results.every((item) => !('kind' in item)));
@@ -268,7 +269,7 @@ await test('webSearch: falls back to Bing when DuckDuckGo is blocked', async () 
   const bing = '<?xml version="1.0"?><rss><channel><item><title>Result One</title><link>https://www.example.org/one</link><description>First &amp; best</description></item></channel></rss>';
   reset((url) => (url.includes('duckduckgo') ? reply('<div class="anomaly-modal"></div>', 200, 'text/html') : url.includes('bing.com') ? reply(bing, 200, 'application/rss+xml') : defaultHandler(url)));
   const r = await web.webSearch({ query: 'anything', topic: 'general' });
-  assert.equal(r.searched_with, 'Bing');
+  assert.equal(r.searched_with, 'Bing RSS');
   assert.equal(r.results[0].snippet, 'First & best');
   assert.equal(r.results[0].source, 'example.org');
 });
@@ -632,15 +633,154 @@ await test('assistant: if that search fails, the model is told to say so and not
     throw new TypeError('fetch failed');
   });
   await assistant.chat({ messages: [{ role: 'user', content: 'Who is the prime minister of India?' }], settings: {} });
-  const system = groqBodies()[0].messages.filter((m) => m.role === 'system');
-  assert.match(system[1].content, /search was tried .* but failed/);
-  assert.match(system[1].content, /Do not answer from memory/);
+  const system = groqBodies().filter((b) => b.model !== 'groq/compound-mini')[0].messages.filter((m) => m.role === 'system');
+  assert.match(system[1].content, /search for the user's last message could not run/);
+  assert.match(system[1].content, /do not answer from memory/);
 });
 await test('assistant: normal chat is NOT searched (no extra system message, no delay)', async () => {
   reset((url) => (url.includes('api.groq.com') ? reply({ choices: [{ message: { role: 'assistant', content: 'Doing great!' } }] }) : reply('nope', 404)));
   await assistant.chat({ messages: [{ role: 'user', content: 'how are you today' }], settings: {} });
   assert.equal(groqBodies()[0].messages.filter((m) => m.role === 'system').length, 1);
   assert.equal(calls.filter((c) => !c.url.includes('api.groq.com')).length, 0);
+});
+
+// ---- 1.8.7: engines asked together, Bing/Yahoo pages, YouTube channel, news mentions, Groq fall-back, Search test ----------------
+const b64u = (text) => Buffer.from(text).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const BING_HTML = `<html><body><ol id="b_results">
+<li class="b_algo" data-id><h2><a href="https://www.bing.com/ck/a?!&&p=abc&u=a1${b64u('https://www.sportskeeda.com/youtube/who-is-techno-gamerz')}&ntb=1">Who is Techno Gamerz? Age, real name &amp; more</a></h2><div class="b_caption"><p class="b_lineclamp2">Techno Gamerz is an Indian gaming YouTuber, real name Ujjwal Chaurasia.</p></div></li>
+<li class="b_algo"><h2><a href="https://www.redbull.com/in-en/athlete/ujjwal-chaurasia-techno-gamerz">Ujjwal Techno Gamerz Chaurasia | Red Bull</a></h2><div class="b_caption"><p>Gamer profile.</p></div></li>
+</ol></body></html>`;
+const YAHOO_HTML = `<html><body><div class="dd algo algo-sr relsrch"><div class="compTitle"><h3 class="title"><a href="https://r.search.yahoo.com/_ylt=Aw/RV=2/RE=1/RO=10/RU=${encodeURIComponent('https://afkgaming.com/gaming/general/who-is-techno-gamerz')}/RK=2/RS=zz-"><span>afkgaming.com › gaming › general</span>Who Is Techno Gamerz?</a></h3></div><div class="compText aAbs"><p><span class="fc-falcon">Techno Gamerz is an Indian YouTuber known for GTA 5.</span></p></div></div></body></html>`;
+await test('parseBingHtml decodes Bing redirect links and reads titles and snippets', () => {
+  assert.equal(web.bingTarget(`https://www.bing.com/ck/a?!&&p=1&u=a1${b64u('https://example.org/x?y=1')}&ntb=1`), 'https://example.org/x?y=1');
+  assert.equal(web.bingTarget('https://example.net/direct'), 'https://example.net/direct');
+  const items = web.parseBingHtml(BING_HTML, 5);
+  assert.equal(items.length, 2);
+  assert.equal(items[0].url, 'https://www.sportskeeda.com/youtube/who-is-techno-gamerz');
+  assert.equal(items[0].title, 'Who is Techno Gamerz? Age, real name & more');
+  assert.match(items[0].snippet, /Ujjwal Chaurasia/);
+  assert.equal(items[1].source, 'redbull.com');
+});
+await test('parseYahooHtml decodes Yahoo redirect links and removes the site prefix from the title', () => {
+  const items = web.parseYahooHtml(YAHOO_HTML, 5);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].url, 'https://afkgaming.com/gaming/general/who-is-techno-gamerz');
+  assert.equal(items[0].title, 'Who Is Techno Gamerz?');
+  assert.match(items[0].snippet, /GTA 5/);
+});
+await test('webSearch: every engine is asked at once and the results are mixed (no duplicates)', async () => {
+  reset((url) => {
+    if (url.includes('html.duckduckgo.com')) return reply(DDG_HTML, 200, 'text/html');
+    if (url.includes('bing.com/search')) return reply(BING_HTML, 200, 'text/html');
+    if (url.includes('search.yahoo.com')) return reply(YAHOO_HTML, 200, 'text/html');
+    return reply('blocked', 403);
+  });
+  const r = await web.webSearch({ query: 'some gaming channel facts', topic: 'general', maxResults: 6 });
+  assert.match(r.searched_with, /DuckDuckGo/);
+  assert.match(r.searched_with, /Bing/);
+  assert.match(r.searched_with, /Yahoo/);
+  const urls = r.results.map((item) => item.url);
+  assert.equal(new Set(urls).size, urls.length);
+  for (const host of ['duckduckgo', 'bing.com/search', 'search.yahoo', 'lite.duckduckgo', 'mojeek']) assert.ok(calls.some((c) => c.url.includes(host)), host);
+});
+await test('webSearch: a blocked or hanging engine does not stop the others', async () => {
+  reset((url) => {
+    if (url.includes('html.duckduckgo.com')) return reply('<div class="anomaly-modal"></div>', 202, 'text/html');
+    if (url.includes('search.yahoo.com')) throw new TypeError('fetch failed');
+    if (url.includes('bing.com/search')) return reply(BING_HTML, 200, 'text/html');
+    return reply('nope', 404);
+  });
+  const r = await web.webSearch({ query: 'anything at all here', topic: 'general' });
+  assert.equal(r.searched_with, 'Bing');
+  assert.equal(r.results.length, 2);
+});
+await test('webSearch: a name Wikipedia does not know is looked up as a YouTube channel (and remembered)', async () => {
+  config.youtubeApiKeys = ['yt-test-key'];
+  const handlerYt = (url) => {
+    if (url.includes('googleapis.com/youtube/v3/search')) return reply({ items: [{ id: { channelId: 'UC1' }, snippet: { channelId: 'UC1', title: 'Techno Gamerz' } }, { id: { channelId: 'UC2' }, snippet: { channelId: 'UC2', title: 'Totally Other Channel' } }] });
+    if (url.includes('googleapis.com/youtube/v3/channels')) return reply({ items: [
+      { id: 'UC1', snippet: { title: 'Techno Gamerz', description: 'GTA 5 and gaming videos in Hindi.', country: 'IN', publishedAt: '2014-05-01T00:00:00Z' }, statistics: { subscriberCount: '45000000', videoCount: '900' } },
+      { id: 'UC2', snippet: { title: 'Totally Other Channel', description: 'x' }, statistics: { subscriberCount: '10', videoCount: '1' } }] });
+    if (url.includes('wikipedia.org')) return reply({ query: { pages: [] } });
+    return reply('blocked', 403);
+  };
+  reset(handlerYt);
+  config.youtubeApiKeys = ['yt-test-key'];
+  const r = await web.webSearch({ query: 'Who is Techno gamerz', topic: 'general' });
+  assert.match(r.searched_with, /YouTube/);
+  assert.match(r.results[0].title, /Techno Gamerz \(YouTube channel\)/);
+  assert.match(r.results[0].snippet, /4\.5 crore subscribers/);
+  assert.ok(!r.results.some((item) => /Totally Other/.test(item.title)), 'only the channel whose name matches is kept');
+  const ytCalls = calls.filter((c) => c.url.includes('googleapis.com/youtube')).length;
+  assert.equal(ytCalls, 2);
+  calls.length = 0;
+  await web.webSearch({ query: 'Techno gamerz youtuber', topic: 'general' });
+  assert.equal(calls.filter((c) => c.url.includes('googleapis.com/youtube')).length, 0, 'the channel is remembered: no new YouTube points spent');
+  config.youtubeApiKeys = [];
+});
+await test('webSearch: YouTube is NOT asked when Wikipedia already knows the name', async () => {
+  reset((url) => {
+    if (url.includes('wikipedia.org')) return reply({ query: { pages: [{ index: 1, title: 'Yash (actor)', extract: 'Naveen Kumar Gowda, known as Yash, is an Indian actor.', fullurl: 'https://en.wikipedia.org/wiki/Yash_(actor)' }] } });
+    return reply('nope', 404);
+  });
+  config.youtubeApiKeys = ['yt-test-key'];
+  const r = await web.webSearch({ query: 'yash actor', topic: 'general' });
+  assert.match(r.results[0].title, /Yash \(actor\)/);
+  assert.equal(calls.filter((c) => c.url.includes('googleapis.com/youtube')).length, 0);
+  config.youtubeApiKeys = [];
+});
+await test('webSearch: news headlines that mention a name are added (marked as headlines) for people questions', async () => {
+  const feed = googleFeed([{ id: 'T1', title: 'Techno Gamerz becomes first Asian gamer to hit 50M YouTube subscribers - Outlook Respawn', source: 'Outlook Respawn', date: hoursAgo(24 * 200) }]);
+  reset((url) => (url.includes('news.google.com') ? reply(feed, 200, 'application/rss+xml') : reply('blocked', 403)));
+  const r = await web.webSearch({ query: 'Techno Gamerz', topic: 'general' });
+  assert.match(r.results[0].title, /first Asian gamer/);
+  assert.equal(r.results[0].headline, true);
+  assert.match(decodeURIComponent(calls.find((c) => c.url.includes('news.google.com')).url), /"Techno Gamerz"/);
+  const text = web.groundingText(r);
+  assert.match(text, /\[news headline\]/);
+});
+await test('webSearch: when every free source is empty, Groq\'s own web search is the last resort', async () => {
+  reset((url, init) => {
+    if (url.includes('api.groq.com')) return reply({ choices: [{ message: { role: 'assistant', content: 'Techno Gamerz is Ujjwal Chaurasia, an Indian gaming YouTuber.', executed_tools: [{ type: 'search', search_results: { results: [{ title: 'Techno Gamerz - Wikipedia-like page', url: 'https://example.org/tg', content: 'Indian YouTuber.' }] } }] } }] });
+    return reply('blocked', 403);
+  });
+  const r = await web.webSearch({ query: 'some channel nobody indexes', topic: 'general' });
+  assert.equal(r.searched_with, 'Groq web search');
+  assert.match(r.results[0].snippet, /Ujjwal Chaurasia/);
+  assert.equal(r.results[1].url, 'https://example.org/tg');
+  const body = JSON.parse(calls.find((c) => c.url.includes('api.groq.com')).init.body);
+  assert.equal(body.model, 'groq/compound-mini');
+});
+await test('webSearch: Groq is not used when the free engines already found something', async () => {
+  reset();
+  await web.webSearch({ query: 'plain topic words', topic: 'general' });
+  assert.ok(!calls.some((c) => c.url.includes('api.groq.com')));
+});
+await test('diagnoseSearch reports each source separately', async () => {
+  reset((url) => {
+    if (url.includes('bing.com/search')) return reply(BING_HTML, 200, 'text/html');
+    if (url.includes('wikipedia.org')) throw new TypeError('fetch failed');
+    return reply('blocked', 403);
+  });
+  const rows = await web.diagnoseSearch('Techno Gamerz');
+  const bing = rows.find((row) => row.source === 'Bing');
+  assert.ok(bing.ok && bing.count === 2 && /Techno Gamerz/.test(bing.first));
+  const wiki = rows.find((row) => row.source === 'Wikipedia');
+  assert.equal(wiki.ok, false);
+  assert.match(wiki.error, /could not connect/);
+  assert.ok(rows.some((row) => row.source === 'Yahoo'));
+  assert.ok(!rows.some((row) => /Groq/.test(row.source)), 'Groq is only tried with deep=true');
+});
+await test('assistant: with nothing found, a plain "who is <name>" may use general knowledge (labelled); an office question may not', async () => {
+  reset((url, init) => (url.includes('api.groq.com') ? (String(init?.body).includes('groq/compound') ? reply('no', 404) : reply({ choices: [{ message: { role: 'assistant', content: 'ok' } }] })) : reply('blocked', 403)));
+  await assistant.chat({ messages: [{ role: 'user', content: 'Who is Techno gamerz' }], settings: {} });
+  const sys = groqBodies().filter((b) => b.model !== 'groq/compound-mini').pop().messages.filter((m) => m.role === 'system');
+  assert.match(sys[1].content, /You may say what you already know/);
+  assert.match(sys[1].content, /never invent details/);
+  reset((url, init) => (url.includes('api.groq.com') ? (String(init?.body).includes('groq/compound') ? reply('no', 404) : reply({ choices: [{ message: { role: 'assistant', content: 'ok' } }] })) : reply('blocked', 403)));
+  await assistant.chat({ messages: [{ role: 'user', content: 'Who is the current chief minister of Bihar' }], settings: {} });
+  const sys2 = groqBodies().filter((b) => b.model !== 'groq/compound-mini').pop().messages.filter((m) => m.role === 'system');
+  assert.match(sys2[1].content, /do not answer from memory about who currently holds an office/);
 });
 
 globalThis.fetch = realFetch;

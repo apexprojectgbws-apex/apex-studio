@@ -6,6 +6,8 @@ This is a working **first software milestone**, not a claim that the ESP32 voice
 
 ## What works in this version
 
+**New in 1.8.7:** web search rebuilt after the 1.8.6 report: all search engines asked at once (plus Bing and Yahoo pages), YouTube channel lookup, news headlines that mention a name, Groq web search as a last resort, and the AI may use what it knows (labelled) when the web gives nothing; new Test search page and `npm run search:doctor`; see `CHANGELOG-1.8.7.md`.
+
 **New in 1.8.6:** male/female voice switch in Settings (and the "change your voice" command works again, also in Live voice), APEX searches the web before answering questions about people and "current" facts (Wikipedia, Wikidata, latest news, several engines), long text no longer overlaps in tasks and reminders, and the status dot is white in dark mode; see `CHANGELOG-1.8.6.md`.
 
 **New in 1.8.5:** Piper is removed. APEX speaks with the voice built into the phone or browser (instant, nothing to install, same on the laptop and on Render). A cloud voice (Google, Azure or ElevenLabs) is only used if you add its key, see docs/CLOUD_VOICE.md.

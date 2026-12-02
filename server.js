@@ -10,6 +10,7 @@ import { transcribeAudio } from './src/transcribe.js';
 import { synthesize, ttsStatus } from './src/tts.js';
 import { handleAuthed } from './src/extras.js';
 import { handleMcpRequest } from './src/mcp.js';
+import { diagnoseSearch } from './src/web.js';
 
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const APP_VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version || '1.4.12'; } catch { return '1.4.12'; } })();
@@ -93,6 +94,18 @@ async function handleApi(request, response, url) {
       mcp: { path: '/mcp', tokenRequired: Boolean(config.mcpToken) },
       liveInfo: true, searchProvider: config.tavilyApiKey ? 'tavily+free' : 'free',
       tts: ttsStatus(readState().settings.voiceGender),
+    });
+  }
+
+  // "Test search": asks every search source separately and shows which ones work on this computer or server.
+  //   Open  http://localhost:10000/api/search/diagnose?q=Techno%20Gamerz   (add &deep=1 to include Groq's own web search)
+  if (method === 'GET' && pathname === '/api/search/diagnose') {
+    const results = await diagnoseSearch(url.searchParams.get('q') || 'Techno Gamerz', { deep: url.searchParams.get('deep') === '1' });
+    const working = results.filter((item) => item.ok && item.count > 0).map((item) => item.source);
+    return sendJson(response, 200, {
+      query: url.searchParams.get('q') || 'Techno Gamerz', working: working.length, of: results.length,
+      verdict: working.length ? `Search works: ${working.join(', ')} answered.` : 'No search source answered. Check the internet connection, a VPN, a firewall or antivirus that blocks Node.js, and the date and time of this computer.',
+      sources: results,
     });
   }
 

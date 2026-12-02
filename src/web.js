@@ -206,12 +206,99 @@ async function bingProvider({ query, limit }) {
 }
 
 
+// ---- Wikidata (free, no key): recognises people and things by name, even small channels and spelling variants ---------------
+// "Techno Gamerz" -> "Indian YouTuber"; "Yash" -> "Indian actor". It only says WHO or WHAT something is, so it complements the pages.
+async function wikidataProvider({ query, limit }) {
+  const name = nameOnly(query) || query;
+  const lang = /[ऀ-ॿ]/.test(name) ? 'hi' : 'en';
+  const params = new URLSearchParams({ action: 'wbsearchentities', search: name.slice(0, 100), language: lang, uselang: lang, type: 'item', limit: String(Math.min(5, limit)), format: 'json' });
+  const response = await httpRequest(`https://www.wikidata.org/w/api.php?${params}`, { timeoutMs: 5000 });
+  if (!response.ok) throw new WebError(`HTTP ${response.status}`);
+  const found = safeJson(response.text).search;
+  return (Array.isArray(found) ? found : []).filter((item) => item && item.label).map((item) => ({
+    title: clip(`${item.label}${item.description ? ` — ${item.description}` : ''} (Wikidata)`, 220), source: 'wikidata.org',
+    snippet: clip(item.description ? `${item.label}: ${item.description}.` : item.label, 200), url: clip(item.concepturi || `https://www.wikidata.org/wiki/${item.id}`, 200), kind: 'encyclopedia',
+  }));
+}
+
+// DuckDuckGo "lite" page: a plainer page that often still answers when the main HTML page asks for a human check.
+export function parseDdgLite(html, limit) {
+  const source = String(html || '');
+  const results = [];
+  const linkPattern = /<a\b[^>]*\bclass=['"]result-link['"][^>]*>([\s\S]*?)<\/a>/gi;
+  let match;
+  const entries = [];
+  while ((match = linkPattern.exec(source))) {
+    const tag = match[0];
+    const href = /\bhref=['"]([^'"]*)['"]/i.exec(tag)?.[1] || '';
+    entries.push({ index: match.index, url: ddgTarget(href), title: stripTags(match[1]) });
+  }
+  const snippets = [];
+  const snippetPattern = /<td\b[^>]*\bclass=['"]result-snippet['"][^>]*>([\s\S]*?)<\/td>/gi;
+  while ((match = snippetPattern.exec(source))) snippets.push({ index: match.index, text: stripTags(match[1]) });
+  entries.forEach((entry, i) => {
+    if (!entry.url || !entry.title) return;
+    const next = entries[i + 1]?.index ?? Infinity;
+    const snippet = snippets.find((item) => item.index > entry.index && item.index < next);
+    let site = '';
+    try { site = new URL(entry.url).hostname.replace(/^www\./, ''); } catch { /* ignore */ }
+    results.push({ title: clip(entry.title, 220), source: site || undefined, snippet: clip(snippet?.text, 320), url: clip(entry.url, 300) });
+  });
+  return results.slice(0, limit);
+}
+async function ddgLiteProvider({ query, limit }) {
+  const form = new URLSearchParams({ q: query, kl: `${(config.newsRegion || 'IN').toLowerCase()}-en` });
+  const response = await httpRequest('https://lite.duckduckgo.com/lite/', {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Referer: 'https://lite.duckduckgo.com/' }, body: form.toString(), timeoutMs: 7000,
+  });
+  if (!response.ok && response.status !== 202) throw new WebError(`HTTP ${response.status}`);
+  return parseDdgLite(response.text, limit);
+}
+
+// Mojeek: an independent search engine that does not block cloud servers.
+export function parseMojeek(html, limit) {
+  const source = String(html || '');
+  const results = [];
+  const itemPattern = /<li\b[^>]*>([\s\S]*?)<\/li>/gi;
+  let match;
+  while ((match = itemPattern.exec(source)) && results.length < limit) {
+    const block = match[1];
+    const link = /<a\b[^>]*\bclass="[^"]*\btitle\b[^"]*"[^>]*\bhref="(https?:\/\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/i.exec(block)
+      || /<a\b[^>]*\bhref="(https?:\/\/[^"]+)"[^>]*\bclass="[^"]*\btitle\b[^"]*"[^>]*>([\s\S]*?)<\/a>/i.exec(block);
+    if (!link) continue;
+    const snippet = /<p\b[^>]*\bclass="[^"]*\bs\b[^"]*"[^>]*>([\s\S]*?)<\/p>/i.exec(block)?.[1];
+    let site = '';
+    try { site = new URL(decodeEntities(link[1])).hostname.replace(/^www\./, ''); } catch { /* ignore */ }
+    const title = stripTags(link[2]);
+    if (!title) continue;
+    results.push({ title: clip(title, 220), source: site || undefined, snippet: clip(stripTags(snippet || ''), 320), url: clip(decodeEntities(link[1]), 300) });
+  }
+  return results;
+}
+async function mojeekProvider({ query, limit }) {
+  const response = await httpRequest(`https://www.mojeek.com/search?${new URLSearchParams({ q: query })}`, { timeoutMs: 7000 });
+  if (!response.ok) throw new WebError(`HTTP ${response.status}`);
+  return parseMojeek(response.text, limit);
+}
+
+// Newest headlines for "current ..." questions (last month first, then any date).
+async function recentNewsProvider({ query, limit }) {
+  const words = newsWords(query) || query;
+  for (const range of ['month', 'year']) {
+    const response = await httpRequest(googleNewsUrl(words, range, false), { timeoutMs: 7000 });
+    if (!response.ok) throw new WebError(`HTTP ${response.status}`);
+    const items = newsFromRss(response.text, limit);
+    if (items.length) return items;
+  }
+  return [];
+}
+
 // ---- Wikipedia (free, no key): short, reliable summaries for people, places and organisations ----------------
 async function wikipediaProvider({ query, limit }) {
   const lang = /[ऀ-ॿ]/.test(query) ? 'hi' : 'en';
   const params = new URLSearchParams({
     action: 'query', generator: 'search', gsrsearch: query, gsrlimit: String(Math.min(3, limit)), gsrnamespace: '0',
-    prop: 'extracts|info', exintro: '1', explaintext: '1', exchars: '500', exlimit: 'max', inprop: 'url', redirects: '1', format: 'json', formatversion: '2',
+    prop: 'extracts|info', exintro: '1', explaintext: '1', exchars: '700', exlimit: 'max', inprop: 'url', redirects: '1', format: 'json', formatversion: '2',
   });
   const response = await httpRequest(`https://${lang}.wikipedia.org/w/api.php?${params}`, { timeoutMs: 6000 });
   if (!response.ok) throw new WebError(`HTTP ${response.status}`);
@@ -219,17 +306,45 @@ async function wikipediaProvider({ query, limit }) {
   const list = Array.isArray(pages) ? pages : Object.values(pages || {});
   return list.filter((page) => page && page.title && page.extract)
     .sort((a, b) => (a.index ?? 99) - (b.index ?? 99))
-    .map((page) => ({ title: clip(`${page.title} (Wikipedia)`, 220), source: `${lang}.wikipedia.org`, snippet: clip(page.extract, 420), url: clip(page.fullurl || `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(String(page.title).replace(/ /g, '_'))}`, 300), kind: 'encyclopedia' }));
+    .map((page) => ({ title: clip(`${page.title} (Wikipedia)`, 220), source: `${lang}.wikipedia.org`, snippet: clip(page.extract, 600), url: clip(page.fullurl || `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(String(page.title).replace(/ /g, '_'))}`, 300), kind: 'encyclopedia' }));
 }
 
 // Questions about a person, place or thing ("who is ...", "tell me about ...", a plain name) are the ones Wikipedia helps with.
 const ENTITY_QUESTION = /^(?:who(?:'s| is| was| are)|what(?:'s| is| was| are)|where(?:'s| is)|tell me about|about|define|meaning of|biography of|history of)\b/i;
+// Words that describe a person but are not part of the name: "Yash actor" -> "Yash".
+const DESCRIPTOR_WORDS = /\b(?:actor|actress|youtuber|you tuber|gamer|gaming|streamer|vlogger|influencer|singer|rapper|cricketer|footballer|player|politician|leader|director|producer|writer|author|comedian|famous|popular|indian|real name|age|biography|wiki|wikipedia|channel|net worth|family|wife|husband)\b/gi;
+const DESCRIPTOR_TEST = new RegExp(DESCRIPTOR_WORDS.source, 'i'); // no g flag: .test() on a g regex remembers its position
+export function nameOnly(query) {
+  const q = String(query || '').replace(/^(?:who(?:'s| is| was| are)|what(?:'s| is| was| are)|tell me about|about|do you know)\s+/i, '').replace(DESCRIPTOR_WORDS, ' ').replace(/\s+/g, ' ').trim();
+  return q;
+}
 export function looksLikeEntity(query) {
   const q = String(query || '').trim().replace(/[?!.]+$/g, '');
   if (!q) return false;
   if (ENTITY_QUESTION.test(q)) return true;
   const words = q.split(/\s+/);
-  return words.length <= 5 && !/\d/.test(q) && words.filter((word) => /^[A-Zऀ-ॿ]/.test(word)).length >= Math.min(2, words.length);
+  if (words.length > 6 || /\d/.test(q)) return false;
+  if (words.filter((word) => /^[A-Zऀ-ॿ]/.test(word)).length >= Math.min(2, words.length)) return true;
+  // Speech-to-text often returns names in small letters ("yash actor", "techno gamerz"): a short phrase with a describing word is a name too.
+  return words.length <= 4 && (DESCRIPTOR_TEST.test(q) || /[ऀ-ॿ]/.test(q)) && !/^(?:how|why|when|which|is|are|can|do|does|did|will|should|what)\b/i.test(q);
+}
+
+// "Who is the current chief minister of Bihar", "latest iPhone", "India captain now": answers that change over time. For these
+// the newest news headlines are searched too, because older web pages and the AI's own memory are often out of date.
+const OFFICE_WORDS = /मुख्यमंत्री|प्रधानमंत्री|राष्ट्रपति|राज्यपाल|मंत्री|विधायक|सांसद|कप्तान|\b(?:chief minister|cm|prime minister|pm|president|vice[- ]president|governor|home minister|finance minister|defence minister|minister|mla|mp|speaker|ceo|chairman|managing director|captain|coach|chief justice|chief secretary|commissioner|dgp|principal|director|head|leader|champion|winner|holder)\b/i;
+const FRESH_WORDS = /\b(?:current(?:ly)?|present|incumbent|new|newest|latest|recent(?:ly)?|now|today|right now|at the moment|this (?:year|month|week)|abhi|वर्तमान|मौजूदा|अभी|आज|नया|नए)\b/i;
+export function isCurrentFactQuery(query) {
+  const q = String(query || '');
+  if (!q.trim()) return false;
+  if (FRESH_WORDS.test(q)) return true;
+  return OFFICE_WORDS.test(q) && /\b(?:who|which|name|kaun)\b|कौन|कौन-?सा|कौनसा/i.test(q);
+}
+// The short search words for the news lookup: "who is the current chief minister of Bihar" -> "chief minister of Bihar".
+export function newsWords(query) {
+  return String(query || '').replace(/[?!.]+$/g, '')
+    .replace(/^(?:who(?:'s| is| was| are)|what(?:'s| is| was| are)|tell me|do you know|which|name)\s+/i, '')
+    .replace(/\b(?:the|current(?:ly)?|present|incumbent|new|newest|latest|recent|right now|now|today|at the moment|please|is|are|of the|name of)\b/gi, ' ')
+    .replace(/\s+/g, ' ').trim();
 }
 
 // Takes the filler out of a spoken question so Wikipedia and the search engines get the real subject:
@@ -359,45 +474,64 @@ export async function webSearch({ query, topic = 'general', timeRange = 'any', m
   if (generic) providers.push(google);
   if (config.tavilyApiKey) providers.push(tavily);
   if (kind === 'news' && !generic) providers.push(google);
-  providers.push(['DuckDuckGo', ddgProvider], ['Bing', bingProvider]);
+  // Several free engines in turn: if one blocks this computer or server, the next answers.
+  providers.push(['DuckDuckGo', ddgProvider], ['DuckDuckGo Lite', ddgLiteProvider], ['Bing', bingProvider], ['Mojeek', mojeekProvider]);
 
   const effectiveQuery = generic ? 'top news headlines today' : q;
   // News defaults to the last week; if that finds nothing, look again without the date limit.
   let range = userRange || (kind === 'news' && !generic ? 'week' : null);
-  // General questions also ask Wikipedia at the same time when they are about a person, place or thing.
+  const none = { name: '', results: [], failures: [], answered: false };
+  // General questions also ask Wikipedia and Wikidata at the same time when they are about a person, place or thing,
+  // and ask the newest news when the answer can change over time ("current chief minister").
   const wantWiki = kind === 'general' && looksLikeEntity(effectiveQuery);
-  const wikiRun = wantWiki ? runProviders([['Wikipedia', wikipediaProvider]], { query: effectiveQuery, kind, range: null, limit, generic }) : Promise.resolve({ name: '', results: [], failures: [], answered: false });
+  const wantFresh = kind === 'general' && isCurrentFactQuery(effectiveQuery);
+  const wikiRun = wantWiki ? runProviders([['Wikipedia', wikipediaProvider]], { query: effectiveQuery, kind, range: null, limit, generic }) : Promise.resolve(none);
+  const dataRun = wantWiki ? runProviders([['Wikidata', wikidataProvider]], { query: effectiveQuery, kind, range: null, limit, generic }) : Promise.resolve(none);
+  const freshRun = wantFresh ? runProviders([['Google News', recentNewsProvider]], { query: effectiveQuery, kind, range: null, limit: 5, generic }) : Promise.resolve(none);
   let outcome = await runProviders(providers, { query: effectiveQuery, kind, range, limit, generic });
   if (!outcome.results.length && outcome.answered && range && !userRange) {
     range = null;
     const again = await runProviders(providers, { query: effectiveQuery, kind, range, limit, generic });
     if (again.results.length) outcome = { ...again, failures: [...outcome.failures, ...again.failures] };
   }
-  // Still nothing: try a shorter version of the question once.
+  // Still nothing: try a shorter version of the question once, then just the name.
   const shorter = !generic && !outcome.results.length ? simplerQuery(effectiveQuery) : '';
   if (shorter) {
     const again = await runProviders(providers, { query: shorter, kind, range: null, limit, generic });
     if (again.results.length) outcome = { ...again, failures: [...outcome.failures, ...again.failures] };
     else outcome = { ...outcome, answered: outcome.answered || again.answered, failures: [...outcome.failures, ...again.failures] };
   }
-  const wiki = await wikiRun;
+  const bare = wantWiki && !outcome.results.length ? nameOnly(effectiveQuery) : '';
+  if (bare && bare.toLowerCase() !== effectiveQuery.toLowerCase() && !shorter) {
+    const again = await runProviders(providers, { query: bare, kind, range: null, limit, generic });
+    if (again.results.length) outcome = { ...again, failures: [...outcome.failures, ...again.failures] };
+  }
+  const [wiki, data, fresh] = await Promise.all([wikiRun, dataRun, freshRun]);
 
   let results = outcome.results;
   let names = outcome.name ? [outcome.name] : [];
-  if (wiki.results.length) {
+  const encyclopedia = [...wiki.results.slice(0, 2), ...data.results.slice(0, 2)];
+  if (encyclopedia.length) {
     // "Who is ..." questions put the encyclopedia first; for other questions it follows the first web result.
     const lead = ENTITY_QUESTION.test(effectiveQuery) || !results.length;
-    results = dedupeResults(lead ? [...wiki.results.slice(0, 2), ...results] : [...results.slice(0, 1), ...wiki.results.slice(0, 1), ...results.slice(1)]).slice(0, limit);
-    names = lead ? ['Wikipedia', ...names] : [...names, 'Wikipedia'];
+    results = dedupeResults(lead ? [...encyclopedia, ...results] : [...results.slice(0, 1), ...encyclopedia, ...results.slice(1)]);
+    names = lead ? [...(wiki.results.length ? ['Wikipedia'] : []), ...(data.results.length ? ['Wikidata'] : []), ...names] : [...names, ...(wiki.results.length ? ['Wikipedia'] : []), ...(data.results.length ? ['Wikidata'] : [])];
   }
-  if (!results.length && !outcome.answered && !wiki.answered) {
-    throw new WebError(`I couldn't reach any search service right now (${[...outcome.failures, ...wiki.failures].join('; ') || 'no connection'}). Check the internet connection and try again.`);
+  // The newest headlines go first for "current ..." questions: they are newer than the AI's memory and than most web pages.
+  if (fresh.results.length) {
+    results = [...fresh.results.slice(0, 4).map((item) => ({ ...item, kind: 'latest-news' })), ...results];
+    names = ['Google News (latest)', ...names];
+  }
+  results = results.slice(0, limit + (fresh.results.length ? 4 : 0));
+  if (!results.length && !outcome.answered && !wiki.answered && !data.answered && !fresh.answered) {
+    throw new WebError(`I couldn't reach any search service right now (${[...outcome.failures, ...wiki.failures, ...data.failures, ...fresh.failures].join('; ') || 'no connection'}). Check the internet connection and try again.`);
   }
   if (kind === 'general' && results.length) await addExcerpts(results, 2);
   const value = {
     query: asked, ...(q !== asked ? { searched_for: q } : {}), topic: kind, searched_with: names.join(' + ') || undefined, retrieved_at: nowIst(),
     ...(userRange ? { time_range: userRange } : {}),
-    results: results.map(({ kind: resultKind, ...item }) => item),
+    ...(fresh.results.length ? { freshness_note: 'Items marked newest are the latest news headlines. They are newer than your own memory and than older web pages: when they disagree, they are right.' } : {}),
+    results: results.map(({ kind: resultKind, ...item }) => ({ ...item, ...(resultKind === 'latest-news' ? { newest: true } : {}) })),
     ...(results.length ? {} : { note: 'No results were found. Say so plainly; do not guess an answer.' }),
   };
   cacheSet(cacheKey, value, 4 * 60 * 1000);
@@ -589,4 +723,63 @@ export async function runLiveRequest(request) {
     const reason = error instanceof WebError ? error.message : 'something went wrong';
     return { tool: request.type === 'weather' ? 'get_weather' : 'web_search', text: `I couldn't get that information: ${reason}` };
   }
+}
+
+
+// ---- Search before answering -----------------------------------------------------------------------------------
+// The AI model's memory is old and it sometimes answers without searching ("Nitish Kumar" as Bihar's chief minister long after
+// that changed). So for questions about real people, offices and anything "current" or "latest", APEX searches FIRST, on the server,
+// and hands the results to the model together with the question. The model cannot skip this step.
+const NOT_FACT_LOOKUP = /\b(?:remind(?:er)?|task|note|notes|memory|remember|play|song|music|weather|forecast|temperature|calculate|volume|timer|alarm)\b|\b(?:who|what)\s+(?:are|made|built|created|developed|designed|trained|is your|is apex)\s+(?:you|apex|your)\b|\bwho\s+am\s+i\b|\byour\s+(?:name|team|developer|creator|voice)\b|\bapex\b|madhu\s*priya|romit\s*kumar|gyan\s*bharti|\b(?:krish|mifzal|varenyam|shlok)\b/i;
+const FACT_QUESTION = /^(?:hey |ok |okay |so |and )?(?:apex[, ]+)?(?:(?:can|could|would) you (?:please )?(?:tell|say) (?:me )?)?(?:who(?:'s| is| was| are| were| won| became| plays| played)?\b|whose\b|where(?:'s| is| was)\b|do you know\b|you know\b|tell me about\b|what do you know about\b|what(?:'s| is| was| are)\s+(?:the )?(?:latest|current|new|price|score|net worth|age|real name|full name)\b|search\b|google\b|look up\b|find out\b|information (?:about|on)\b|info (?:about|on)\b|kaun\b|कौन)/i;
+const NAME_COMMAND = /^(?:hi|hello|hey|hii|yo|ok|okay|yes|no|yeah|thanks|thank you|thx|bye|good\s+\w+|stop|start|open|close|set|add|create|make|change|switch|turn|call|send|show|tell|please|help|what|how|why|are|is|do|does|did|can|could|will|would|should|i|my|me|we|you|it)\b/i;
+
+export function needsLiveGrounding(rawText) {
+  const text = String(rawText || '').trim().replace(/\s+/g, ' ');
+  if (!text || text.length > 220) return false;
+  const plain = text.replace(/[?!.,;:।]+$/g, '').trim();
+  if (!plain || NOT_FACT_LOOKUP.test(plain)) return false;
+  if (/^[\d\s+\-*/().%^=x×÷]+$/.test(plain)) return false; // arithmetic
+  // "what is photosynthesis" is general knowledge; only searched when it also asks for something current or names a person or place.
+  const properNoun = plain.split(/\s+/).slice(1).some((word) => /^[A-Z][a-z]|^[ऀ-ॿ]/.test(word)) || /[ऀ-ॿ]/.test(plain);
+  if (isCurrentFactQuery(plain) && (FACT_QUESTION.test(plain) || OFFICE_WORDS.test(plain) || /\?$/.test(text))) return true;
+  if (OFFICE_WORDS.test(plain) && /\b(?:who|which|kaun)\b|कौन/i.test(plain)) return true;
+  // "latest iPhone", "newest Samsung phone": a fresh-ness word together with a thing's name.
+  if (FRESH_WORDS.test(plain) && plain.split(/\s+/).length <= 6 && !NAME_COMMAND.test(plain)) return true;
+  if (FACT_QUESTION.test(plain)) {
+    if (/^where\b/i.test(plain) && !properNoun) return false;
+    return true;
+  }
+  // A bare name said or typed on its own ("Techno Gamerz", "yash actor"): look it up.
+  const words = plain.split(/\s+/);
+  if (words.length <= 4 && !NAME_COMMAND.test(plain) && !/\d/.test(plain) && looksLikeEntity(plain)) return true;
+  return false;
+}
+
+// Compact search results the model can read: titles, dates and short facts only, at most about 3,000 characters.
+export function groundingText(result) {
+  const lines = [];
+  for (const item of result.results || []) {
+    const bits = [item.newest ? '[NEWEST] ' : '', item.title, item.source ? ` — ${item.source}` : '', item.published ? ` (${item.published})` : ''].join('');
+    const detail = clip(item.excerpt || item.snippet || '', 330);
+    lines.push(`- ${bits}${detail ? `: ${detail}` : ''}`);
+  }
+  let text = lines.join('\n');
+  if (text.length > 3000) text = `${text.slice(0, 3000)} …`;
+  return text;
+}
+
+export async function groundingSearch(text, { timeoutMs = 9000 } = {}) {
+  let timer;
+  try {
+    const result = await Promise.race([
+      webSearch({ query: text, topic: 'general', timeRange: 'any' }),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new WebError('the search took too long')), timeoutMs); }),
+    ]);
+    const body = groundingText(result);
+    if (!body) return { ok: true, empty: true, searchedWith: result.searched_with || '', text: '' };
+    return { ok: true, empty: false, searchedWith: result.searched_with || '', retrievedAt: result.retrieved_at, note: result.freshness_note || '', text: body };
+  } catch (error) {
+    return { ok: false, error: error instanceof WebError ? error.message : 'the search failed', text: '' };
+  } finally { clearTimeout(timer); }
 }

@@ -237,8 +237,8 @@ await test('webSearch: "who is" questions add Wikipedia, put it first, and read 
   assert.equal(r.results[0].title, 'Madhu Priya (Wikipedia)');
   assert.equal(r.results[0].source, 'en.wikipedia.org');
   assert.ok(r.results.every((item) => !('kind' in item)));
-  const gov = r.results.find((item) => item.url.includes('pmindia.gov.in'));
-  assert.match(gov?.excerpt || '', /Prime Minister leads/);
+  // A page that never mentions the name asked about ("Madhu Priya") is dropped, however well it ranks.
+  assert.ok(!r.results.some((item) => String(item.url).includes('pmindia.gov.in')));
 });
 await test('webSearch: pages on private addresses are never opened', async () => {
   const ddg = `<html><body><div class="result"><h2><a class="result__a" href="http://127.0.0.1:4374/secret">Local thing</a></h2><a class="result__snippet">local</a></div><div class="result"><h2><a class="result__a" href="http://192.168.1.5/admin">Router</a></h2><a class="result__snippet">router</a></div></body></html>`;
@@ -781,6 +781,77 @@ await test('assistant: with nothing found, a plain "who is <name>" may use gener
   await assistant.chat({ messages: [{ role: 'user', content: 'Who is the current chief minister of Bihar' }], settings: {} });
   const sys2 = groqBodies().filter((b) => b.model !== 'groq/compound-mini').pop().messages.filter((m) => m.role === 'system');
   assert.match(sys2[1].content, /do not answer from memory about who currently holds an office/);
+});
+
+await test('Wikipedia and Wikidata get a descriptive User-Agent; other sites keep the browser one', async () => {
+  const seen = {};
+  reset((url, init) => { const host = new URL(url).hostname; seen[host] = init?.headers || {}; return reply({ query: { pages: [] }, search: [] }); });
+  await web.webSearch({ query: 'who is Madhu Priya', topic: 'general' });
+  assert.match(seen['en.wikipedia.org']['User-Agent'], /^APEX-Studio\//);
+  assert.match(seen['en.wikipedia.org']['Api-User-Agent'], /^APEX-Studio\//);
+  assert.match(seen['www.wikidata.org']['User-Agent'], /^APEX-Studio\//);
+  assert.match(seen['www.bing.com']['User-Agent'], /^Mozilla/);
+});
+await test('Wikipedia HTTP 429 is retried once after a short wait', async () => {
+  let hits = 0;
+  reset((url) => {
+    if (url.includes('wikipedia.org/w/api.php')) { hits += 1; return hits === 1 ? reply('slow down', 429) : reply({ query: { pages: [{ pageid: 1, title: 'Yash (actor)', index: 1, extract: 'Naveen Kumar Gowda, known as Yash, is an Indian actor.', fullurl: 'https://en.wikipedia.org/wiki/Yash_(actor)' }] } }); }
+    return reply('blocked', 403);
+  });
+  const r = await web.webSearch({ query: 'Yash Actor', topic: 'general' });
+  assert.equal(hits, 2);
+  assert.match(r.results[0].title, /Yash \(actor\)/);
+});
+await test('relevantTo keeps pages that mention the name and drops the rest (Gamers/Gamerz count as the same word)', () => {
+  const list = [
+    { title: 'Yahoo Mail | Email with smart features', snippet: 'Get the Yahoo Mail app', url: 'https://mail.yahoo.com' },
+    { title: 'Yash (actor) - Wikipedia', snippet: 'Indian actor', url: 'https://en.wikipedia.org/wiki/Yash' },
+    { title: 'Techno Gamers channel', snippet: '', url: 'https://youtube.com/x' },
+  ];
+  assert.deepEqual(web.relevantTo('Yash Actor', list).map((item) => item.title), ['Yash (actor) - Wikipedia']);
+  assert.equal(web.relevantTo('Techno Gamerz', list).length, 1);
+  assert.equal(web.relevantTo('Who is the current chief minister of Bihar', list).length, 3, 'office questions are not filtered');
+});
+await test('DuckDuckGo instant answer is used as an encyclopedia source when Wikipedia is unavailable', async () => {
+  reset((url) => {
+    if (url.includes('wikipedia.org') || url.includes('wikidata.org')) return reply('too many requests', 429);
+    if (url.includes('api.duckduckgo.com')) return reply({ Heading: 'Yash (actor)', AbstractText: 'Naveen Kumar Gowda, known as Yash, is an Indian actor who works in Kannada films.', AbstractSource: 'Wikipedia', AbstractURL: 'https://en.wikipedia.org/wiki/Yash_(actor)', RelatedTopics: [] });
+    return reply('blocked', 403);
+  });
+  const r = await web.webSearch({ query: 'Yash Actor', topic: 'general' });
+  assert.match(r.searched_with, /DuckDuckGo summary/);
+  assert.match(r.results[0].snippet, /Kannada/);
+});
+await test('YouTube channel match is strict, and skipped for actors and singers', async () => {
+  config.youtubeApiKeys = ['yt-key'];
+  const ytHandler = (url) => {
+    if (url.includes('youtube/v3/search')) return reply({ items: [{ id: { channelId: 'C1' } }, { id: { channelId: 'C2' } }] });
+    if (url.includes('youtube/v3/channels')) return reply({ items: [{ id: 'C1', snippet: { title: 'Lil yash', description: '' }, statistics: { subscriberCount: '10' } }, { id: 'C2', snippet: { title: 'Yash Gaming', description: '' }, statistics: { subscriberCount: '5000' } }] });
+    return reply('blocked', 403);
+  };
+  reset(ytHandler);
+  const loose = await web.youtubeChannelProvider({ query: 'Yash Gamerz Unique' });
+  assert.equal(loose.length, 0, 'unrelated channel names do not match');
+  reset(ytHandler);
+  const short = await web.youtubeChannelProvider({ query: 'Yash' });
+  assert.deepEqual(short.map((item) => item.title), ['Yash Gaming (YouTube channel)'], '"Lil yash" is too different from "Yash"');
+  reset(ytHandler);
+  await web.webSearch({ query: 'Zorblax Actor', topic: 'general' }).catch(() => {});
+  assert.ok(!calls.some((call) => call.url.includes('youtube/v3')), 'no YouTube lookup for an actor');
+  config.youtubeApiKeys = [];
+});
+
+await test('latency: a search engine that never answers does not hold the answer back', async () => {
+  reset((url) => {
+    if (url.includes('duckduckgo.com') || url.includes('yahoo.com') || url.includes('mojeek.com')) return new Promise(() => {});
+    if (url.includes('bing.com/search') && url.includes('format=rss')) return reply('<rss><channel><item><title>Zorblax Fact</title><link>https://example.com/z</link><description>Zorblax is a thing</description></item></channel></rss>', 200, 'application/rss+xml');
+    return reply('blocked', 403);
+  });
+  const started = Date.now();
+  const r = await web.webSearch({ query: 'Zorblax fact', topic: 'general' });
+  const took = Date.now() - started;
+  assert.ok(r.results.length >= 1, 'the fast engine result is used');
+  assert.ok(took < 3000, `took ${took} ms`);
 });
 
 globalThis.fetch = realFetch;

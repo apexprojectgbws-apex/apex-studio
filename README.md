@@ -6,6 +6,10 @@ This is a working **first software milestone**, not a claim that the ESP32 voice
 
 ## What works in this version
 
+**New in 1.8.9:** faster answers: search engines are no longer waited for one by one (the first good result plus a 0.7 s grace is enough, 4.5 s hard cap), side sources are capped at 3.5 s, page excerpts at 1.5 s and the whole pre-answer search at 7 s.
+
+**New in 1.8.8:** web search fixes after the `npm run search:doctor` report: Wikipedia and Wikidata now get a proper APEX User-Agent (they were answering HTTP 429) with one retry; DuckDuckGo's instant-answer summary is a new source; web results that never mention the name asked about (random "Yahoo Mail" pages) are dropped; YouTube channels must match the name closely and are skipped for actors, singers and similar; Bing is asked in English for India; Yahoo tries the India server too.
+
 **New in 1.8.7:** web search rebuilt after the 1.8.6 report: all search engines asked at once (plus Bing and Yahoo pages), YouTube channel lookup, news headlines that mention a name, Groq web search as a last resort, and the AI may use what it knows (labelled) when the web gives nothing; new Test search page and `npm run search:doctor`; see `CHANGELOG-1.8.7.md`.
 
 **New in 1.8.6:** male/female voice switch in Settings (and the "change your voice" command works again, also in Live voice), APEX searches the web before answering questions about people and "current" facts (Wikipedia, Wikidata, latest news, several engines), long text no longer overlaps in tasks and reminders, and the status dot is white in dark mode; see `CHANGELOG-1.8.6.md`.

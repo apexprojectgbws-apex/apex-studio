@@ -16,6 +16,8 @@ import { groqFetch } from './groqKeys.js';
 export class WebError extends Error {}
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36 APEXStudio/1.6';
+const WIKI_UA = 'APEX-Studio/1.8 (school science-exhibition voice assistant; educational use; https://github.com/) Node.js';
+const WIKIMEDIA_HOST = /(?:^|\.)(?:wikipedia|wikidata|wikimedia)\.org$/i;
 const MAX_BODY = 1_500_000;
 const TIME_RANGES = ['day', 'week', 'month', 'year'];
 
@@ -24,10 +26,19 @@ const safeJson = (text) => { try { const data = JSON.parse(text); return data &&
 const clip = (value, max) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 const round = (value, digits = 0) => (Number.isFinite(Number(value)) && value !== null && value !== '' ? Number(Number(value).toFixed(digits)) : null);
 
-async function httpRequest(url, { method = 'GET', headers = {}, body, timeoutMs = 6000 } = {}) {
+async function httpRequest(url, { method = 'GET', headers = {}, body, timeoutMs = 6000, _retried = false } = {}) {
   let response;
+  let wikimedia = false;
+  try { wikimedia = WIKIMEDIA_HOST.test(new URL(url).hostname); } catch { /* ignore */ }
+  // Wikipedia and Wikidata refuse (HTTP 429) requests that look like a browser; they ask for a descriptive User-Agent.
+  const agent = wikimedia ? { 'User-Agent': WIKI_UA, 'Api-User-Agent': WIKI_UA } : { 'User-Agent': UA };
   try {
-    response = await fetch(url, { method, headers: { 'User-Agent': UA, 'Accept-Language': 'en', ...headers }, body, redirect: 'follow', signal: AbortSignal.timeout(timeoutMs) });
+    response = await fetch(url, { method, headers: { ...agent, 'Accept-Language': 'en', ...headers }, body, redirect: 'follow', signal: AbortSignal.timeout(timeoutMs) });
+    if (response.status === 429 && wikimedia && !_retried) {
+      const wait = Math.min(2000, Math.max(300, Number(response.headers?.get?.('retry-after') || 1) * 1000));
+      await new Promise((resolve) => setTimeout(resolve, wait));
+      return httpRequest(url, { method, headers, body, timeoutMs, _retried: true });
+    }
   } catch (error) {
     if (error?.name === 'TimeoutError' || error?.name === 'AbortError') throw new WebError('the request timed out');
     throw new WebError('could not connect');
@@ -197,7 +208,7 @@ async function ddgProvider({ query, range, limit }) {
 
 async function bingProvider({ query, limit }) {
   const region = config.newsRegion || 'IN';
-  const response = await httpRequest(`https://www.bing.com/search?${new URLSearchParams({ q: query, format: 'rss', mkt: `en-${region}` })}`, { timeoutMs: 7000 });
+  const response = await httpRequest(`https://www.bing.com/search?${new URLSearchParams({ q: query, format: 'rss', mkt: `en-${region}`, setlang: 'en', cc: region })}`, { timeoutMs: 7000 });
   if (!response.ok) throw new WebError(`HTTP ${response.status}`);
   return parseRss(response.text).slice(0, limit).map((item) => {
     let site = '';
@@ -361,9 +372,14 @@ export function parseYahooHtml(html, limit) {
   return results;
 }
 async function yahooProvider({ query, limit }) {
-  const response = await httpRequest(`https://search.yahoo.com/search?${new URLSearchParams({ p: query, ei: 'UTF-8' })}`, { timeoutMs: 7000 });
-  if (!response.ok) throw new WebError(`HTTP ${response.status}`);
-  return parseYahooHtml(response.text, limit);
+  const region = String(config.newsRegion || 'IN').toLowerCase();
+  let status = 0;
+  for (const host of [`${region}.search.yahoo.com`, 'search.yahoo.com']) {
+    const response = await httpRequest(`https://${host}/search?${new URLSearchParams({ p: query, ei: 'UTF-8' })}`, { timeoutMs: 7000 });
+    if (response.ok) return parseYahooHtml(response.text, limit);
+    status = response.status;
+  }
+  throw new WebError(`HTTP ${status}`);
 }
 
 // Headlines that mention the name (any date): enough to recognise a YouTuber, actor or sportsperson that has no Wikipedia page.
@@ -397,7 +413,10 @@ export async function youtubeChannelProvider({ query }) {
     const want = compact(name);
     const channels = (safeJson(detail.text).items || []).filter((item) => {
       const title = compact(item?.snippet?.title);
-      return title.length >= 3 && (title.includes(want) || want.includes(title));
+      if (title.length < 3) return false;
+      if (title === want || title.startsWith(want) || want.startsWith(title)) return true;
+      // Otherwise the names must be close in length ("Techno Gamerz" matches "TechnoGamerz Official", not "Lil yash" for "Yash").
+      return (title.includes(want) || want.includes(title)) && Math.min(title.length, want.length) / Math.max(title.length, want.length) >= 0.6;
     }).sort((a, b) => Number(b?.statistics?.subscriberCount || 0) - Number(a?.statistics?.subscriberCount || 0)).slice(0, 2);
     const out = channels.map((item) => {
       const stats = item.statistics || {};
@@ -443,10 +462,29 @@ async function groqSearchProvider({ query, limit }) {
 // All free engines are asked AT THE SAME TIME (a blocked or slow one no longer delays the others), and their results are mixed
 // rank by rank, so one engine's mistake does not decide the answer.
 const urlKey = (item) => String(item.url || item.title || '').toLowerCase().replace(/^https?:\/\/(?:www\.)?/, '').replace(/[?#].*$/, '').replace(/\/+$/, '');
+// All engines are asked at once, but nobody waits for the slowest one: once an engine has results, the others get a short
+// grace time (ENGINE_GRACE_MS) and then everything still running is left behind. A hard cap (ENGINE_CAP_MS) covers the rest.
+const ENGINE_GRACE_MS = 700;
+const ENGINE_CAP_MS = 4500;
 async function searchEngines(engines, args) {
-  const settled = await Promise.all(engines.map(async ([name, provider]) => {
-    try { return { name, ok: true, results: await provider(args) }; } catch (error) { return { name, ok: false, error: `${name}: ${error?.message || 'failed'}` }; }
-  }));
+  const settled = [];
+  await new Promise((resolve) => {
+    let pending = engines.length;
+    let graceTimer = null;
+    const finish = () => { clearTimeout(graceTimer); clearTimeout(capTimer); resolve(); };
+    const capTimer = setTimeout(finish, ENGINE_CAP_MS);
+    if (!pending) { finish(); return; }
+    engines.forEach(async ([name, provider]) => {
+      let item;
+      try { item = { name, ok: true, results: await provider(args) }; } catch (error) { item = { name, ok: false, error: `${name}: ${error?.message || 'failed'}` }; }
+      settled.push(item);
+      pending -= 1;
+      if (!pending) finish();
+      else if (item.ok && item.results.length && !graceTimer) graceTimer = setTimeout(finish, ENGINE_GRACE_MS);
+    });
+  });
+  for (const [name] of engines) if (!settled.some((item) => item.name === name)) settled.push({ name, ok: false, error: `${name}: too slow` });
+  settled.sort((a, b) => engines.findIndex(([n]) => n === a.name) - engines.findIndex(([n]) => n === b.name));
   const lists = settled.filter((item) => item.ok && item.results.length);
   const merged = [];
   const seen = new Set();
@@ -465,6 +503,20 @@ async function searchEngines(engines, args) {
 }
 
 // ---- Wikipedia (free, no key): short, reliable summaries for people, places and organisations ----------------
+// DuckDuckGo "instant answer": a small JSON summary (mostly from Wikipedia) that is not blocked by the human check.
+async function ddgInstantProvider({ query, limit }) {
+  const name = nameOnly(query) || query;
+  const response = await httpRequest(`https://api.duckduckgo.com/?${new URLSearchParams({ q: name.slice(0, 100), format: 'json', no_html: '1', skip_disambig: '1', no_redirect: '1' })}`, { timeoutMs: 5000 });
+  if (!response.ok) throw new WebError(`HTTP ${response.status}`);
+  const data = safeJson(response.text) || {};
+  const out = [];
+  if (data.AbstractText) out.push({ title: clip(`${data.Heading || name} (DuckDuckGo summary)`, 220), source: data.AbstractSource || 'duckduckgo.com', snippet: clip(data.AbstractText, 600), url: clip(data.AbstractURL || `https://duckduckgo.com/?q=${encodeURIComponent(name)}`, 300), kind: 'encyclopedia' });
+  else if (data.Answer && typeof data.Answer === 'string') out.push({ title: clip(`${name} (DuckDuckGo answer)`, 220), source: 'duckduckgo.com', snippet: clip(data.Answer, 400), url: `https://duckduckgo.com/?q=${encodeURIComponent(name)}`, kind: 'encyclopedia' });
+  for (const topic of (Array.isArray(data.RelatedTopics) ? data.RelatedTopics : []).slice(0, 3)) {
+    if (topic?.Text && topic.FirstURL) out.push({ title: clip(topic.Text.split(' - ')[0], 160), source: 'duckduckgo.com', snippet: clip(topic.Text, 300), url: clip(topic.FirstURL, 300), kind: 'encyclopedia' });
+  }
+  return out.slice(0, limit);
+}
 async function wikipediaProvider({ query, limit }) {
   const lang = /[ऀ-ॿ]/.test(query) ? 'hi' : 'en';
   const params = new URLSearchParams({
@@ -489,6 +541,24 @@ export function nameOnly(query) {
   const q = String(query || '').replace(/^(?:who(?:'s| is| was| are)|what(?:'s| is| was| are)|tell me about|about|do you know)\s+/i, '').replace(DESCRIPTOR_WORDS, ' ').replace(/\s+/g, ' ').trim();
   return q;
 }
+// Words that identify the thing asked about ("Yash Actor" -> yash). Letters z/s are treated alike because speech-to-text
+// often hears "gamers" for "Gamerz".
+const fold = (text) => String(text || '').toLowerCase().replace(/z/g, 's').replace(/[^a-z0-9ऀ-ॿ]+/g, ' ');
+export function nameTokens(query) {
+  return fold(nameOnly(query)).split(' ').filter((word) => word.length >= 3 || /[ऀ-ॿ]/.test(word));
+}
+// Drops web results that never mention the name (random "Yahoo Mail" or foreign-language pages for a person's name).
+export function relevantTo(query, results) {
+  const tokens = nameTokens(query).filter((word) => !/^(?:the|and|for|with|from|this|that|are|was)$/.test(word));
+  // Only for names: questions about an office or a current fact are not filtered.
+  if (!tokens.length || tokens.length > 4 || isCurrentFactQuery(query)) return results;
+  return results.filter((item) => {
+    const text = fold(`${item.title} ${item.snippet} ${item.url}`);
+    const hits = tokens.filter((word) => text.includes(word)).length;
+    return hits >= (tokens.length <= 2 ? tokens.length : Math.ceil(tokens.length * 0.6));
+  });
+}
+const NON_CREATOR = /\b(?:actor|actress|singer|rapper|cricketer|footballer|politician|leader|director|producer|writer|author|comedian|minister)\b/i; // not a YouTube creator: skip the channel lookup
 export function looksLikeEntity(query) {
   const q = String(query || '').trim().replace(/[?!.]+$/g, '');
   if (!q) return false;
@@ -589,7 +659,7 @@ async function addExcerpts(results, count = 2) {
   const targets = results.filter((item) => item.url && item.kind !== 'encyclopedia' && !/\.wikipedia\.org$/.test(item.source || '')).slice(0, count);
   await Promise.race([
     Promise.allSettled(targets.map(async (item) => { const excerpt = await pageExcerpt(item.url); if (excerpt) item.excerpt = excerpt; })),
-    new Promise((resolve) => { setTimeout(resolve, 4000); }),
+    new Promise((resolve) => { setTimeout(resolve, 1500); }),
   ]);
 }
 
@@ -658,6 +728,7 @@ export async function webSearch({ query, topic = 'general', timeRange = 'any', m
   const wikiRun = wantWiki ? side('Wikipedia', wikipediaProvider) : Promise.resolve(none);
   const dataRun = wantWiki ? side('Wikidata', wikidataProvider) : Promise.resolve(none);
   const freshRun = wantFresh ? side('Google News', recentNewsProvider, { limit: 5 }) : Promise.resolve(none);
+  const instantRun = wantWiki ? side('DuckDuckGo summary', ddgInstantProvider) : Promise.resolve(none);
   const mentionRun = wantWiki && !wantFresh ? side('Google News', newsMentionsProvider) : Promise.resolve(none);
 
   const search = async (text, searchRange) => {
@@ -669,7 +740,9 @@ export async function webSearch({ query, topic = 'general', timeRange = 'any', m
       if (outcome.results.length) return { ...outcome, failures, answered };
     }
     const outcome = await searchEngines(engines, { query: text, kind, range: searchRange, limit, generic });
-    return { ...outcome, failures: [...failures, ...outcome.failures], answered: answered || outcome.answered };
+    // A person or thing was asked about: keep only pages that mention the name.
+    const kept = wantWiki ? relevantTo(effectiveQuery, outcome.results) : outcome.results;
+    return { ...outcome, results: kept, failures: [...failures, ...outcome.failures], answered: answered || outcome.answered };
   };
   let outcome = await search(effectiveQuery, range);
   if (!outcome.results.length && outcome.answered && range && !userRange) {
@@ -688,14 +761,16 @@ export async function webSearch({ query, topic = 'general', timeRange = 'any', m
     const again = await search(bare, null);
     if (again.results.length) outcome = { ...again, failures: [...outcome.failures, ...again.failures] };
   }
-  const [wiki, data, fresh, mention] = await Promise.all([wikiRun, dataRun, freshRun, mentionRun]);
+  // The side sources get a few seconds at most: a slow one is left behind rather than making the answer wait.
+  const capped = (run, name) => Promise.race([run, new Promise((resolve) => { setTimeout(() => resolve({ ...none, failures: [`${name}: too slow`] }), 3500); })]);
+  const [wiki, data, fresh, mention, instant] = await Promise.all([capped(wikiRun, 'Wikipedia'), capped(dataRun, 'Wikidata'), capped(freshRun, 'Google News'), capped(mentionRun, 'Google News'), capped(instantRun, 'DuckDuckGo summary')]);
   // A name Wikipedia does not know (many YouTubers and gamers): ask YouTube for the channel.
-  const channel = wantWiki && kind === 'general' && !wiki.results.length && (config.youtubeApiKeys || []).length ? await side('YouTube', youtubeChannelProvider) : none;
+  const channel = wantWiki && kind === 'general' && !wiki.results.length && !NON_CREATOR.test(q) && (config.youtubeApiKeys || []).length ? await side('YouTube', youtubeChannelProvider) : none;
 
   let results = outcome.results;
   let names = outcome.name ? [outcome.name] : [];
-  const encyclopedia = [...channel.results.slice(0, 1), ...wiki.results.slice(0, 2), ...data.results.slice(0, 2)];
-  const encyclopediaNames = [...(channel.results.length ? ['YouTube'] : []), ...(wiki.results.length ? ['Wikipedia'] : []), ...(data.results.length ? ['Wikidata'] : [])];
+  const encyclopedia = [...channel.results.slice(0, 1), ...wiki.results.slice(0, 2), ...instant.results.slice(0, wiki.results.length ? 1 : 2), ...data.results.slice(0, 2)];
+  const encyclopediaNames = [...(channel.results.length ? ['YouTube'] : []), ...(wiki.results.length ? ['Wikipedia'] : []), ...(instant.results.length ? ['DuckDuckGo summary'] : []), ...(data.results.length ? ['Wikidata'] : [])];
   if (encyclopedia.length) {
     // "Who is ..." questions put the encyclopedia first; for other questions it follows the first web result.
     const lead = ENTITY_QUESTION.test(effectiveQuery) || !results.length || looksLikeEntity(effectiveQuery);
@@ -709,7 +784,7 @@ export async function webSearch({ query, topic = 'general', timeRange = 'any', m
     results = [...fresh.results.slice(0, 4).map((item) => ({ ...item, kind: 'latest-news' })), ...results];
     names = ['Google News (latest)', ...names];
   }
-  const failures = [...outcome.failures, ...wiki.failures, ...data.failures, ...fresh.failures, ...mention.failures, ...channel.failures];
+  const failures = [...outcome.failures, ...wiki.failures, ...data.failures, ...fresh.failures, ...mention.failures, ...channel.failures, ...instant.failures];
   // Every free source came back empty: ask Groq's own web search (same key) as the last resort.
   if (!results.length && kind === 'general' && config.apiKey) {
     const groq = await runProviders([['Groq search', groqSearchProvider]], { query: effectiveQuery, kind, range: null, limit, generic });
@@ -717,7 +792,7 @@ export async function webSearch({ query, topic = 'general', timeRange = 'any', m
     if (groq.results.length) { results = groq.results; names = ['Groq web search']; }
   }
   results = results.slice(0, limit + (fresh.results.length ? 4 : 0) + (encyclopedia.length ? 2 : 0) + (mention.results.length ? 2 : 0));
-  const anyAnswered = outcome.answered || wiki.answered || data.answered || fresh.answered || mention.answered || channel.answered;
+  const anyAnswered = outcome.answered || wiki.answered || data.answered || fresh.answered || mention.answered || channel.answered || instant.answered;
   if (!results.length && !anyAnswered) {
     throw new WebError(`I couldn't reach any search service right now (${failures.join('; ') || 'no connection'}). Check the internet connection and try again.`);
   }
@@ -738,7 +813,7 @@ export async function diagnoseSearch(query = 'Techno Gamerz', { deep = false } =
   const name = clip(query, 100) || 'Techno Gamerz';
   const args = { query: name, kind: 'general', range: null, limit: 5, generic: false };
   const sources = [
-    ['Wikipedia', wikipediaProvider], ['Wikidata', wikidataProvider], ['Google News (mentions)', newsMentionsProvider], ['Google News (latest)', recentNewsProvider],
+    ['Wikipedia', wikipediaProvider], ['Wikidata', wikidataProvider], ['DuckDuckGo summary', ddgInstantProvider], ['Google News (mentions)', newsMentionsProvider], ['Google News (latest)', recentNewsProvider],
     ['DuckDuckGo', ddgProvider], ['DuckDuckGo Lite', ddgLiteProvider], ['Bing', bingHtmlProvider], ['Bing RSS', bingProvider], ['Yahoo', yahooProvider], ['Mojeek', mojeekProvider],
   ];
   if (config.tavilyApiKey) sources.push(['Tavily', tavilyProvider]);
@@ -986,7 +1061,7 @@ export function groundingText(result) {
   return text;
 }
 
-export async function groundingSearch(text, { timeoutMs = 15000 } = {}) {
+export async function groundingSearch(text, { timeoutMs = 7000 } = {}) {
   let timer;
   try {
     const result = await Promise.race([

@@ -11,6 +11,7 @@ import { synthesize, ttsStatus } from './src/tts.js';
 import { handleAuthed } from './src/extras.js';
 import { handleMcpRequest } from './src/mcp.js';
 import { diagnoseSearch } from './src/web.js';
+import { handleXiaozhiApi, handleIngest, startXiaozhi } from './src/xiaozhi.js';
 
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const APP_VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version || '1.4.12'; } catch { return '1.4.12'; } })();
@@ -370,6 +371,7 @@ async function handleApi(request, response, url) {
     }
   }
 
+  if (await handleXiaozhiApi(request, response, url, extraHelpers)) return;
   if (await handleAuthed(request, response, url, extraHelpers)) return;
   return sendJson(response, 404, { error: 'API route not found.' });
 }
@@ -509,6 +511,10 @@ const server = http.createServer(async (request, response) => {
       await handleMcpRequest(request, response, { readBody: (req) => readJson(req, 1000000), send: (status, data) => sendJson(response, status, data) });
       return;
     }
+    if (url.pathname === '/api/ingest/events') {
+      await handleIngest(request, response, { readBody: (req) => readJson(req, 200000), send: (status, data) => sendJson(response, status, data) });
+      return;
+    }
     if (!isLogin && !isStatic && !checkAccess(request, response)) return;
     if (url.pathname.startsWith('/api/')) {
       if (!['GET', 'POST', 'PATCH', 'PUT', 'DELETE'].includes(request.method || 'GET')) return sendJson(response, 405, { error: 'Method not allowed.' });
@@ -532,6 +538,8 @@ server.listen(config.port, config.host, () => {
   const tts = ttsStatus(readState().settings.voiceGender);
   console.log(`  Voice replies: ${!tts.enabled ? 'off (APEX_TTS=false)' : tts.ready ? `${tts.engine} cloud voice (${tts.voice} + ${tts.hindiVoice}), the phone or browser voice if it fails` : 'the phone or browser voice (instant, nothing to install)'}`);
   console.log(`  MCP tools: http://${config.host === '0.0.0.0' ? 'localhost' : config.host}:${config.port}/mcp (${config.mcpToken ? 'token required' : 'this computer only'})`);
+  const xz = startXiaozhi();
+  console.log(`  XiaoZhi: ${xz.configured ? 'connecting to your MCP endpoint (see the XiaoZhi page)' : 'not set up (paste the MCP endpoint on the XiaoZhi page, or set APEX_XIAOZHI_MCP_ENDPOINT)'}`);
   console.log('  Stop the server with Ctrl+C in this terminal.\n');
 });
 

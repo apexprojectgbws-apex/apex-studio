@@ -7340,3 +7340,16 @@ html[data-theme="dark"] .voice-hint {
 #voiceCard .button {
   margin-top: 4px
 }
+
+/* v1.9.0 XiaoZhi page */
+.xz-facts{display:grid;gap:10px;margin:14px 0}.xz-facts div{display:grid;grid-template-columns:150px minmax(0,1fr);gap:10px}.xz-facts dt{color:var(--muted);font-size:12px}.xz-facts dd{margin:0;overflow-wrap:anywhere;font-size:13px}
+.xz-error{color:#b42318;overflow-wrap:anywhere}html[data-theme="dark"] .xz-error{color:#ff8a80}
+.xz-actions{gap:8px;flex-wrap:wrap}.xz-form{display:grid;gap:12px;margin-top:16px}
+.xz-steps{margin:10px 0 0;padding-left:20px;display:grid;gap:8px;font-size:14px;line-height:1.5}.xz-steps code{overflow-wrap:anywhere}
+.xz-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin:17px 0}.xz-metrics div{border:1px solid var(--line);background:var(--panel);border-radius:var(--radius);padding:14px;display:grid;gap:4px;min-width:0}.xz-metrics b{font-size:22px}.xz-metrics span{color:var(--muted);font-size:12px}
+.xz-chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}.xz-chips span{border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-size:12px;font-family:ui-monospace,monospace}
+.xz-log{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:8px}.xz-row{display:grid;grid-template-columns:54px minmax(0,1fr) auto;gap:10px;align-items:start;padding:10px 0;border-top:1px solid var(--line)}.xz-row p{margin:3px 0 0;overflow-wrap:anywhere;font-size:13px}.xz-row time{color:var(--muted);font-size:11px;white-space:nowrap}.xz-row.bad strong{color:#b42318}
+.xz-kind{font-size:10px;letter-spacing:.08em;color:var(--muted);padding-top:3px}.xz-empty{color:var(--muted);font-size:13px;padding:10px 0}
+@media(max-width:560px){.xz-facts div{grid-template-columns:1fr}.xz-row{grid-template-columns:44px minmax(0,1fr)}.xz-row time{grid-column:2}}
+#xzLive>section{margin-top:17px}.xz-facts,.xz-actions,.xz-chips,.xz-log,.xz-steps,.xz-form,.xz-live-msg{margin-left:20px;margin-right:20px}.xz-actions,.xz-chips,.xz-form{margin-bottom:20px}.xz-log{margin-bottom:12px}.xz-steps{padding-left:22px;margin-top:16px}.xz-form{margin-top:18px}.xz-metrics{margin-top:17px}
+.xz-row:first-child{border-top:0}.xz-kind{white-space:nowrap}

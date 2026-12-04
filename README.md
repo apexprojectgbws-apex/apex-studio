@@ -6,6 +6,8 @@ This is a working **first software milestone**, not a claim that the ESP32 voice
 
 ## What works in this version
 
+**New in 1.9.0:** XiaoZhi is back, rebuilt for the xiaozhi.me cloud console. APEX connects out to your agent's MCP endpoint and gives it tools (tasks, reminders, notes, memory, weather, search, time, calculator, `apex_ask`). New **XiaoZhi** page with status, metrics and call history; `docs/XIAOZHI.md` has the steps.
+
 **New in 1.8.9:** faster answers: search engines are no longer waited for one by one (the first good result plus a 0.7 s grace is enough, 4.5 s hard cap), side sources are capped at 3.5 s, page excerpts at 1.5 s and the whole pre-answer search at 7 s.
 
 **New in 1.8.8:** web search fixes after the `npm run search:doctor` report: Wikipedia and Wikidata now get a proper APEX User-Agent (they were answering HTTP 429) with one retry; DuckDuckGo's instant-answer summary is a new source; web results that never mention the name asked about (random "Yahoo Mail" pages) are dropped; YouTube channels must match the name closely and are skipped for actors, singers and similar; Bing is asked in English for India; Yahoo tries the India server too.

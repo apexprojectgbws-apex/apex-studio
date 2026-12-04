@@ -37,7 +37,7 @@
   <link rel="icon" href="/assets/apex-mark.svg" type="image/svg+xml" />
   <link rel="icon" href="/assets/icons/icon-192.png" type="image/png" sizes="192x192" />
   <link rel="preload" href="/assets/fonts/Syne-VariableFont_wght.ttf" as="font" type="font/ttf" crossorigin />
-  <link rel="stylesheet" href="/css/app.css?v=20261203-v189-001" />
+  <link rel="stylesheet" href="/css/app.css?v=20261204-v190-001" />
   <style id="apexSplashStyle">
     #apexSplash{position:fixed;inset:0;z-index:20000;display:grid;place-items:center;background:#000;color:#fff;overflow:hidden}
     #apexSplash .sp-stage{display:grid;justify-items:center;gap:22px;padding:24px;text-align:center}
@@ -97,6 +97,7 @@
       <div class="workspace-label" aria-hidden="true">SYSTEM</div>
       <nav class="primary-nav" aria-label="System">
         <a class="nav-item" href="#devices" data-page="devices"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="6" y="2.8" width="12" height="18.4" rx="2"/><path d="M10 6h4M10.5 18h3"/></svg></span><span>Devices</span><span class="nav-key" aria-hidden="true">09</span></a>
+        <a class="nav-item" href="#xiaozhi" data-page="xiaozhi"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="7" width="14" height="11" rx="3"/><path d="M12 7V4M9.5 12v1M14.5 12v1M9.5 21h5"/></svg></span><span>XiaoZhi</span></a>
         <a class="nav-item" href="#hardware" data-page="hardware"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/></svg></span><span>Hardware</span><span class="nav-key" aria-hidden="true">13</span></a>
         <a class="nav-item" href="#demo" data-page="demo"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5Z"/></svg></span><span>Demo</span><span class="nav-key" aria-hidden="true">14</span></a>
         <a class="nav-item" href="#connections" data-page="connections"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 8V6a2.5 2.5 0 1 0-2.5 2.5H8Zm0 0h8m0 0V6a2.5 2.5 0 1 1 2.5 2.5H16Zm0 0v8m0 0h2a2.5 2.5 0 1 1-2.5 2.5V16Zm0 0H8m0 0v2a2.5 2.5 0 1 1-2.5-2.5H8Zm0 0V8m0 0H6a2.5 2.5 0 1 1 2.5-2.5V8Z"/></svg></span><span>Connections</span><span class="nav-key" aria-hidden="true">10</span></a>
@@ -111,7 +112,7 @@
         <div class="device-progress"><span></span></div>
         <a class="text-action" href="#connections" data-page="connections">View system status <span aria-hidden="true">↗</span></a>
       </div>
-      <div class="sidebar-footer"><span class="status-ring"></span><span id="sidebarStatus">All systems local</span><button class="sound-toggle" id="soundToggle" type="button" aria-label="Turn interface sounds off" aria-pressed="true" title="Interface sounds on"></button><span class="footer-version">v1.8.9</span></div>
+      <div class="sidebar-footer"><span class="status-ring"></span><span id="sidebarStatus">All systems local</span><button class="sound-toggle" id="soundToggle" type="button" aria-label="Turn interface sounds off" aria-pressed="true" title="Interface sounds on"></button><span class="footer-version">v1.9.0</span></div>
     </aside>
 
     <div class="main-column">
@@ -150,6 +151,6 @@
     if (window.ResizeObserver) { var ro = new ResizeObserver(queue); ro.observe(box); if (box.firstElementChild) ro.observe(box.firstElementChild); }
     queue(); setTimeout(queue, 300); })();</script>
   <script src="/config.js"></script>
-  <script type="module" src="/js/app.js?v=20261203-v189-001"></script>
+  <script type="module" src="/js/app.js?v=20261204-v190-001"></script>
 </body>
 </html>

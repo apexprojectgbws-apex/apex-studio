@@ -1,4 +1,4 @@
-APEX Studio 1.8.9 - install steps (Windows 10, PowerShell)
+APEX Studio 1.9.0 - install steps (Windows 10, PowerShell)
 
 NEW in 1.6.0: APEX can search the internet (news, weather, places, facts). No new key is needed.
 

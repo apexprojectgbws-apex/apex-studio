@@ -116,7 +116,7 @@ function persist() {
 
 // Full snapshot (without the Spotify data); safe to modify.
 export function getState() {
-  const { spotify, ...rest } = state;
+  const { spotify, xzEndpoint, xzLog, ...rest } = state; // the XiaoZhi token and call log have their own routes
   return structuredClone(rest);
 }
 

@@ -1,8 +1,9 @@
 import { api } from './api.js?v=186';
 import { initExtras } from './extras.js?v=183';
+import { initXiaozhi } from './xiaozhi.js?v=190';
 import { initLive } from './live.js?v=186';
 import { pickBrowserVoice, tuneUtterance, warmVoices, allowBrowserVoice, listVoices, describeVoice, getSavedVoiceName, saveVoiceName } from './voicepick.js?v=186';
-const PAGE_VERSION = '1.8.9'; // must match package.json; used to spot old/new files mixed together
+const PAGE_VERSION = '1.9.0'; // must match package.json; used to spot old/new files mixed together
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -78,6 +79,7 @@ const pages = {
   search: { title: 'Search', eyebrow: 'FIND ANYTHING', subtitle: 'Search tasks, notes, reminders and memories in one place.' },
   hardware: { title: 'Hardware', eyebrow: 'BUILD / CHECKLIST', subtitle: 'Track every hardware test for the APEX device, with notes, until the build is ready.' },
   demo: { title: 'Demo', eyebrow: 'EXHIBITION / READY', subtitle: 'Your demo script and a fallback recording in case something fails.' },
+  xiaozhi: { title: 'XiaoZhi', eyebrow: 'DEVICE / VOICE AGENT', subtitle: 'Connect your XiaoZhi agent so the device can use APEX: tasks, reminders, notes, search and more.' },
   connections: { title: 'Connections', eyebrow: 'SYSTEM / INTEGRATIONS', subtitle: 'See what is connected now and what comes next for APEX.' },
   settings: { title: 'Settings', eyebrow: 'PREFERENCES / SECURITY', subtitle: 'Control the model, memory, and your local workspace.' },
 };
@@ -602,11 +604,12 @@ function renderSettings() {
 }
 
 function renderCurrentPage() {
-  const renderer = ({ overview: renderOverview, assistant: renderAssistant, tasks: renderTasks, reminders: renderReminders, notes: renderNotes, connections: renderConnections, settings: renderSettings, ...extras.renderers })[ui.page] || renderOverview;
+  const renderer = ({ overview: renderOverview, assistant: renderAssistant, tasks: renderTasks, reminders: renderReminders, notes: renderNotes, connections: renderConnections, settings: renderSettings, ...extras.renderers, ...xiaozhi.renderers })[ui.page] || renderOverview;
   if (ui.page === 'devices') { void renderDevices(); }
   else {
     MAIN.innerHTML = renderer();
     extras.mountSlots();
+    xiaozhi.mountSlots();
     if (ui.page === 'settings') void loadInstallDevices();
   }
   $('#breadcrumbCurrent').textContent = pages[ui.page]?.title || 'Overview';
@@ -1496,6 +1499,7 @@ function showInstallRequestBanner(request) {
 window.addEventListener('apex-installed', () => { void finishInstallRequest(); });
 
 const extras = initExtras({ ui, MAIN, api, escapeHtml, svgIcon, notifyToast, askConfirm, formatDate, formatRelative, pageHead, setPage, state, refreshWorkspace, showModal, sendChat });
+const xiaozhi = initXiaozhi({ ui, MAIN, api, escapeHtml, notifyToast, askConfirm, formatRelative, pageHead });
 
 warmVoices(() => { if (ui.page === 'settings' && !document.querySelector('.ap-select.open')) renderCurrentPage(); });
 boot();

@@ -15,6 +15,9 @@ export function initVoicelink(ctx) {
     const status = `<section class="panel xz-status"><div class="panel-head"><div><h2 class="panel-title">Connection</h2><span class="panel-meta">APEX → VOICE DEVICE MCP ENDPOINT</span></div><span class="connection-state ${cls}">${label}</span></div>
       <dl class="xz-facts"><div><dt>Endpoint</dt><dd>${s.endpoint ? esc(s.endpoint) : 'Not set yet'}</dd></div><div><dt>Connected since</dt><dd>${when(s.since)}</dd></div><div><dt>Last message</dt><dd>${when(s.lastSeenAt)}</dd></div>${s.error ? `<div><dt>Last problem</dt><dd class="xz-error">${esc(s.error)}</dd></div>` : ''}</dl>
       <div class="button-row xz-actions"><button class="button small" data-xz="reconnect" ${s.configured ? '' : 'disabled'}>Reconnect</button><button class="button small" data-xz="disconnect" ${s.configured ? '' : 'disabled'}>Disconnect</button><button class="button small" data-xz="forget" ${s.source === 'page' ? '' : 'disabled'}>Remove saved address</button></div></section>`;
+    const note = s.hosted && s.configured && !s.envSet
+      ? '<section class="panel"><p class="xz-error xz-live-msg"><b>Important when hosted online:</b> the address you pasted here is kept on the server\'s temporary disk and is erased whenever the server restarts or is redeployed. Add it once as the environment variable <b>APEX_VOICE_ENDPOINT</b> in your hosting dashboard so it always reconnects by itself.</p></section>'
+      : '';
     const metrics = `<section class="xz-metrics" aria-label="Voice device metrics">${[['Calls', m.calls ?? 0], ['Last 24 h', m.callsLast24h ?? 0], ['Errors', m.errors ?? 0], ['Average reply', `${m.avgMs ?? 0} ms`], ['Slowest 5%', `${m.p95Ms ?? 0} ms`]].map(([k, v]) => `<div><b>${esc(String(v))}</b><span>${k}</span></div>`).join('')}</section>`;
     const tools = `<section class="panel"><div class="panel-head"><div><h2 class="panel-title">Tools your device can use</h2><span class="panel-meta">${(s.tools || []).length} TOOLS</span></div></div><div class="xz-chips">${(s.tools || []).map((name) => `<span>${esc(name)}</span>`).join('')}</div></section>`;
     const rows = xz.events.length ? xz.events.map((e) => {
@@ -23,7 +26,7 @@ export function initVoicelink(ctx) {
       return `<li class="xz-row"><span class="xz-kind">LINK</span><div><p>${esc(e.text || '')}</p></div><time>${when(e.at)}</time></li>`;
     }).join('') : '<li class="xz-empty">Nothing yet. Once your voice device asks APEX for something, it shows up here.</li>';
     const log = `<section class="panel"><div class="panel-head"><div><h2 class="panel-title">Conversations and calls</h2><span class="panel-meta">NEWEST FIRST</span></div><button class="button small" data-xz="clear">Clear</button></div><ul class="xz-log">${rows}</ul></section>`;
-    return `${status}${metrics}${tools}${log}`;
+    return `${status}${note}${metrics}${tools}${log}`;
   }
 
   function page() {

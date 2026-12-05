@@ -138,6 +138,8 @@ let socket = null;
 let retryTimer = null;
 let pingTimer = null;
 let lastPong = 0;
+let pongSeen = false; // only treat silence as a dead link if this server has ever answered a ping
+let keepTimer = null;
 let generation = 0; // every connect / disconnect bumps it so stale callbacks are ignored
 let running = false;
 
@@ -157,17 +159,17 @@ async function connectOnce(id) {
     const handle = await openWebSocket(endpoint, {
       handlers: {
         onMessage: (text) => { link.lastSeenAt = new Date().toISOString(); lastPong = Date.now(); void onText(id, text); },
-        onPong: () => { lastPong = Date.now(); link.lastSeenAt = new Date().toISOString(); },
+        onPong: () => { pongSeen = true; lastPong = Date.now(); link.lastSeenAt = new Date().toISOString(); },
         onClose: (reason) => { if (id === generation) onLost(id, reason); },
       },
     });
     if (id !== generation) { handle.terminate(); return; }
     socket = handle;
-    link.state = 'connected'; link.error = ''; link.since = new Date().toISOString(); link.attempt = 0; link.connectedCount += 1; lastPong = Date.now();
+    link.state = 'connected'; link.error = ''; link.since = new Date().toISOString(); link.attempt = 0; link.connectedCount += 1; lastPong = Date.now(); pongSeen = false;
     void recordEvent({ kind: 'connection', text: 'Connected to the XiaoZhi MCP endpoint.' }).catch(() => {});
     clearInterval(pingTimer);
     pingTimer = setInterval(() => {
-      if (Date.now() - lastPong > 90000) { socket?.terminate(); return; } // nothing heard for 90 s: the link is dead
+      if (pongSeen && Date.now() - lastPong > 90000) { socket?.terminate(); return; } // answered pings before, now silent for 90 s: the link is dead
       try { socket?.ping(); } catch { /* the close handler reconnects */ }
     }, 30000);
     pingTimer.unref?.();
@@ -198,6 +200,19 @@ async function onText(id, text) {
   try { socket.send(JSON.stringify(batch ? answers : answers[0])); } catch { /* the close handler reconnects */ }
 }
 
+// A free Render instance falls asleep after ~15 minutes without a web request, which cuts the outgoing link to the voice
+// device. While an address is saved, APEX asks for its own public page every 8 minutes so the instance stays awake.
+const publicUrl = () => String(process.env.APEX_PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || '').trim().replace(/\/$/, '');
+export function startKeepAlive() {
+  clearInterval(keepTimer); keepTimer = null;
+  if (!config.hosted || !publicUrl() || process.env.APEX_KEEP_AWAKE === 'false') return false;
+  keepTimer = setInterval(() => {
+    if (!currentEndpoint()) return;
+    fetch(`${publicUrl()}/healthz`, { signal: AbortSignal.timeout(15000), headers: { 'User-Agent': 'APEX-Studio-keepalive' } }).then(() => { link.keptAwakeAt = new Date().toISOString(); }).catch(() => {});
+  }, 8 * 60 * 1000);
+  keepTimer.unref?.();
+  return true;
+}
 export function startXiaozhi() {
   stopTimers(); generation += 1; socket?.terminate(); socket = null;
   if (!currentEndpoint()) { running = false; link.state = 'off'; link.error = ''; link.since = null; return xiaozhiStatus(); }
@@ -217,7 +232,7 @@ export function xiaozhiStatus() {
     configured: Boolean(endpoint), source: readState().xzEndpoint ? 'page' : (config.xiaozhiEndpoint ? 'env' : ''),
     endpoint: endpoint ? maskEndpoint(endpoint) : '', state: endpoint ? link.state : 'off', connected: link.state === 'connected',
     error: link.error, since: link.since, lastSeenAt: link.lastSeenAt, attempt: link.attempt, connectedCount: link.connectedCount,
-    tools: xiaozhiTools().map((tool) => tool.name), ingest: Boolean(config.xiaozhiIngestToken), metrics: xiaozhiMetrics(),
+    hosted: Boolean(config.hosted), envSet: Boolean(config.xiaozhiEndpoint), keepAwake: Boolean(keepTimer), keptAwakeAt: link.keptAwakeAt || null, tools: xiaozhiTools().map((tool) => tool.name), ingest: Boolean(config.xiaozhiIngestToken), metrics: xiaozhiMetrics(),
   };
 }
 

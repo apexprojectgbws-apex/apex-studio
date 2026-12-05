@@ -28,6 +28,8 @@ services:
         sync: false          # e.g. centralindia (only with AZURE_SPEECH_KEY)
       - key: ELEVENLABS_API_KEY
         sync: false          # alternative: free account, small monthly allowance
+      - key: APEX_VOICE_ENDPOINT
+        sync: false          # the voice device's MCP endpoint (wss://...), so it reconnects after every restart
       - key: APEX_ACCESS_USER
         value: apex
       - key: GROQ_MODEL

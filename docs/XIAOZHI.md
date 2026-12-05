@@ -38,3 +38,9 @@ They appear under *Conversations and calls*.
 * *The endpoint refused the connection (check the token)* : copy the address again from the console.
 * *The endpoint address could not be found* : check the internet connection of the computer running APEX.
 * Connected but the device ignores APEX : in the console, make sure the agent's MCP endpoint is enabled and say the request clearly ("use APEX ...").
+
+## Running online (Render) - read this
+
+1. In the Render dashboard open your service, then **Environment**, and add `APEX_VOICE_ENDPOINT` = your `wss://...?token=...` address (the same value as `APEX_XIAOZHI_MCP_ENDPOINT`). Save; Render redeploys. An address pasted only on the Voice device page lives on Render's temporary disk and is erased on every restart or redeploy.
+2. A free Render instance sleeps after about 15 minutes without visitors and that cuts the link. Version 1.9.2 asks for its own `/healthz` page every 8 minutes to stay awake (uses `RENDER_EXTERNAL_URL`, which Render sets; override with `APEX_PUBLIC_URL`; disable with `APEX_KEEP_AWAKE=false`). For extra safety add a free UptimeRobot monitor on `https://YOUR-APP.onrender.com/healthz` every 5 minutes.
+3. A new address in the voice console replaces the old one; an old address answers HTTP 400/404 or "refused". Copy the new one again.

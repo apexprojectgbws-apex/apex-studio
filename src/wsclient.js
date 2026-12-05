@@ -102,6 +102,7 @@ export function openWebSocket(urlString, { headers = {}, timeoutMs = 10000, hand
     const connectOptions = { host: url.hostname.replace(/^\[|\]$/g, ''), port };
     socket = secure ? tls.connect({ ...connectOptions, servername: net.isIP(url.hostname) ? undefined : url.hostname }) : net.connect(connectOptions);
     socket.setNoDelay(true);
+    socket.setKeepAlive(true, 30000);
     const api = {
       send(text) { if (closed) throw new Error('not connected'); socket.write(encodeFrame(OP.TEXT, Buffer.from(String(text), 'utf8'))); },
       ping() { if (!closed) socket.write(encodeFrame(OP.PING, Buffer.alloc(0))); },
@@ -126,7 +127,7 @@ export function openWebSocket(urlString, { headers = {}, timeoutMs = 10000, hand
           const head = handshake.subarray(0, end).toString('latin1').split('\r\n');
           const status = /^HTTP\/1\.[01] (\d{3})/.exec(head[0] || '')?.[1];
           const fields = Object.fromEntries(head.slice(1).map((line) => { const at = line.indexOf(':'); return [line.slice(0, at).trim().toLowerCase(), line.slice(at + 1).trim()]; }));
-          if (status !== '101') { finish(new Error(status === '401' || status === '403' ? 'The endpoint refused the connection (check the token).' : `The server answered HTTP ${status || '?'} instead of opening a WebSocket.`)); return; }
+          if (status !== '101') { finish(new Error(status === '401' || status === '403' ? 'The endpoint refused the connection (check the token).' : (status === '404' || status === '400' ? 'The address was not accepted (HTTP ' + status + '). Copy a fresh MCP endpoint from the console; an old one stops working when a new one is made.' : `The server answered HTTP ${status || '?'} instead of opening a WebSocket.`))); return; }
           const expected = crypto.createHash('sha1').update(key + GUID).digest('base64');
           if (fields['sec-websocket-accept'] !== expected) { finish(new Error('The server did not complete the WebSocket handshake correctly.')); return; }
           parser = new FrameParser({

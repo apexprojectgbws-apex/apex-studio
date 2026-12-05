@@ -188,6 +188,24 @@ await test('the token and log are not sent to the browser with the workspace', a
   assert.ok(!shown.includes('good-token-12345') && !shown.includes('xzLog'));
 });
 
+await test('keep-awake only runs when hosted with a public address; hosted status flags', async () => {
+  const { config } = await import('../src/config.js');
+  const was = { hosted: config.hosted, url: process.env.RENDER_EXTERNAL_URL };
+  config.hosted = false; delete process.env.RENDER_EXTERNAL_URL;
+  assert.equal(xz.startKeepAlive(), false);
+  config.hosted = true;
+  assert.equal(xz.startKeepAlive(), false, 'no public address, nothing to ping');
+  process.env.RENDER_EXTERNAL_URL = 'https://example.onrender.com';
+  assert.equal(xz.startKeepAlive(), true);
+  assert.equal(xz.xiaozhiStatus().keepAwake, true);
+  assert.equal(xz.xiaozhiStatus().hosted, true);
+  process.env.APEX_KEEP_AWAKE = 'false';
+  assert.equal(xz.startKeepAlive(), false);
+  delete process.env.APEX_KEEP_AWAKE;
+  config.hosted = was.hosted; if (was.url) process.env.RENDER_EXTERNAL_URL = was.url; else delete process.env.RENDER_EXTERNAL_URL;
+  xz.startKeepAlive();
+});
+
 mock.close();
 console.log(`\n${passed} passed, ${failed} failed`);
 fs.rmSync(tmpDir, { recursive: true, force: true });

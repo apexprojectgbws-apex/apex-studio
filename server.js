@@ -11,7 +11,7 @@ import { synthesize, ttsStatus } from './src/tts.js';
 import { handleAuthed } from './src/extras.js';
 import { handleMcpRequest } from './src/mcp.js';
 import { diagnoseSearch } from './src/web.js';
-import { handleXiaozhiApi, handleIngest, startXiaozhi } from './src/xiaozhi.js';
+import { handleXiaozhiApi, handleIngest, startXiaozhi, startKeepAlive } from './src/xiaozhi.js';
 
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const APP_VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version || '1.4.12'; } catch { return '1.4.12'; } })();
@@ -539,11 +539,13 @@ server.listen(config.port, config.host, () => {
   console.log(`  Voice replies: ${!tts.enabled ? 'off (APEX_TTS=false)' : tts.ready ? `${tts.engine} cloud voice (${tts.voice} + ${tts.hindiVoice}), the phone or browser voice if it fails` : 'the phone or browser voice (instant, nothing to install)'}`);
   console.log(`  MCP tools: http://${config.host === '0.0.0.0' ? 'localhost' : config.host}:${config.port}/mcp (${config.mcpToken ? 'token required' : 'this computer only'})`);
   const xz = startXiaozhi();
-  console.log(`  XiaoZhi: ${xz.configured ? 'connecting to your MCP endpoint (see the XiaoZhi page)' : 'not set up (paste the MCP endpoint on the XiaoZhi page, or set APEX_XIAOZHI_MCP_ENDPOINT)'}`);
+  const awake = startKeepAlive();
+  console.log(`  Voice device: ${xz.configured ? 'connecting to your MCP endpoint (see the Voice device page)' : 'not set up (paste the MCP endpoint on the Voice device page, or set APEX_VOICE_ENDPOINT)'}${awake ? '; keeping this server awake' : ''}`);
   console.log('  Stop the server with Ctrl+C in this terminal.\n');
 });
 
 setInterval(() => { void checkDueReminders(); }, 15000).unref();
 
+process.on('SIGTERM', () => { server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 3000).unref(); });
 process.on('SIGINT', () => { console.log('\nAPEX Studio stopped.'); server.close(() => process.exit(0)); });
 process.on('SIGTERM', () => { server.close(() => process.exit(0)); });

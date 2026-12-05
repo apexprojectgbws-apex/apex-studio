@@ -6,6 +6,8 @@ This is a working **first software milestone**, not a claim that the ESP32 voice
 
 ## What works in this version
 
+**New in 1.9.1:** the device page is now called **Voice device** (no brand names in the web app); weather works for any city ("Gaya Bihar" too) and is answered directly without using AI allowance; far fewer tokens per request (only the needed tools are sent) and optional free backup AI providers (`GEMINI_API_KEY`, `CEREBRAS_API_KEY`, `OPENROUTER_API_KEY`) that take over when Groq's free allowance is used up. See `docs/ALLOWANCE.md`.
+
 **New in 1.9.0:** XiaoZhi is back, rebuilt for the xiaozhi.me cloud console. APEX connects out to your agent's MCP endpoint and gives it tools (tasks, reminders, notes, memory, weather, search, time, calculator, `apex_ask`). New **XiaoZhi** page with status, metrics and call history; `docs/XIAOZHI.md` has the steps.
 
 **New in 1.8.9:** faster answers: search engines are no longer waited for one by one (the first good result plus a 0.7 s grace is enough, 4.5 s hard cap), side sources are capped at 3.5 s, page excerpts at 1.5 s and the whole pre-answer search at 7 s.

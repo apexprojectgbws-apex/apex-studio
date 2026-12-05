@@ -225,31 +225,31 @@ export function xiaozhiStatus() {
 export async function handleXiaozhiApi(request, response, url, h) {
   const { pathname } = url;
   const method = request.method || 'GET';
-  if (!pathname.startsWith('/api/xiaozhi')) return false;
+  if (!pathname.startsWith('/api/voicelink')) return false;
   const send = (status, data) => { h.sendJson(response, status, data); return true; };
-  if (method === 'GET' && pathname === '/api/xiaozhi/status') return send(200, xiaozhiStatus());
-  if (method === 'GET' && pathname === '/api/xiaozhi/events') {
+  if (method === 'GET' && pathname === '/api/voicelink/status') return send(200, xiaozhiStatus());
+  if (method === 'GET' && pathname === '/api/voicelink/events') {
     const limit = Math.min(200, Math.max(1, Number.parseInt(url.searchParams.get('limit') || '60', 10) || 60));
     const kind = url.searchParams.get('kind');
     const list = (readState().xzLog || []).filter((item) => !kind || item.kind === kind).slice(0, limit);
     return send(200, { events: list });
   }
-  if (method === 'PUT' && pathname === '/api/xiaozhi/endpoint') {
+  if (method === 'PUT' && pathname === '/api/voicelink/endpoint') {
     const body = await h.readJson(request);
     const checked = validateEndpoint(body?.endpoint);
     if (!checked.ok) return send(400, { error: checked.error });
     await updateState((draft) => { draft.xzEndpoint = checked.endpoint; });
     return send(200, startXiaozhi());
   }
-  if (method === 'DELETE' && pathname === '/api/xiaozhi/endpoint') {
+  if (method === 'DELETE' && pathname === '/api/voicelink/endpoint') {
     await updateState((draft) => { delete draft.xzEndpoint; });
     return send(200, config.xiaozhiEndpoint ? startXiaozhi() : stopXiaozhi());
   }
-  if (method === 'POST' && pathname === '/api/xiaozhi/reconnect') return send(200, startXiaozhi());
-  if (method === 'POST' && pathname === '/api/xiaozhi/disconnect') return send(200, stopXiaozhi());
-  if (method === 'DELETE' && pathname === '/api/xiaozhi/events') { await updateState((draft) => { draft.xzLog = []; }); return send(200, { success: true }); }
+  if (method === 'POST' && pathname === '/api/voicelink/reconnect') return send(200, startXiaozhi());
+  if (method === 'POST' && pathname === '/api/voicelink/disconnect') return send(200, stopXiaozhi());
+  if (method === 'DELETE' && pathname === '/api/voicelink/events') { await updateState((draft) => { draft.xzLog = []; }); return send(200, { success: true }); }
   // Try a tool the way XiaoZhi would, without needing the device: { "name": "get_current_time", "arguments": {} }
-  if (method === 'POST' && pathname === '/api/xiaozhi/test') {
+  if (method === 'POST' && pathname === '/api/voicelink/test') {
     const body = await h.readJson(request);
     const answer = await handleXiaozhiMessage({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: String(body?.name || 'get_current_time'), arguments: body?.arguments || {} } });
     return send(200, answer);

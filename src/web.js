@@ -850,6 +850,7 @@ async function geocode(name, count = 5) {
   if (hints.length) {
     const matching = list.filter((place) => hints.some((hint) => [place.country, place.country_code, place.admin1, place.admin2].some((value) => value && String(value).toLowerCase() === hint)));
     if (matching.length) list = matching;
+    list.hinted = matching.length > 0;
   }
   const places = list.filter((place) => Number.isFinite(place.latitude) && Number.isFinite(place.longitude)).map((place) => ({
     label: uniqueLabel([place.name, place.admin1, place.country]),
@@ -859,6 +860,29 @@ async function geocode(name, count = 5) {
   }));
   cacheSet(key, places, 60 * 60 * 1000);
   return places;
+}
+
+// "Gaya Bihar", "weather of Gaya Bihar India" or a whole sentence from the AI: the place name is found by trying the words in turn.
+// Words such as "weather" or "of" are ignored, and the other words (Bihar, India) are used to pick the right city.
+const GEO_FILLER = /^(?:i|i'd|id|i'm|im|like|to|know|the|a|an|weather|forecast|temperature|temp|of|in|at|for|near|tell|me|can|you|could|would|please|what|whats|what's|is|how|hows|how's|today|tonight|tomorrow|now|right|current|currently|city|town|village|district|state|country|report|about|give|show|get|check|say|hello|hey|hi|apex|ka|ki|ke|mein|me|batao|bataiye)$/i;
+async function geocodeLoose(name, count = 5) {
+  const direct = await geocode(name, count);
+  if (direct.length) return direct;
+  const tokens = String(name || '').replace(/[,.;:!?()"]/g, ' ').split(/\s+/).filter(Boolean).filter((word) => !GEO_FILLER.test(word));
+  const n = tokens.length;
+  if (!n) return [];
+  const attempts = [];
+  for (let len = Math.min(3, n); len >= 1; len -= 1) {
+    for (let i = 0; i + len <= n; i += 1) attempts.push([tokens.slice(i, i + len).join(' '), [...tokens.slice(0, i), ...tokens.slice(i + len)]]);
+  }
+  let backup = [];
+  for (const [head, hints] of attempts.slice(0, 8)) {
+    const list = await geocode([head, ...hints].join(', '), count);
+    if (!list.length) continue;
+    if (!hints.length || list.hinted) return list;
+    if (!backup.length) backup = list;
+  }
+  return backup;
 }
 
 // Approximate location from this computer's internet address. Only meaningful when APEX runs on the same
@@ -908,7 +932,7 @@ export async function getMyLocation() {
 export async function findPlace({ query } = {}) {
   const q = clip(query, 100);
   if (!q) throw new WebError('Tell me which place to look up.');
-  const places = await geocode(q, 5);
+  const places = await geocodeLoose(q, 5);
   if (!places.length) throw new WebError(`I couldn't find a place called "${q}". Try the city name with its country.`);
   return { query: q, places: places.map(({ label, region, country, latitude, longitude, timezone, population }) => ({ name: label, region, country, latitude, longitude, timezone, population })) };
 }
@@ -928,7 +952,7 @@ export async function getWeather({ location } = {}) {
   let place;
   if (!asked || SELF_LOCATION.test(asked)) place = await homeLocation();
   else {
-    const found = await geocode(asked, 5);
+    const found = await geocodeLoose(asked, 5);
     if (!found.length) throw new WebError(`I couldn't find a place called "${asked}". Try the city name with its country.`);
     place = found[0];
   }
@@ -993,8 +1017,10 @@ export function detectLiveRequest(rawText) {
   const text = String(rawText || '').trim().replace(/[?!.\s]+$/, '');
   if (!text || text.length > 200) return null;
   if (/\b(task|remind|reminder|note|notes|memory|remember)\b/i.test(text)) return null;
-  if (/\b(weather|forecast|temperature)\b/i.test(text)) {
-    const place = /\b(?:in|at|for|of|near)\s+(?!(?:the|today|tonight|tomorrow|now)\b)([A-Za-z][A-Za-z .'-]{1,60}?)(?:\s+(?:today|tonight|tomorrow|now|right now|this\s+(?:week|weekend|morning|evening|afternoon)))?$/i.exec(text);
+  if (/\b(weather|forecast|temperature|mausam)\b|मौसम/i.test(text)) {
+    const hindi = /^(.{2,60}?)\s+(?:ka|ki|ke)\s+(?:mausam|weather|temperature)\b/i.exec(text);
+    if (hindi) return { type: 'weather', location: hindi[1].replace(/^(?:aaj|abhi|apex|hey|ok)\s+/i, '').trim() };
+    const place = /\b(?:in|at|for|of|near)\s+(?!(?:the|today|tonight|tomorrow|now)\b)([A-Za-z][A-Za-z .,'-]{1,80}?)(?:\s+(?:today|tonight|tomorrow|now|right now|this\s+(?:week|weekend|morning|evening|afternoon)))?$/i.exec(text);
     return { type: 'weather', location: place ? place[1].trim() : '' };
   }
   if (/\b(news|headlines)\b/i.test(text)) {

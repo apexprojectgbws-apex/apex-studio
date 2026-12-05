@@ -514,7 +514,7 @@ await test('assistant: demo mode (no AI key) answers weather and news by itself'
   config.apiKey = '';
   try {
     const weather = await assistant.chat({ messages: [{ role: 'user', content: "What's the weather in Delhi today?" }], settings: {} });
-    assert.equal(weather.mode, 'demo');
+    assert.equal(weather.mode, 'local', 'weather is answered directly, with or without an AI key');
     assert.deepEqual(weather.toolsUsed, ['get_weather']);
     assert.match(weather.text, /Weather in Delhi, NCT, India: Overcast/);
     const news = await assistant.chat({ messages: [{ role: 'user', content: 'Tell the recent news about Nvidia' }], settings: {} });

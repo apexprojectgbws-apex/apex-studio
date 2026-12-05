@@ -1,8 +1,9 @@
 import { config } from './config.js';
 import { groqFetch } from './groqKeys.js';
+import { fallbackComplete, fallbackProviders } from './fallbackllm.js';
 import { logActivity, readState, updateState } from './store.js';
 import { TOOL_DEFINITIONS, executeTool, parseDemoCommand, executeDemoCommand } from './tools.js';
-import { detectLiveRequest, runLiveRequest, needsLiveGrounding, groundingSearch, webSearch, formatSearchText } from './web.js';
+import { detectLiveRequest, runLiveRequest, needsLiveGrounding, groundingSearch, webSearch, formatSearchText, getWeather, formatWeatherText } from './web.js';
 import { detectVoiceCommand, voiceCommandReply } from './voicecmd.js';
 
 const SYSTEM_INSTRUCTIONS = `You are APEX, a friendly AI voice-and-chat assistant. Talk to the user the way a warm, curious friend would: natural and conversational, not like a help desk or a form. Reply to what they actually said, chat back, share a thought, and ask a short follow-up question when it helps. Match their mood and their language. Keep answers short and spoken-style unless the user asks for depth. Do NOT steer conversations towards a science exhibition and do not offer exhibition help; never describe yourself as an exhibition assistant. Only talk about the exhibition or the project if the user brings it up first. If asked who you are, say you are APEX, an AI assistant built by a student team.
@@ -46,6 +47,25 @@ const GROQ_TOOLS = TOOL_DEFINITIONS.map(({ name, description, parameters }) => (
   type: 'function',
   function: { name, description, parameters },
 }));
+
+// Every tool definition costs tokens, and the free Groq plan allows only about 8,000 tokens a minute. So only the tools the
+// conversation could need are sent; a plain chat sends none.
+const TOOL_GROUPS = [
+  [/\b(?:tasks?|to-?do|due|pending|checklist|work items?|kaam)\b|टास्क|काम/i, ['create_task', 'list_tasks', 'update_task_status']],
+  [/\b(?:remind\w*|alarm|schedule|appointment|meeting|nudge|deadline)\b|याद दिला|रिमाइंडर/i, ['create_reminder', 'list_reminders', 'complete_reminder', 'get_current_time']],
+  [/\b(?:notes?|write down|jot|document)\b|नोट/i, ['create_note', 'search_notes']],
+  [/\b(?:remember|memory|memories|forget|my name|i (?:like|love|prefer|am|live)|favou?rite)\b|याद रख|भूल/i, ['save_memory', 'list_memories', 'forget_memory']],
+  [/\b(?:search\w*|news|headlines?|latest|find\w*|lookup|look up|where|near|nearby|place|location|weather|forecast|temperature|price|score|google|internet|online|mausam)\b|मौसम|खबर|समाचार/i, ['web_search', 'get_weather', 'find_place', 'get_my_location']],
+  [/\b(?:time|date|what day|which day|clock|calculat\w*|plus|minus|times|divided|percent|percentage|square|root|sum|total)\b|\d\s*[-+*/x×÷%^]\s*\d|समय|तारीख/i, ['get_current_time', 'calculate']],
+  [/\b(?:play\w*|song|songs|music|gaana|gana|track|playlist|album)\b|गाना|संगीत/i, ['play_music']],
+  [/\b(?:devices?|esp32|hardware|connected)\b/i, ['list_devices']],
+];
+export function selectTools(messages) {
+  const text = (Array.isArray(messages) ? messages : []).filter((item) => item.role === 'user').slice(-2).map((item) => item.content).join(' \n ');
+  const names = new Set();
+  for (const [pattern, list] of TOOL_GROUPS) if (pattern.test(text)) list.forEach((name) => names.add(name));
+  return GROQ_TOOLS.filter((tool) => names.has(tool.function.name));
+}
 
 // Older replies like "I can't pull live news" would teach the model to refuse again, so they are left out of the history it sees.
 const LIVE_REFUSAL = /\b(?:can(?:'|’)?t|cannot|can not|not able to|unable to|don(?:'|’)?t have (?:access|the ability)|do not have (?:access|the ability))\b[^.]{0,80}\b(?:live|latest|real-?time|current|up-to-date|recent|internet|online|browse|search)\b[^.]{0,60}\b(?:news|weather|information|info|updates|data|location|internet|web|online|results)\b/i;
@@ -127,7 +147,28 @@ function publicError(message, error) {
   return `The Groq AI request failed: ${message.slice(0, 250)}`;
 }
 
-async function requestCompletion(messages, settings, signal, { useTools = true, toolChoice = 'auto', maxTokens = 1500, preferred } = {}) {
+// Groq first. When every Groq model is used up (or Groq cannot be reached), the free backup providers from .env are tried.
+async function requestCompletion(messages, settings, signal, options = {}) {
+  try { return await requestGroq(messages, settings, signal, options); }
+  catch (error) {
+    if (error.name === 'AbortError' || !fallbackProviders().length) throw error;
+    const worthTrying = error.limit || classifyError(error) === 'limit' || /fetch failed|ENOTFOUND|ECONNRESET|ETIMEDOUT|networkerror/i.test(String(error.message || ''));
+    if (!worthTrying) throw error;
+    try {
+      const tools = options.useTools === false ? [] : (options.tools || GROQ_TOOLS);
+      const result = await fallbackComplete({ messages, tools, toolChoice: options.toolChoice || 'auto', maxTokens: options.maxTokens || 1500, signal });
+      if (!announcedSwitch.has(result.model)) { announcedSwitch.add(result.model); console.warn(`  [APEX] Groq is limited, so APEX is using ${result.model} instead.`); }
+      return result;
+    } catch (backupError) {
+      if (backupError.name === 'AbortError') throw backupError;
+      // Keep the Groq error (it carries the wait time); the backup's own reason goes to the terminal.
+      console.warn(`  [APEX] Backup AI did not answer: ${String(backupError.message || backupError).slice(0, 160)}`);
+      throw error;
+    }
+  }
+}
+
+async function requestGroq(messages, settings, signal, { useTools = true, tools = GROQ_TOOLS, toolChoice = 'auto', maxTokens = 1500, preferred } = {}) {
   const selected = preferred || settings.model || config.model;
   const effort = ['low', 'medium', 'high'].includes(settings.reasoningEffort) ? settings.reasoningEffort : config.reasoningEffort;
   const chain = modelChain(selected);
@@ -148,7 +189,7 @@ async function requestCompletion(messages, settings, signal, { useTools = true, 
       body: JSON.stringify({
         model,
         messages,
-        ...(useTools ? { tools: GROQ_TOOLS, tool_choice: toolChoice } : {}),
+        ...(useTools && tools.length ? { tools, tool_choice: toolChoice } : {}),
         max_completion_tokens: maxTokens,
         ...(isGptOss(model) ? { reasoning_effort: effort } : {}),
       }),
@@ -235,6 +276,19 @@ function groundingMessage(found) {
   return `A live internet search for the user's last message ${reason}. You may say what you already know about this name or topic, but start by saying you could not confirm it online, keep it short, and never invent details (real name, age, numbers, dates). If you do not recognise it, say so and ask for the spelling or what they want to know. Speech-to-text can misspell names, so try the closest well-known match (for example "Techno Gamers" is probably "Techno Gamerz", an Indian gaming YouTuber).`;
 }
 
+// "Weather in Gaya, Bihar" / "Gaya Bihar ka mausam" -> the answer without asking the AI. Questions without a place (and no known home
+// location) are left to the AI, which asks the user which city they mean; so are places that cannot be found.
+async function answerWeather(text, settings) {
+  const live = detectLiveRequest(text);
+  if (!live || live.type !== 'weather') return null;
+  if (!live.location && config.hosted && !config.defaultLocation) return null;
+  try {
+    const report = await getWeather({ location: live.location });
+    logActivity('chat', `Weather answered directly: ${report.location}`);
+    return { text: formatWeatherText(report), mode: 'local', toolsUsed: ['get_weather'], settings: { model: settings.model || config.model }, voiceGender: readState().settings.voiceGender };
+  } catch { return null; }
+}
+
 export async function chat({ messages, settings = {}, voice = false, language = '' }) {
   const limits = voice ? HISTORY_LIMITS.voice : HISTORY_LIMITS.text;
   const cleaned = (Array.isArray(messages) ? messages : []).slice(-limits.messages).map((message) => ({
@@ -245,6 +299,10 @@ export async function chat({ messages, settings = {}, voice = false, language = 
 
   const voiceChange = await handleVoiceCommand(cleaned.at(-1).content, settings);
   if (voiceChange) return voiceChange;
+
+  // Weather questions are answered straight from the weather service: instant, correct, and no AI allowance is used.
+  const weather = await answerWeather(cleaned.at(-1).content, settings);
+  if (weather) return weather;
 
   if (!config.apiKey) {
     if (!config.demoMode) throw new Error('No Groq API key is configured. Add GROQ_API_KEY to .env, then restart APEX Studio.');
@@ -267,6 +325,7 @@ export async function chat({ messages, settings = {}, voice = false, language = 
   const timer = setTimeout(() => controller.abort(), config.requestTimeoutMs);
   try {
     const conversation = [{ role: 'system', content: systemInstructions(voice, readState().settings.voiceGender, language) }, ...cleaned];
+    const toolSet = selectTools(cleaned);
     const toolsUsed = [];
     // Questions about real people, office holders and "current / latest" things are searched on the server FIRST, so the model
     // can never answer them from its old memory without looking.
@@ -284,7 +343,7 @@ export async function chat({ messages, settings = {}, voice = false, language = 
     // On the last round tool_choice is set to "none" so the model has to write its answer.
     const maxRounds = 4;
     for (let round = 0; round < maxRounds; round += 1) {
-      const result = await requestCompletion(conversation, settings, controller.signal, { toolChoice: round < maxRounds - 1 ? 'auto' : 'none', maxTokens: voice ? 900 : 1500 });
+      const result = await requestCompletion(conversation, settings, controller.signal, { tools: toolSet, useTools: toolSet.length > 0, toolChoice: round < maxRounds - 1 ? 'auto' : 'none', maxTokens: voice ? 900 : 1500 });
       const assistantMessage = result.message;
       usedModel = result.model;
       const calls = Array.isArray(assistantMessage.tool_calls) ? assistantMessage.tool_calls : [];

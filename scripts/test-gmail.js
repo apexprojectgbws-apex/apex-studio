@@ -175,15 +175,15 @@ await test('callback on an online host shows the refresh token once, to be saved
   } finally { config.hosted = false; await connectGmail(); }
 });
 
-await test('draft then confirm: nothing is sent in the same turn; sent in a later turn exactly once', async () => {
+await test('draft then yes: nothing is sent while drafting; "yes" sends exactly that draft, once', async () => {
   handler = (url) => (url.endsWith('/messages/send') ? json({ id: 'msg-1', threadId: 't1' }) : json({}, 404));
   const draft = await executeTool('draft_email', { to: 'amit', subject: 'Demo at 5', body: 'Hi Amit, the demo starts at 5 pm.' }, { turnId: 'turn-1' });
-  assert.equal(draft.status, 'waiting_for_the_user_to_confirm');
+  assert.equal(draft.status, 'draft_saved_not_sent');
   assert.deepEqual(draft.to, ['amit@example.com']);
-  await assert.rejects(() => executeTool('confirm_send_email', {}, { turnId: 'turn-1' }), /has not confirmed/);
-  assert.equal(sentRequests().length, 0, 'no email may leave in the draft turn');
-  const sent = await executeTool('confirm_send_email', {}, { turnId: 'turn-2' });
-  assert.equal(sent.success, true);
+  assert.equal(sentRequests().length, 0, 'no email may leave while drafting');
+  const done = await gmail.answerPendingEmail('yes');
+  assert.equal(done.sent, true);
+  assert.match(done.text, /Sent to amit@example\.com/);
   assert.equal(sentRequests().length, 1);
   const request = sentRequests()[0];
   assert.equal(request.init.headers.Authorization, 'Bearer at-1');
@@ -191,61 +191,85 @@ await test('draft then confirm: nothing is sent in the same turn; sent in a late
   assert.equal(m.headers.to, 'amit@example.com');
   assert.equal(m.headers.subject, 'Demo at 5');
   assert.equal(m.body, 'Hi Amit, the demo starts at 5 pm.');
-  await assert.rejects(() => executeTool('confirm_send_email', {}, { turnId: 'turn-3' }), /no email waiting/);
+  assert.equal(await gmail.answerPendingEmail('yes'), null, 'a second yes finds nothing to send');
   assert.equal(sentRequests().length, 1, 'never twice');
 });
 
-await test('cancel throws the draft away; a new draft replaces an older one', async () => {
-  await executeTool('draft_email', { to: 'a@example.com', subject: 'One', body: 'first' }, { turnId: 'a' });
-  await executeTool('cancel_email', {}, { turnId: 'b' });
-  await assert.rejects(() => executeTool('confirm_send_email', {}, { turnId: 'c' }), /no email waiting/);
-  await executeTool('draft_email', { to: 'a@example.com', subject: 'One', body: 'first' }, { turnId: 'a' });
-  await executeTool('draft_email', { to: 'b@example.com', subject: 'Two', body: 'second' }, { turnId: 'a' });
+await test('a no, a change request or anything else throws the draft away, so an old draft can never be sent later', async () => {
   handler = (url) => (url.endsWith('/messages/send') ? json({ id: 'm' }) : json({}, 404));
-  await executeTool('confirm_send_email', {}, { turnId: 'z' });
-  assert.equal(decodeRaw(JSON.parse(sentRequests()[0].body).raw).headers.subject, 'Two');
+  const draft = (subject = 'Old') => executeTool('draft_email', { to: 'a@example.com', subject, body: 'old text' }, { turnId: 'x' });
+  await draft();
+  const no = await gmail.answerPendingEmail('No.');
+  assert.equal(no.cancelled, true);
+  assert.equal(await gmail.answerPendingEmail('yes'), null);
+  for (const reply of ['make it more emotional', 'yes but make it shorter', 'send it to bob@example.com instead', 'what is the weather today', 'no, change the subject', 'हाँ लेकिन छोटा करो']) {
+    await draft();
+    assert.equal(await gmail.answerPendingEmail(reply), null, `"${reply}" goes to the AI`);
+    assert.equal(gmail.hasPendingEmail(), false, `"${reply}" must discard the old draft`);
+    assert.equal(await gmail.answerPendingEmail('yes'), null, `old draft must not be sent after "${reply}"`);
+  }
+  assert.equal(sentRequests().length, 0, 'nothing was ever sent');
+  await draft('First'); await draft('Second');
+  await gmail.answerPendingEmail('yes');
+  assert.equal(sentRequests().length, 1);
+  assert.equal(decodeRaw(JSON.parse(sentRequests()[0].body).raw).headers.subject, 'Second', 'the newest draft replaces the older one');
+  // a draft that was never answered goes stale after 10 minutes
+  await draft('Stale');
+  const realNow = Date.now;
+  Date.now = () => realNow() + 11 * 60 * 1000;
+  try { assert.equal(await gmail.answerPendingEmail('yes'), null); } finally { Date.now = realNow; }
+  assert.equal(sentRequests().length, 1);
 });
 
-await test('safety: email tools refuse to run without a chat turn, and are hidden from MCP and the voice device', async () => {
-  for (const name of ['draft_email', 'confirm_send_email', 'cancel_email', 'save_contact', 'list_contacts']) {
+await test('yes / no reading: English, Hinglish and Hindi; questions, changes and addresses are not a yes', () => {
+  for (const yes of ['yes', 'Yes.', 'YES!', 'yeah', 'ok', 'Okay', 'send it now', 'send it', 'yes send it', 'Yes, please send it.', 'go ahead', 'sure', 'haan', 'bhej do', 'theek hai', 'हाँ', 'हां', 'हाँ भेज दो', 'जी', 'yes send it to him']) assert.equal(gmail.isAffirmative(yes), true, yes);
+  for (const no of ['no', 'no thanks', 'nope', 'cancel', 'wait', 'yes but make it shorter', 'change the subject', 'make it more emotional', 'send it to bob@example.com', 'what time is it', 'tell me a joke', 'yes?', 'can you send it?', 'nahi', 'नहीं', 'हाँ लेकिन छोटा', 'send it to amit and also tell him about the school trip tomorrow', '']) assert.equal(gmail.isAffirmative(no), false, no);
+  for (const c of ['no', 'No.', 'nope', 'cancel', "don't send it", 'do not send it', 'never mind', 'stop', 'no thanks', 'nahi', 'नहीं', 'नहीं भेजो', 'mat bhejo']) assert.equal(gmail.isCancelOnly(c), true, c);
+  for (const c of ['no make it shorter', 'yes', 'change it', 'no, send it to bob instead']) assert.equal(gmail.isCancelOnly(c), false, c);
+});
+
+await test('safety: email tools refuse to run without a chat turn, are hidden from MCP, and the AI has no tool that sends', async () => {
+  for (const name of ['draft_email', 'save_contact', 'list_contacts']) {
     await assert.rejects(() => executeTool(name, { to: 'a@b.com', subject: 's', body: 'b', name: 'n', email: 'a@b.com' }), /only be used from the APEX assistant chat/);
     assert.ok(TOOL_DEFINITIONS.find((t) => t.name === name)?.noMcp, `${name} must be marked noMcp`);
     assert.ok(!mcpTools().some((t) => t.name === name), `${name} must not be listed for MCP clients`);
+  }
+  for (const name of ['confirm_send_email', 'send_email', 'cancel_email']) {
+    assert.ok(!TOOL_DEFINITIONS.some((t) => t.name === name), `${name} must not exist as an AI tool`);
+    await assert.rejects(() => executeTool(name, {}, { turnId: 't' }), /Unknown tool/);
   }
   const answer = await handleMcpMessage({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'draft_email', arguments: { to: 'a@b.com', subject: 's', body: 'b' } } });
   assert.equal(answer.error?.code, -32602);
 });
 
-await test('Gmail errors become plain messages; an old access token is refreshed once', async () => {
-  const draftAndSend = async (turn) => { await executeTool('draft_email', { to: 'a@example.com', subject: 'S', body: 'B' }, { turnId: turn }); return executeTool('confirm_send_email', {}, { turnId: `${turn}-next` }); };
+await test('Gmail errors become plain messages and keep the draft; an old access token is refreshed once', async () => {
+  const draft = () => executeTool('draft_email', { to: 'a@example.com', subject: 'S', body: 'B' }, { turnId: 'e' });
   // 401 with the cached token -> new token from the refresh token -> success
   let sends = 0;
   handler = (url) => {
     if (url === 'https://oauth.test/token') return json({ access_token: 'at-2', expires_in: 3600 });
     sends += 1; return sends === 1 ? json({ error: { message: 'Invalid Credentials' } }, 401) : json({ id: 'ok' });
   };
-  await draftAndSend('r1');
-  const order = calls.map((c) => (c.url.includes('oauth') ? 'token' : 'send'));
-  assert.deepEqual(order, ['send', 'token', 'send']);
+  await draft();
+  assert.equal((await gmail.answerPendingEmail('yes')).sent, true);
+  assert.deepEqual(calls.map((c) => (c.url.includes('oauth') ? 'token' : 'send')), ['send', 'token', 'send']);
   assert.equal(sentRequests()[1].init.headers.Authorization, 'Bearer at-2');
   assert.equal(new URLSearchParams(calls[1].body).get('grant_type'), 'refresh_token');
-  // API turned off
-  handler = () => json({ error: { code: 403, message: 'Gmail API has not been used in project 123 before or it is disabled.', status: 'PERMISSION_DENIED' } }, 403);
-  await assert.rejects(() => draftAndSend('r2'), /not turned on.*Enable/);
-  // draft stays so the user can try again
-  handler = () => json({ error: { code: 403, message: 'Request had insufficient authentication scopes.' } }, 403);
-  await assert.rejects(() => executeTool('confirm_send_email', {}, { turnId: 'r3' }), /permission to send/);
-  handler = () => json({ error: { code: 429, message: 'Rate Limit Exceeded' } }, 429);
-  await assert.rejects(() => executeTool('confirm_send_email', {}, { turnId: 'r4' }), /sending limit/);
-  // expired / removed sign-in
-  const original = config.gmail.refreshToken;
-  handler = (url) => (url === 'https://oauth.test/token' ? json({ error: 'invalid_grant' }, 400) : json({ error: { message: 'x' } }, 401));
-  await assert.rejects(() => executeTool('confirm_send_email', {}, { turnId: 'r5' }), /expired or was removed.*Connect Gmail/);
-  assert.equal(config.gmail.refreshToken, original);
-  handler = () => { throw new TypeError('fetch failed'); };
-  await assert.rejects(() => executeTool('confirm_send_email', {}, { turnId: 'r6' }), /Could not reach/);
+  const fails = async (response, pattern) => {
+    handler = typeof response === 'function' ? response : () => response;
+    const out = await gmail.answerPendingEmail('yes');
+    assert.equal(out.sent, false); assert.match(out.text, pattern); assert.equal(gmail.hasPendingEmail(), true, 'the draft is kept so the user can say yes again');
+  };
+  await draft();
+  await fails(json({ error: { code: 403, message: 'Gmail API has not been used in project 123 before or it is disabled.', status: 'PERMISSION_DENIED' } }, 403), /not turned on.*Enable/);
+  await fails(json({ error: { code: 403, message: 'Request had insufficient authentication scopes.' } }, 403), /permission to send/);
+  await fails(json({ error: { code: 429, message: 'Rate Limit Exceeded' } }, 429), /sending limit/);
+  await fails((url) => (url === 'https://oauth.test/token' ? json({ error: 'invalid_grant' }, 400) : json({ error: { message: 'x' } }, 401)), /expired or was removed.*Connect Gmail/);
+  await fails(() => { throw new TypeError('fetch failed'); }, /Could not reach/);
+  // the problem is fixed: the same saved draft goes out on the next yes
+  handler = (url) => (url === 'https://oauth.test/token' ? json({ access_token: 'at-3', expires_in: 3600 }) : json({ id: 'finally' }));
+  assert.equal((await gmail.answerPendingEmail('yes')).sent, true);
   await connectGmail(); // fresh sign-in for the next tests
-  await executeTool('cancel_email', {}, { turnId: 'c' });
 });
 
 await test('test email goes to the connected address; custom address is validated', async () => {
@@ -276,45 +300,105 @@ await test('contacts: save, replace, list (with fixed ones from APEX_CONTACTS), 
   assert.deepEqual((await executeTool('list_contacts', {}, { turnId: 't' })).contacts.map((c) => c.name).sort(), ['Amit', 'Krish Kumar', 'Mifzal']);
 });
 
-await test('assistant: email tools are chosen for email messages (and for a bare "yes" while a draft waits)', async () => {
+await test('assistant: email tools are offered for "email", for "message Krish", for addresses and for follow-ups', () => {
   const names = (messages) => selectTools(messages).map((t) => t.function.name);
-  assert.ok(names([{ role: 'user', content: 'Send an email to Amit about the demo' }]).includes('draft_email'));
-  assert.ok(names([{ role: 'user', content: 'Gmail pe mail bhejo' }]).includes('draft_email'));
-  assert.ok(!names([{ role: 'user', content: 'What is the weather in Gaya?' }]).includes('draft_email'));
-  assert.ok(!names([{ role: 'user', content: 'yes' }]).includes('confirm_send_email'));
-  await executeTool('draft_email', { to: 'amit', subject: 'S', body: 'B' }, { turnId: 'p' });
-  assert.ok(names([{ role: 'user', content: 'yes' }]).includes('confirm_send_email'), 'a pending draft keeps the send tool available');
-  await executeTool('cancel_email', {}, { turnId: 'p' });
+  const wants = (text) => names([{ role: 'user', content: text }]).includes('draft_email');
+  for (const yes of ['Send an email to Amit about the demo', 'Gmail pe mail bhejo', 'अमित को ईमेल भेजो', 'send a message to Krish that he cannot come to school tomorrow', 'tell Amit the demo is at five', 'text krish I am late', 'write to bob@example.com hello', 'let Krish Kumar know I am late']) assert.equal(wants(yes), true, yes);
+  for (const no of ['What is the weather in Gaya?', 'tell me a joke', 'send me the latest news', 'write a poem about rain', 'play some music', 'what is 5 plus 5']) assert.equal(wants(no), false, no);
+  const followUp = [{ role: 'user', content: 'email amit that the demo is at five' }, { role: 'assistant', content: 'Drafted.\n\nDraft: this exact email\nSubject: Demo' }, { role: 'user', content: 'make it more emotional' }];
+  assert.ok(names(followUp).includes('draft_email'), 'a follow-up to a draft keeps the email tools');
+  for (const tool of selectTools([{ role: 'user', content: 'email amit' }])) assert.ok(!/confirm|cancel_email|send_email/.test(tool.function.name));
 });
 
-await test('assistant end to end: a model that drafts and confirms in ONE turn sends nothing; "yes" in the next turn sends', async () => {
+await test('assistant end to end: draft shown exactly, changes replace it, "yes" sends the newest draft without the AI', async () => {
   const plan = [];
   const toolCall = (name, args) => ({ role: 'assistant', content: null, tool_calls: [{ id: `c${Math.random()}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }] });
   const say = (content) => ({ role: 'assistant', content });
-  handler = (url, init) => {
+  const groqCalls = () => calls.filter((c) => c.url.includes('groq.com')).map((c) => JSON.parse(c.body));
+  handler = (url) => {
     if (url.includes('groq.com')) { const message = plan.shift(); return message ? json({ choices: [{ message }] }) : json({ error: { message: 'script ended' } }, 500); }
     if (url.endsWith('/messages/send')) return json({ id: 'sent-1' });
     return json({}, 404);
   };
-  // Turn 1: the (misbehaving) model drafts and immediately tries to confirm.
-  plan.push(toolCall('draft_email', { to: 'amit', subject: 'Demo', body: 'Demo at five.' }));
-  plan.push(toolCall('confirm_send_email', {}));
-  plan.push(say('I drafted it. Shall I send it to amit@example.com?'));
-  const first = await chat({ messages: [{ role: 'user', content: 'Email Amit that the demo is at five' }], settings: {} });
-  assert.match(first.text, /Shall I send/);
-  assert.equal(sentRequests().length, 0, 'nothing sent in the draft turn');
-  const groqBodies = calls.filter((c) => c.url.includes('groq.com')).map((c) => JSON.parse(c.body));
-  assert.match(groqBodies[0].messages[0].content, /EMAIL: APEX CAN send email/, 'email rules are added when email tools are in use');
-  const toolReply = groqBodies[2].messages.filter((m) => m.role === 'tool').map((m) => m.content).join('\n');
-  assert.match(toolReply, /has not confirmed/);
-  // Turn 2: the user says yes.
+  // Turn 1: "message Krish" (no word "email") still reaches the email tool.
+  plan.push(toolCall('draft_email', { to: 'krish', subject: 'Tomorrow', body: 'Krish will not come to school tomorrow.' }));
+  plan.push(say('Okay, it goes to krish@example.com.'));
+  const history = [{ role: 'user', content: 'send a message to Krish that he will not come to school tomorrow' }];
+  const first = await chat({ messages: history, settings: {} });
+  assert.match(first.text, /Draft: this exact email/);
+  assert.match(first.text, /To: krish@example\.com/);
+  assert.match(first.text, /Subject: Tomorrow/);
+  assert.match(first.text, /Krish will not come to school tomorrow\./);
+  assert.match(first.text, /Say \*\*yes\*\*/);
+  assert.match(groqCalls()[0].messages[0].content, /EMAIL: APEX CAN send email/);
+  assert.deepEqual(groqCalls()[0].tools.map((t) => t.function.name).sort(), ['draft_email', 'list_contacts', 'save_contact']);
+  assert.equal(sentRequests().length, 0);
+  // Turn 2: the user rejects it and asks for a different message. The old draft is gone, a new one is made.
   calls.length = 0;
-  plan.push(toolCall('confirm_send_email', {}));
-  plan.push(say('Done, I sent it.'));
-  const second = await chat({ messages: [{ role: 'user', content: 'Email Amit that the demo is at five' }, { role: 'assistant', content: first.text }, { role: 'user', content: 'yes' }], settings: {} });
-  assert.match(second.text, /sent/i);
+  plan.push(toolCall('draft_email', { to: 'krish', subject: 'Tomorrow', body: 'Krish is unwell and cannot attend school tomorrow, sorry.' }));
+  plan.push(say('Updated.'));
+  history.push({ role: 'assistant', content: first.text }, { role: 'user', content: 'no, make it more emotional' });
+  const second = await chat({ messages: history, settings: {} });
+  assert.match(second.text, /unwell/);
+  assert.equal(sentRequests().length, 0);
+  assert.ok(groqCalls()[0].tools.some((t) => t.function.name === 'draft_email'), 'the follow-up still gets the email tool');
+  // Turn 3: "yes". No AI call at all; the NEWEST draft goes out.
+  calls.length = 0;
+  history.push({ role: 'assistant', content: second.text }, { role: 'user', content: 'yes' });
+  const third = await chat({ messages: history, settings: {} });
+  assert.match(third.text, /Sent to krish@example\.com/);
+  assert.equal(groqCalls().length, 0, 'sending needs no AI');
   assert.equal(sentRequests().length, 1);
-  assert.ok(second.toolsUsed.includes('confirm_send_email'));
+  assert.match(decodeRaw(JSON.parse(sentRequests()[0].body).raw).body, /unwell/);
+  assert.ok(!/will not come to school/.test(decodeRaw(JSON.parse(sentRequests()[0].body).raw).body), 'the rejected draft is not what was sent');
+  assert.ok(third.toolsUsed.includes('send_email'));
+  // Turn 4: a stray "yes" later sends nothing.
+  calls.length = 0;
+  plan.push(say('Yes to what? Tell me what you would like me to do.'));
+  history.push({ role: 'assistant', content: third.text }, { role: 'user', content: 'yes' });
+  await chat({ messages: history, settings: {} });
+  assert.equal(sentRequests().length, 0);
+});
+
+await test('assistant: a rejected draft followed by a "yes" about something else sends nothing; old refusals are not replayed to the AI', async () => {
+  const plan = [];
+  handler = (url) => {
+    if (url.includes('groq.com')) { const message = plan.shift(); return message ? json({ choices: [{ message }] }) : json({ error: { message: 'script ended' } }, 500); }
+    return url.endsWith('/messages/send') ? json({ id: 'x' }) : json({}, 404);
+  };
+  await executeTool('draft_email', { to: 'amit', subject: 'S', body: 'B' }, { turnId: 'k' });
+  plan.push({ role: 'assistant', content: 'Sure, what should it say instead?' });
+  const reply = await chat({ messages: [{ role: 'user', content: 'send it' }, { role: 'assistant', content: 'Shall I send it?' }, { role: 'user', content: 'no wait, I want to rewrite it' }], settings: {} });
+  assert.match(reply.text, /instead/);
+  assert.equal(gmail.hasPendingEmail(), false);
+  assert.equal(sentRequests().length, 0);
+  // an old "I can't send email" answer is dropped from what the AI sees
+  calls.length = 0;
+  plan.push({ role: 'assistant', content: 'Okay.' });
+  await chat({ messages: [{ role: 'user', content: 'send it now' }, { role: 'assistant', content: "I don't have the ability to send email on your behalf. If you paste the draft into your Gmail compose window and hit send, it'll be on its way." }, { role: 'user', content: 'email Amit that the demo is at five' }], settings: {} });
+  const seen = JSON.parse(calls.find((c) => c.url.includes('groq.com')).body).messages;
+  assert.ok(!seen.some((m) => /don't have the ability to send email/.test(String(m.content))), 'refusal removed from history');
+  assert.match(seen[0].content, /it CAN send email from the user's connected Gmail/);
+});
+
+await test('voice: the reply asks "Shall I send it?" and does not append the long draft; a spoken yes sends it', async () => {
+  const plan = [];
+  handler = (url) => {
+    if (url.includes('groq.com')) { const message = plan.shift(); return message ? json({ choices: [{ message }] }) : json({ error: { message: 'script ended' } }, 500); }
+    return url.endsWith('/messages/send') ? json({ id: 'v1' }) : json({}, 404);
+  };
+  plan.push({ role: 'assistant', content: null, tool_calls: [{ id: 'v', type: 'function', function: { name: 'draft_email', arguments: JSON.stringify({ to: 'amit', subject: 'Hello', body: 'Hello Amit.' }) } }] });
+  plan.push({ role: 'assistant', content: 'It goes to amit@example.com, just a hello.' });
+  const out = await chat({ messages: [{ role: 'user', content: 'email amit hello' }], settings: {}, voice: true });
+  assert.match(out.text, /Shall I send it\?$/);
+  assert.ok(!/Draft: this exact/.test(out.text));
+  const yes = await chat({ messages: [{ role: 'user', content: 'email amit hello' }, { role: 'assistant', content: out.text }, { role: 'user', content: 'Yes.' }], settings: {}, voice: true });
+  assert.match(yes.text, /^Done, I sent it to amit@example\.com\.$/);
+  assert.equal(sentRequests().length, 1);
+  // Hindi yes gets a Hindi answer
+  await executeTool('draft_email', { to: 'amit', subject: 'S', body: 'B' }, { turnId: 'h' });
+  const hi = await chat({ messages: [{ role: 'user', content: 'हाँ भेज दो' }], settings: {}, voice: true });
+  assert.match(hi.text, /भेज दिया/);
 });
 
 await test('safety limit per hour stops runaway sending', async () => {

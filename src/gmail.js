@@ -5,8 +5,9 @@
 //   2. APEX keeps Google's long-lived "refresh token" (in data/state.json, or in GMAIL_REFRESH_TOKEN on a host such as Render).
 //   3. To send, APEX trades that token for a short-lived access token and calls the Gmail API over HTTPS (works on Render:
 //      no SMTP ports are used).
-//   4. The assistant must always draft first (draft_email), read the draft to you, and wait for you to say yes
-//      (confirm_send_email in a LATER message). The server enforces this, not only the AI.
+//   4. The assistant only DRAFTS (draft_email). It cannot send. The server sends the draft itself when your very next message is
+//      a clear "yes" (see answerPendingEmail), cancels it on a clear "no", and throws it away when you ask for changes, so an
+//      old or rejected draft can never be sent by mistake.
 import crypto from 'node:crypto';
 import { config } from './config.js';
 import { readState, updateState, createId, logActivity } from './store.js';
@@ -210,11 +211,33 @@ export async function sendEmail({ to, subject, body }) {
   return { id: result?.id || null, to: recipients, subject: cleanSubject };
 }
 
-// ---- Draft, then confirm (used by the assistant's tools) ---------------------------------------------------------------
+// ---- Draft, then confirm ---------------------------------------------------------------------------------------------------
 let pending = null;      // one draft at a time: this is a single-user workspace
 let sending = false;
 
 export const hasPendingEmail = () => Boolean(pending && Date.now() - pending.createdAt < DRAFT_LIFETIME_MS);
+
+// Reading the user's reply to "Shall I send it?". Words are compared one by one (English, Hinglish and Hindi), so "yes, send it"
+// is a yes, while "yes but make it shorter" or "no" is not.
+const words = (value) => String(value ?? '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
+const NEGATIVE = new Set(['no', 'nope', 'nah', 'not', 'don', 'dont', 'wait', 'hold', 'stop', 'cancel', 'change', 'edit', 'modify', 'instead', 'rewrite', 'redo', 'different', 'but', 'however', 'wrong', 'incorrect', 'mistake', 'add', 'remove', 'replace', 'update', 'make', 'shorter', 'longer', 'rather', 'actually', 'never', 'without', 'delete', 'discard', 'another', 'else', 'nahi', 'nahin', 'mat', 'ruko', 'ruk', 'badlo', 'badal', 'galat', 'नहीं', 'नही', 'मत', 'रुको', 'रुक', 'बदलो', 'बदल', 'गलत', 'कैंसल', 'रद्द', 'लेकिन', 'मगर', 'पर', 'lekin', 'magar', 'par', 'छोटा', 'chhota']);
+const YES_START = new Set(['yes', 'yeah', 'yep', 'yup', 'ya', 'yea', 'y', 'sure', 'ok', 'okay', 'k', 'confirm', 'confirmed', 'send', 'go', 'do', 'proceed', 'absolutely', 'definitely', 'of', 'please', 'fine', 'good', 'perfect', 'alright', 'haan', 'han', 'haa', 'ji', 'theek', 'thik', 'bhej', 'bhejo', 'kar', 'karo', 'हाँ', 'हां', 'हा', 'जी', 'ठीक', 'भेज', 'भेजो', 'कर', 'करो']);
+const CANCEL_WORDS = new Set(['no', 'nope', 'nah', 'cancel', 'stop', 'dont', 'don', 'not', 'never', 'nahi', 'nahin', 'mat', 'नहीं', 'नही', 'मत', 'कैंसल', 'रद्द', 'discard', 'forget', 'रहने']);
+const CANCEL_FILLER = new Set(['t', 'send', 'it', 'that', 'the', 'email', 'mail', 'please', 'mind', 'nevermind', 'now', 'bhejo', 'bhej', 'karo', 'do', 'दो', 'भेजो', 'भेज', 'करो', 'ever', 'thanks', 'thank', 'you']);
+
+export function isAffirmative(message) {
+  const raw = String(message ?? '');
+  const tokens = words(raw).split(' ').filter(Boolean);
+  if (!tokens.length || tokens.length > 8 || raw.includes('?') || raw.includes('@')) return false;
+  if (tokens.some((t) => NEGATIVE.has(t))) return false;
+  return YES_START.has(tokens[0]);
+}
+
+export function isCancelOnly(message) {
+  const tokens = words(message).split(' ').filter(Boolean);
+  if (!tokens.length || tokens.length > 6) return false;
+  return tokens.some((t) => CANCEL_WORDS.has(t)) && tokens.every((t) => CANCEL_WORDS.has(t) || CANCEL_FILLER.has(t));
+}
 
 export function draftEmail({ to, subject, body }, ctx = {}) {
   if (!isConnected()) throw httpError(409, NOT_CONNECTED);
@@ -226,15 +249,17 @@ export function draftEmail({ to, subject, body }, ctx = {}) {
   if (config.gmail.signature && !cleanBody.endsWith(config.gmail.signature)) cleanBody = `${cleanBody}\n\n${config.gmail.signature}`;
   pending = { to: recipients, subject: cleanSubject, body: cleanBody, createdAt: Date.now(), turnId: ctx.turnId || null };
   return {
-    status: 'waiting_for_the_user_to_confirm',
+    status: 'draft_saved_not_sent',
     to: recipients, subject: cleanSubject, body: cleanBody,
-    next: 'NOT SENT YET. Tell the user who it goes to, the subject and the gist of the message, and ask "Shall I send it?". Call confirm_send_email only after the user answers yes in their NEXT message. Never in this same reply.',
+    next: 'NOT SENT. You cannot send it; APEX sends it by itself when the user answers yes. Tell the user who it goes to and ask "Shall I send it?". If they want changes, call draft_email again with the full updated email.',
   };
 }
 
+// Sends the saved draft. Only the chat code calls this, and only when the user's own latest message is a clear yes.
 export async function confirmEmail(ctx = {}) {
-  if (!pending || Date.now() - pending.createdAt > DRAFT_LIFETIME_MS) { pending = null; throw httpError(409, 'There is no email waiting to be sent (drafts expire after 10 minutes). Draft it again with draft_email.'); }
-  if (pending.turnId && ctx.turnId === pending.turnId) throw httpError(409, 'The user has not confirmed yet. Read the draft to them, ask "Shall I send it?", and wait for their yes in their next message.');
+  if (!pending || Date.now() - pending.createdAt > DRAFT_LIFETIME_MS) { pending = null; throw httpError(409, 'There is no email waiting to be sent (drafts expire after 10 minutes). Ask the user to repeat the request.'); }
+  if (!isAffirmative(ctx.userMessage)) throw httpError(409, 'The user has not said yes.');
+  if (pending.turnId && ctx.turnId === pending.turnId) throw httpError(409, 'The user has not confirmed yet.');
   if (sending) throw httpError(409, 'An email is already being sent.');
   sending = true;
   const draft = pending;
@@ -249,6 +274,36 @@ export function cancelEmail() {
   const had = Boolean(pending);
   pending = null;
   return { success: true, cancelled: had };
+}
+
+export const pendingDraft = () => (hasPendingEmail() ? { to: [...pending.to], subject: pending.subject, body: pending.body } : null);
+
+// Called at the start of every chat turn. If a draft is waiting, the user's message decides what happens to it, without the AI:
+//   a clear yes      -> the draft is sent now, and this returns the answer to show
+//   a plain no       -> the draft is thrown away
+//   anything else    -> (changes, a new topic) the draft is thrown away as out of date, and the AI continues as usual
+// So only the very next message can send a draft, and it always sends exactly the draft that was shown.
+export async function answerPendingEmail(message, { voice = false } = {}) {
+  if (!pending) return null;
+  if (!hasPendingEmail()) { pending = null; return null; }
+  const hindi = /[\u0900-\u097F]/.test(String(message || ''));
+  if (isAffirmative(message)) {
+    const draft = pending;
+    try {
+      const sent = await confirmEmail({ turnId: `confirm-${createId()}`, userMessage: message });
+      const who = sent.to.join(', ');
+      const textOut = hindi ? `ठीक है, ईमेल ${who} को भेज दिया।`
+        : voice ? `Done, I sent it to ${who}.`
+          : `✓ Sent to ${who}.\nSubject: ${sent.subject}`;
+      return { text: textOut, toolsUsed: ['send_email'], sent: true };
+    } catch (error) {
+      if (!pending) pending = draft; // keep the draft so the user can say yes again after fixing the problem
+      return { text: `I could not send it: ${error.message} The draft is still saved, so say yes to try again.`, toolsUsed: [], sent: false };
+    }
+  }
+  pending = null;
+  if (isCancelOnly(message)) return { text: hindi ? 'ठीक है, ईमेल नहीं भेजा।' : 'Okay, I won\'t send it. Tell me if you want a different email.', toolsUsed: [], sent: false, cancelled: true };
+  return null;
 }
 
 // ---- Connect / status ------------------------------------------------------------------------------------------------

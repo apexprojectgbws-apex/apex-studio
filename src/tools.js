@@ -1,7 +1,7 @@
 import { getState, updateState, createId, logActivity } from './store.js';
 import { webSearch, getWeather, findPlace, getMyLocation } from './web.js';
 import { listDevices } from './devices.js';
-import { draftEmail, confirmEmail, cancelEmail, saveContact, listContacts } from './gmail.js';
+import { draftEmail, saveContact, listContacts } from './gmail.js';
 
 export const TOOL_DEFINITIONS = [
   {
@@ -77,16 +77,8 @@ export const TOOL_DEFINITIONS = [
     parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
   },
   {
-    type: 'function', noMcp: true, name: 'draft_email', description: 'Prepare an email from the user’s Gmail. It is NOT sent. Use when the user asks to email, mail or send a message to someone. "to" is an email address or the name of a saved contact. Write the subject and the full message yourself from what the user wants, in the language they use. If the user spoke an address aloud, write it as text ("john at gmail dot com" becomes john@gmail.com). Afterwards read the draft to the user and ask if you should send it.',
+    type: 'function', noMcp: true, name: 'draft_email', description: 'Save an email draft from the user’s Gmail. You can NOT send it: APEX sends it by itself when the user says yes. Use whenever the user asks to email, mail, message, write to, tell or inform someone by email, or asks to change a draft you already made (call it again with the full updated email, which replaces the old one). Never write an email draft as plain text without calling this tool. "to" is an email address or the name of a saved contact. Write the subject and the full message yourself from what the user wants, in the language they use. If the user spoke an address aloud, write it as text ("john at gmail dot com" becomes john@gmail.com). After the tool succeeds, tell the user who it goes to and ask "Shall I send it?".',
     parameters: { type: 'object', properties: { to: { type: 'string', description: 'Email address, or a saved contact name such as "Amit". Several: separate with commas.' }, subject: { type: 'string' }, body: { type: 'string', description: 'The full email text, polite and clear, ending with the user’s name only if they gave it' } }, required: ['to', 'subject', 'body'], additionalProperties: false },
-  },
-  {
-    type: 'function', noMcp: true, name: 'confirm_send_email', description: 'Send the email that was drafted with draft_email. Only call it after the user has said yes in a message that came AFTER you read the draft to them. Never in the same reply as draft_email.',
-    parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
-  },
-  {
-    type: 'function', noMcp: true, name: 'cancel_email', description: 'Throw away the drafted email when the user says no or cancel.',
-    parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
   },
   {
     type: 'function', noMcp: true, name: 'save_contact', description: 'Save a person’s name and email address so the user can say "email Amit" later. Use only when the user asks to save or remember a contact.',
@@ -152,15 +144,13 @@ function safeArithmetic(expression) {
 
 const timestamp = () => new Date().toISOString();
 
-// ctx.turnId is set only by the web assistant (one id per chat turn). Email tools refuse to run without it, so voice-device and MCP
-// callers can never send mail directly, and a draft can never be confirmed in the same turn that wrote it.
+// ctx.turnId is set only by the web assistant (one id per chat turn). Email tools refuse to run without it, so MCP callers and the
+// voice device's own tool calls can never draft mail. Nothing here can send: only answerPendingEmail() in gmail.js sends, after a user yes.
 export async function executeTool(name, args = {}, ctx = {}) {
   const now = timestamp();
-  if (/^(?:draft_email|confirm_send_email|cancel_email|save_contact|list_contacts)$/.test(name) && !ctx.turnId) throw new Error('Email can only be used from the APEX assistant chat.');
+  if (/^(?:draft_email|save_contact|list_contacts)$/.test(name) && !ctx.turnId) throw new Error('Email can only be used from the APEX assistant chat.');
   switch (name) {
     case 'draft_email': return draftEmail(args, ctx);
-    case 'confirm_send_email': return await confirmEmail(ctx);
-    case 'cancel_email': return cancelEmail();
     case 'save_contact': return { success: true, contact: await saveContact({ name: args.name, email: args.email }) };
     case 'list_contacts': return { contacts: listContacts().map(({ name, email }) => ({ name, email })) };
     case 'get_current_time': {

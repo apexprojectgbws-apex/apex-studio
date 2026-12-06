@@ -4,9 +4,9 @@ APEX can send an email from your Gmail account to any address. It uses the Gmail
 
 ## How it behaves
 1. You say or type: "Send an email to Amit about tomorrow's demo" (or give an address).
-2. APEX writes the email and reads it back: who it goes to, the subject, the gist. **Nothing is sent yet.**
-3. You say "yes" in your next message. Only then is it sent. "No" or "cancel" throws the draft away.
-This is enforced by the server, not just by the AI: a draft can never be sent in the same turn that wrote it. The voice device and MCP clients cannot send email directly.
+2. APEX writes a draft and shows it exactly as it will be sent (To, Subject, message). **Nothing is sent yet.**
+3. You reply **yes** (or "send it", "haan", "हाँ"...). APEX itself then sends that draft, with no AI involved. "No" or "cancel" throws it away. Any other reply, such as "make it more emotional", throws the old draft away and APEX writes a new one.
+This is enforced by the server, not just by the AI: only your very next message can send a draft, an old or rejected draft can never go out, and the AI has no tool that sends. The voice device and MCP clients cannot send email directly.
 
 APEX gets only one permission, **Send email on your behalf**. It cannot read your inbox.
 
@@ -35,4 +35,5 @@ Open the Gmail card on **Connections > Contacts** and add names and addresses, o
 - **Access blocked / app not verified**: add your Gmail under Google Auth Platform > Audience > Test users, or publish the app.
 - **"Gmail API is not turned on"**: step 1.
 - **"sign-in expired"**: press Connect Gmail again.
+- Draft expires after 10 minutes. If you say yes later, ask APEX to write it again.
 - Test everything offline: `npm run test:gmail`.

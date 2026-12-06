@@ -22,8 +22,8 @@ function toMcpTool({ name, description, parameters }) {
   delete schema.additionalProperties;
   return { name, description, inputSchema: schema };
 }
-// Tools that only work inside the APEX web page (such as starting a song in its player) are not offered to MCP clients.
-const mcpDefinitions = () => TOOL_DEFINITIONS.filter((tool) => !tool.clientOnly);
+// Tools that only work inside the APEX web page (such as starting a song in its player, or sending email) are not offered to MCP clients.
+const mcpDefinitions = () => TOOL_DEFINITIONS.filter((tool) => !tool.clientOnly && !tool.noMcp);
 export const mcpTools = () => mcpDefinitions().map(toMcpTool);
 
 const ok = (id, result) => ({ jsonrpc: '2.0', id, result });

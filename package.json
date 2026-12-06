@@ -1,13 +1,13 @@
 {
   "name": "apex-studio",
-  "version": "1.9.2",
+  "version": "1.9.3",
   "private": true,
   "description": "A responsive APEX assistant workspace with light/dark themes, SVG controls, and a modular JavaScript backend.",
   "type": "module",
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "check": "node --check server.js && node --check src/store.js && node --check src/config.js && node --check src/tools.js && node --check src/devices.js && node --check src/mcp.js && node --check src/assistant.js && node --check src/extras.js && node --check src/transcribe.js && node --check src/cloudtts.js && node --check src/tts.js && node --check src/voicecmd.js && node --check src/web.js && node --check src/wsclient.js && node --check src/xiaozhi.js && node --check public/js/voicelink.js && node --check scripts/test-xiaozhi.js && node --check scripts/test-llm.js && node --check src/fallbackllm.js && node --check public/js/api.js && node --check public/js/extras.js && node --check public/js/live.js && node --check public/js/voicepick.js && node --check public/js/live-orb.js && node --check public/js/live-worklet.js && node --check public/js/app.js && node --check scripts/verify.js && node --check scripts/test-web.js && node --check scripts/test-voicecmd.js && node --check scripts/test-cloudtts.js && node --check scripts/mcp-stdio.js && node --check scripts/test-mcp.js && node --check scripts/search-doctor.js",
+    "check": "node --check server.js && node --check src/store.js && node --check src/config.js && node --check src/tools.js && node --check src/devices.js && node --check src/mcp.js && node --check src/assistant.js && node --check src/extras.js && node --check src/transcribe.js && node --check src/cloudtts.js && node --check src/tts.js && node --check src/voicecmd.js && node --check src/web.js && node --check src/wsclient.js && node --check src/xiaozhi.js && node --check src/gmail.js && node --check public/js/gmail.js && node --check scripts/test-gmail.js && node --check public/js/voicelink.js && node --check scripts/test-xiaozhi.js && node --check scripts/test-llm.js && node --check src/fallbackllm.js && node --check public/js/api.js && node --check public/js/extras.js && node --check public/js/live.js && node --check public/js/voicepick.js && node --check public/js/live-orb.js && node --check public/js/live-worklet.js && node --check public/js/app.js && node --check scripts/verify.js && node --check scripts/test-web.js && node --check scripts/test-voicecmd.js && node --check scripts/test-cloudtts.js && node --check scripts/mcp-stdio.js && node --check scripts/test-mcp.js && node --check scripts/search-doctor.js",
     "verify": "node scripts/verify.js",
     "test:web": "node scripts/test-web.js",
     "test:voicecmd": "node scripts/test-voicecmd.js",
@@ -15,6 +15,7 @@
     "test:mcp": "node scripts/test-mcp.js",
     "test:xiaozhi": "node scripts/test-xiaozhi.js",
     "test:llm": "node scripts/test-llm.js",
+    "test:gmail": "node scripts/test-gmail.js",
     "search:doctor": "node scripts/search-doctor.js"
   },
   "engines": {

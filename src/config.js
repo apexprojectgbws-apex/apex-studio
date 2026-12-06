@@ -59,6 +59,22 @@ export const config = {
   newsRegion: /^[A-Za-z]{2}$/.test((process.env.NEWS_REGION || '').trim()) ? process.env.NEWS_REGION.trim().toUpperCase() : 'IN',
   // Spoken replies: the phone or browser voice by default; a cloud voice only if its key is set (docs/CLOUD_VOICE.md). APEX_TTS=false turns the server voice off.
   ttsEnabled: (process.env.APEX_TTS || 'true').toLowerCase() !== 'false',
+  // Gmail (sending email from the assistant). Client ID and secret come from Google Cloud (see docs/GMAIL.md).
+  gmail: {
+    clientId: (process.env.GMAIL_CLIENT_ID || '').trim(),
+    clientSecret: (process.env.GMAIL_CLIENT_SECRET || '').trim(),
+    // On a host whose disk is erased at every restart (Render free), the sign-in is kept in this variable instead of data/state.json.
+    refreshToken: (process.env.GMAIL_REFRESH_TOKEN || '').trim(),
+    // The Gmail address that is connected (only shown in the app; Gmail itself decides the real sender).
+    address: (process.env.GMAIL_ADDRESS || '').trim().slice(0, 200),
+    // Public address of this server, used for the Google sign-in return address. Render sets RENDER_EXTERNAL_URL by itself.
+    publicUrl: (process.env.APEX_PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || '').trim().replace(/\/+$/, ''),
+    // Optional line added under every email the assistant sends, for example "Sent by APEX".
+    signature: (process.env.GMAIL_SIGNATURE || '').replace(/\\n/g, '\n').trim().slice(0, 300),
+    // Optional contacts that always exist, even after a restart: Amit=amit@example.com;Krish=krish@example.com
+    contacts: (process.env.APEX_CONTACTS || '').trim(),
+    maxPerHour: Math.min(100, Math.max(1, Number.parseInt(process.env.GMAIL_MAX_PER_HOUR || '20', 10) || 20)),
+  },
   hosted: onPlatform,
   requestTimeoutMs: 45000,
   maxRequestBytes: 1024 * 1024,

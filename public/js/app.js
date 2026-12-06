@@ -1,9 +1,10 @@
 import { api } from './api.js?v=186';
 import { initExtras } from './extras.js?v=183';
 import { initVoicelink } from './voicelink.js?v=192';
+import { initGmail } from './gmail.js?v=193';
 import { initLive } from './live.js?v=186';
 import { pickBrowserVoice, tuneUtterance, warmVoices, allowBrowserVoice, listVoices, describeVoice, getSavedVoiceName, saveVoiceName } from './voicepick.js?v=186';
-const PAGE_VERSION = '1.9.2'; // must match package.json; used to spot old/new files mixed together
+const PAGE_VERSION = '1.9.3'; // must match package.json; used to spot old/new files mixed together
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -80,7 +81,7 @@ const pages = {
   hardware: { title: 'Hardware', eyebrow: 'BUILD / CHECKLIST', subtitle: 'Track every hardware test for the APEX device, with notes, until the build is ready.' },
   demo: { title: 'Demo', eyebrow: 'EXHIBITION / READY', subtitle: 'Your demo script and a fallback recording in case something fails.' },
   voicelink: { title: 'Voice device', eyebrow: 'DEVICE / VOICE AGENT', subtitle: 'Connect your voice hardware so the device can use APEX: tasks, reminders, notes, search and more.' },
-  connections: { title: 'Connections', eyebrow: 'SYSTEM / INTEGRATIONS', subtitle: 'See what is connected now and what comes next for APEX.' },
+  connections: { title: 'Connections', eyebrow: 'SYSTEM / INTEGRATIONS', subtitle: 'See what is connected now (AI, music, Gmail) and what comes next for APEX.' },
   settings: { title: 'Settings', eyebrow: 'PREFERENCES / SECURITY', subtitle: 'Control the model, memory, and your local workspace.' },
 };
 
@@ -421,6 +422,7 @@ function renderConnections() {
   return `${pageHead('connections', `<button class="button" data-page="settings">${svgIcon('settings', 15)} Open settings</button>`)}<div class="connections-grid">${aiCard}
   <article class="connection-card"><div class="connection-top"><div class="connection-icon">${svgIcon('device', 21)}</div><span class="connection-state">NOT CONNECTED</span></div><h3>APEX ESP32-S3</h3><p>The hardware is not yet linked to this workspace. The first step is confirming PSRAM, OLED, microphones, and the amplifier independently.</p><div class="connection-card-footer"><span class="connection-meta">DEVICE / ESP32-S3</span><button class="button small" data-action="device-roadmap">Open device checklist ${svgIcon('external', 13)}</button></div></article>
   ${extras.musicCardHtml ?? extras.spotifyCardHtml ?? ''}
+  ${gmail.cardHtml}
   <article class="connection-card"><div class="connection-top"><div class="connection-icon">${svgIcon('database', 21)}</div><span class="connection-state connected">LOCAL ONLY</span></div><h3>Workspace data</h3><p>Tasks, reminders, notes, settings, and opt-in memory are saved to the local JSON store on this computer. No cloud sync is used.</p><div class="connection-card-footer"><span class="connection-meta">STORE / data/state.json</span><button class="button small" data-action="export-data">Export workspace ${svgIcon('external', 13)}</button></div></article></div>
   <section class="panel model-settings-panel"><div class="panel-head"><div><h2 class="panel-title">AI runtime settings</h2><span class="panel-meta">EFFECTIVE AFTER SAVE</span></div><span class="panel-meta">GROQ CHAT API</span></div><form id="modelForm" data-form="model"><div class="model-settings-content"><div><div class="field"><label for="modelSelect">Model ID</label><select id="modelSelect" name="model"><option value="openai/gpt-oss-120b" ${model === 'openai/gpt-oss-120b' ? 'selected' : ''}>GPT-OSS 120B — recommended</option><option value="openai/gpt-oss-20b" ${model === 'openai/gpt-oss-20b' ? 'selected' : ''}>GPT-OSS 20B — smaller</option><option value="qwen/qwen3.8-27b" ${model === 'qwen/qwen3.8-27b' ? 'selected' : ''}>Qwen 3.8 27B — alternative</option></select></div><div class="field"><label for="modelReasoning">Reasoning effort</label><select id="modelReasoning" name="reasoningEffort"><option value="low" ${(settings.reasoningEffort || 'low') === 'low' ? 'selected' : ''}>Low — faster replies</option><option value="medium" ${settings.reasoningEffort === 'medium' ? 'selected' : ''}>Medium — balanced</option><option value="high" ${settings.reasoningEffort === 'high' ? 'selected' : ''}>High — deeper reasoning</option></select></div><button class="button primary" type="submit">Save runtime settings ${svgIcon('check', 14)}</button><p class="settings-footnote">Model availability depends on your Groq account. These settings apply on the next assistant turn.</p></div><div><div class="eyebrow">CONNECT THE API</div><div class="api-key-steps"><div class="api-key-step"><div><strong>Create a private backend file</strong><span>Copy <code>.env.example</code> to a new file named <code>.env</code> inside the project folder.</span></div></div><div class="api-key-step"><div><strong>Add your Groq key</strong><span>Set <code>GROQ_API_KEY=your_key</code>. Keep it out of browser code and firmware.</span></div></div><div class="api-key-step"><div><strong>Restart and test</strong><span>Restart APEX Studio, return here, and select “Test connection”. APEX will not store the key in workspace data.</span></div></div><button class="button small" type="button" data-action="show-api-setup">Open setup guide ${svgIcon('external', 13)}</button></div></div></div></form></section>`;
 }
@@ -610,6 +612,7 @@ function renderCurrentPage() {
     MAIN.innerHTML = renderer();
     extras.mountSlots();
     voicelink.mountSlots();
+    gmail.mountSlots();
     if (ui.page === 'settings') void loadInstallDevices();
   }
   $('#breadcrumbCurrent').textContent = pages[ui.page]?.title || 'Overview';
@@ -1500,6 +1503,7 @@ window.addEventListener('apex-installed', () => { void finishInstallRequest(); }
 
 const extras = initExtras({ ui, MAIN, api, escapeHtml, svgIcon, notifyToast, askConfirm, formatDate, formatRelative, pageHead, setPage, state, refreshWorkspace, showModal, sendChat });
 const voicelink = initVoicelink({ ui, MAIN, api, escapeHtml, notifyToast, askConfirm, formatRelative, pageHead });
+const gmail = initGmail({ MAIN, api, escapeHtml, notifyToast, askConfirm, formatRelative });
 
 warmVoices(() => { if (ui.page === 'settings' && !document.querySelector('.ap-select.open')) renderCurrentPage(); });
 boot();

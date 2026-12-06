@@ -1,6 +1,7 @@
 import { getState, updateState, createId, logActivity } from './store.js';
 import { webSearch, getWeather, findPlace, getMyLocation } from './web.js';
 import { listDevices } from './devices.js';
+import { draftEmail, confirmEmail, cancelEmail, saveContact, listContacts } from './gmail.js';
 
 export const TOOL_DEFINITIONS = [
   {
@@ -76,6 +77,26 @@ export const TOOL_DEFINITIONS = [
     parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
   },
   {
+    type: 'function', noMcp: true, name: 'draft_email', description: 'Prepare an email from the user’s Gmail. It is NOT sent. Use when the user asks to email, mail or send a message to someone. "to" is an email address or the name of a saved contact. Write the subject and the full message yourself from what the user wants, in the language they use. If the user spoke an address aloud, write it as text ("john at gmail dot com" becomes john@gmail.com). Afterwards read the draft to the user and ask if you should send it.',
+    parameters: { type: 'object', properties: { to: { type: 'string', description: 'Email address, or a saved contact name such as "Amit". Several: separate with commas.' }, subject: { type: 'string' }, body: { type: 'string', description: 'The full email text, polite and clear, ending with the user’s name only if they gave it' } }, required: ['to', 'subject', 'body'], additionalProperties: false },
+  },
+  {
+    type: 'function', noMcp: true, name: 'confirm_send_email', description: 'Send the email that was drafted with draft_email. Only call it after the user has said yes in a message that came AFTER you read the draft to them. Never in the same reply as draft_email.',
+    parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
+  },
+  {
+    type: 'function', noMcp: true, name: 'cancel_email', description: 'Throw away the drafted email when the user says no or cancel.',
+    parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
+  },
+  {
+    type: 'function', noMcp: true, name: 'save_contact', description: 'Save a person’s name and email address so the user can say "email Amit" later. Use only when the user asks to save or remember a contact.',
+    parameters: { type: 'object', properties: { name: { type: 'string' }, email: { type: 'string' } }, required: ['name', 'email'], additionalProperties: false },
+  },
+  {
+    type: 'function', noMcp: true, name: 'list_contacts', description: 'List the saved email contacts (name and address).',
+    parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
+  },
+  {
     type: 'function', name: 'forget_memory', description: 'Delete one saved memory by id, or all memories only when the user explicitly asks to forget them.',
     parameters: { type: 'object', properties: { memory_id: { type: ['string', 'null'] }, all: { type: 'boolean' } }, required: ['memory_id', 'all'], additionalProperties: false },
   },
@@ -131,9 +152,17 @@ function safeArithmetic(expression) {
 
 const timestamp = () => new Date().toISOString();
 
-export async function executeTool(name, args = {}) {
+// ctx.turnId is set only by the web assistant (one id per chat turn). Email tools refuse to run without it, so voice-device and MCP
+// callers can never send mail directly, and a draft can never be confirmed in the same turn that wrote it.
+export async function executeTool(name, args = {}, ctx = {}) {
   const now = timestamp();
+  if (/^(?:draft_email|confirm_send_email|cancel_email|save_contact|list_contacts)$/.test(name) && !ctx.turnId) throw new Error('Email can only be used from the APEX assistant chat.');
   switch (name) {
+    case 'draft_email': return draftEmail(args, ctx);
+    case 'confirm_send_email': return await confirmEmail(ctx);
+    case 'cancel_email': return cancelEmail();
+    case 'save_contact': return { success: true, contact: await saveContact({ name: args.name, email: args.email }) };
+    case 'list_contacts': return { contacts: listContacts().map(({ name, email }) => ({ name, email })) };
     case 'get_current_time': {
       const date = new Intl.DateTimeFormat('en-IN', { dateStyle: 'full', timeStyle: 'long', timeZone: 'Asia/Kolkata' }).format(new Date());
       return { date, timezone: 'Asia/Kolkata' };

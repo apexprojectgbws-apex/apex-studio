@@ -7322,3 +7322,21 @@ html[data-theme="dark"] .voice-hint {
 @media(max-width:560px){.xz-facts div{grid-template-columns:1fr}.xz-row{grid-template-columns:44px minmax(0,1fr)}.xz-row time{grid-column:2}}
 #xzLive>section{margin-top:17px}.xz-facts,.xz-actions,.xz-chips,.xz-log,.xz-steps,.xz-form,.xz-live-msg{margin-left:20px;margin-right:20px}.xz-actions,.xz-chips,.xz-form{margin-bottom:20px}.xz-log{margin-bottom:12px}.xz-steps{padding-left:22px;margin-top:16px}.xz-form{margin-top:18px}.xz-metrics{margin-top:17px}
 .xz-row:first-child{border-top:0}.xz-kind{white-space:nowrap}
+
+/* ---- Gmail card (Connections) ---- */
+.gm-small { font-size: 12px; opacity: .7; overflow-wrap: anywhere; }
+.gm-warn { font-size: 13px; border-left: 2px solid currentColor; padding-left: 10px; overflow-wrap: anywhere; }
+.connection-card code { overflow-wrap: anywhere; word-break: break-word; }
+.gm-contacts { margin: 10px 0 4px; border-top: 1px solid rgba(127,127,127,.28); padding-top: 8px; }
+.gm-contacts summary { cursor: pointer; font-size: 13px; font-weight: 600; padding: 4px 0; }
+.gm-list { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 6px; max-height: 190px; overflow: auto; }
+.gm-contact { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+.gm-contact span { min-width: 0; display: grid; }
+.gm-contact b, .gm-contact small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gm-contact small { opacity: .65; }
+.gm-contact em { font-size: 11px; opacity: .6; font-style: normal; letter-spacing: .06em; text-transform: uppercase; }
+.gm-empty { font-size: 13px; opacity: .65; }
+.gm-form { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.4fr) auto; gap: 6px; margin-top: 6px; }
+.gm-form input { min-width: 0; font: inherit; font-size: 13px; padding: 7px 9px; border-radius: 8px; border: 1px solid rgba(127,127,127,.4); background: transparent; color: inherit; }
+.gm-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+@media (max-width: 520px) { .gm-form { grid-template-columns: 1fr; } }

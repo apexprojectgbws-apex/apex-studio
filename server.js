@@ -12,6 +12,7 @@ import { handleAuthed } from './src/extras.js';
 import { handleMcpRequest } from './src/mcp.js';
 import { diagnoseSearch } from './src/web.js';
 import { handleXiaozhiApi, handleIngest, startXiaozhi, startKeepAlive } from './src/xiaozhi.js';
+import { handleGmailApi, handleGmailCallback } from './src/gmail.js';
 
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const APP_VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version || '1.4.12'; } catch { return '1.4.12'; } })();
@@ -371,6 +372,7 @@ async function handleApi(request, response, url) {
     }
   }
 
+  if (await handleGmailApi(request, response, url, extraHelpers)) return;
   if (await handleXiaozhiApi(request, response, url, extraHelpers)) return;
   if (await handleAuthed(request, response, url, extraHelpers)) return;
   return sendJson(response, 404, { error: 'API route not found.' });
@@ -513,6 +515,12 @@ const server = http.createServer(async (request, response) => {
     }
     if (url.pathname === '/api/ingest/events') {
       await handleIngest(request, response, { readBody: (req) => readJson(req, 200000), send: (status, data) => sendJson(response, status, data) });
+      return;
+    }
+    // Google sends the browser back here after "Connect Gmail". There is no APEX sign-in token on this redirect, so the one-time
+    // `state` value that APEX created when the signed-in user pressed Connect is what proves the request is genuine.
+    if (url.pathname === '/api/gmail/callback' && request.method === 'GET') {
+      await handleGmailCallback(request, response, url);
       return;
     }
     if (!isLogin && !isStatic && !checkAccess(request, response)) return;

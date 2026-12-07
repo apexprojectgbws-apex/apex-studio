@@ -40,6 +40,20 @@ services:
         sync: false          # shown once after you press Connect Gmail; keeps the sign-in across restarts
       - key: APEX_CONTACTS
         sync: false          # optional, e.g. Amit=amit@example.com;Krish=krish@example.com
+      - key: WHATSAPP_TOKEN
+        sync: false          # WhatsApp: permanent System user token from Meta, see docs/WHATSAPP.md
+      - key: WHATSAPP_PHONE_NUMBER_ID
+        sync: false
+      - key: WHATSAPP_VERIFY_TOKEN
+        sync: false          # any secret word; type the same word in Meta's webhook page
+      - key: WHATSAPP_ALLOWED
+        sync: false          # numbers APEX may answer, country code first, comma separated
+      - key: WHATSAPP_APP_SECRET
+        sync: false          # optional but recommended
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false          # Telegram bot token from @BotFather, see docs/TELEGRAM.md
+      - key: TELEGRAM_ALLOWED
+        sync: false          # your numeric Telegram ID(s), comma separated
       - key: APEX_ACCESS_USER
         value: apex
       - key: GROQ_MODEL

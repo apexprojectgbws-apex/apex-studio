@@ -6,6 +6,12 @@ This is a working **first software milestone**, not a claim that the ESP32 voice
 
 ## What works in this version
 
+**New in 1.11.0:** login lockout against password guessing, a smarter calculator, unit converter, date maths and dice (all offline), and a **System check** on the Connections page that tells you what to fix. Details: `CHANGELOG-1.11.0.md`.
+
+**New in 1.10.0:** chat with APEX on **Telegram** (free, no business account): type or send **voice notes**, and due **reminders are pushed to your phone**. Owner-only. Setup: `docs/TELEGRAM.md`.
+
+**New in 1.9.5:** chat with APEX on **WhatsApp** (free Meta test number). Only the numbers you allow get answers; emails still need your yes. Setup: `docs/WHATSAPP.md`.
+
 **New in 1.9.4:** email fixes. APEX itself sends a draft when you say yes (no AI involved), and an old or rejected draft can never be sent: any reply other than a clear yes or no throws the draft away. "Send a message to Krish…" now finds the email tools without the word email.
 
 **New in 1.9.3:** the assistant can **send email from your Gmail** to any address (drafts first, sends only after you say yes). Setup: `docs/GMAIL.md`.

@@ -7340,3 +7340,18 @@ html[data-theme="dark"] .voice-hint {
 .gm-form input { min-width: 0; font: inherit; font-size: 13px; padding: 7px 9px; border-radius: 8px; border: 1px solid rgba(127,127,127,.4); background: transparent; color: inherit; }
 .gm-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 @media (max-width: 520px) { .gm-form { grid-template-columns: 1fr; } }
+
+/* System check (Connections) */
+.dr-panel { margin-top: 17px; }
+.dr-list { list-style: none; margin: 0; padding: 4px 20px 16px; display: grid; gap: 2px; }
+.dr-item { display: grid; grid-template-columns: 14px 1fr; gap: 12px; padding: 12px 0; border-top: 1px solid color-mix(in srgb, currentColor 10%, transparent); }
+.dr-item:first-child { border-top: 0; }
+.dr-item p { margin: 3px 0 0; font-size: 13.5px; line-height: 1.5; opacity: .78; overflow-wrap: anywhere; }
+.dr-item .dr-fix { opacity: .95; }
+.dr-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.dr-tag { font-size: 10.5px; letter-spacing: .08em; opacity: .65; white-space: nowrap; }
+.dr-dot { width: 10px; height: 10px; border-radius: 50%; margin-top: 6px; background: #8a8f98; }
+.dr-ok .dr-dot { background: #1f9d57; }
+.dr-warn .dr-dot { background: #d9922b; }
+.dr-bad .dr-dot { background: #d64545; box-shadow: 0 0 0 3px color-mix(in srgb, #d64545 25%, transparent); }
+.dr-note { padding: 4px 20px 18px; margin: 0; font-size: 14px; opacity: .8; }

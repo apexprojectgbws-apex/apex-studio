@@ -4,6 +4,8 @@ import path from 'node:path';
 import { config, ROOT } from './src/config.js';
 import { getState, readState, updateState, createId, logActivity, checkDueReminders } from './src/store.js';
 import crypto from 'node:crypto';
+import { createThrottle } from './src/throttle.js';
+import { runDoctor } from './src/doctor.js';
 import zlib from 'node:zlib';
 import { chat, testConnection } from './src/assistant.js';
 import { transcribeAudio } from './src/transcribe.js';
@@ -13,6 +15,8 @@ import { handleMcpRequest } from './src/mcp.js';
 import { diagnoseSearch } from './src/web.js';
 import { handleXiaozhiApi, handleIngest, startXiaozhi, startKeepAlive } from './src/xiaozhi.js';
 import { handleGmailApi, handleGmailCallback } from './src/gmail.js';
+import { handleWhatsappApi, handleWhatsappWebhook } from './src/whatsapp.js';
+import { handleTelegramApi, handleTelegramWebhook, startTelegram, pushReminders } from './src/telegram.js';
 
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const APP_VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version || '1.4.12'; } catch { return '1.4.12'; } })();
@@ -64,7 +68,16 @@ async function handleApi(request, response, url) {
     if (!config.accessPassword) return sendJson(response, 409, { error: 'Password protection is not enabled on this APEX server.' });
     const body = ensureObject(await readJson(request));
     const password = String(body.password || '');
-    if (!safeEqual(password, config.accessPassword)) return sendJson(response, 401, { error: 'Incorrect password. Please try again.' });
+    // Too many wrong passwords from one address: refuse for a while, even a correct one. Behind a host's proxy the LAST
+    // forwarded address is the one the proxy itself saw, so it cannot be faked by the visitor.
+    const guessKey = throttleKey(request);
+    const lock = loginThrottle.check(guessKey);
+    if (lock.blocked) {
+      response.setHeader('Retry-After', String(lock.retryAfterSec));
+      return sendJson(response, 429, { error: `Too many wrong passwords. Try again in ${Math.ceil(lock.retryAfterSec / 60)} minute${lock.retryAfterSec > 90 ? 's' : ''}.` });
+    }
+    if (!safeEqual(password, config.accessPassword)) { loginThrottle.fail(guessKey); return sendJson(response, 401, { error: 'Incorrect password. Please try again.' }); }
+    loginThrottle.clear(guessKey);
     const deviceId = cleanText(body.deviceId, 100);
     if (!/^[a-zA-Z0-9_-]{12,100}$/.test(deviceId)) return badRequest(response, 'This browser could not identify the device. Refresh and try again.');
     const token = crypto.randomBytes(32).toString('hex');
@@ -372,7 +385,10 @@ async function handleApi(request, response, url) {
     }
   }
 
+  if (method === 'GET' && pathname === '/api/doctor') return sendJson(response, 200, runDoctor(request));
   if (await handleGmailApi(request, response, url, extraHelpers)) return;
+  if (await handleWhatsappApi(request, response, url, extraHelpers)) return;
+  if (await handleTelegramApi(request, response, url, extraHelpers)) return;
   if (await handleXiaozhiApi(request, response, url, extraHelpers)) return;
   if (await handleAuthed(request, response, url, extraHelpers)) return;
   return sendJson(response, 404, { error: 'API route not found.' });
@@ -478,6 +494,11 @@ function safeEqual(a, b) {
   const hb = crypto.createHash('sha256').update(String(b)).digest();
   return crypto.timingSafeEqual(ha, hb);
 }
+const loginThrottle = createThrottle({ max: 8, windowMs: 10 * 60 * 1000 });
+function throttleKey(request) {
+  const parts = String(request.headers['x-forwarded-for'] || '').split(',').map((part) => part.trim()).filter(Boolean);
+  return parts.at(-1) || request.socket.remoteAddress || 'unknown';
+}
 function clientIp(request) {
   return String(request.headers['x-forwarded-for'] || request.socket.remoteAddress || '').split(',')[0].trim();
 }
@@ -523,6 +544,17 @@ const server = http.createServer(async (request, response) => {
       await handleGmailCallback(request, response, url);
       return;
     }
+    // Meta calls this to verify the webhook (GET) and to deliver WhatsApp messages (POST). It has no APEX token; the verify word and
+    // Meta's signature protect it.
+    if (url.pathname === '/api/whatsapp/webhook') {
+      await handleWhatsappWebhook(request, response, url);
+      return;
+    }
+    // Telegram calls this with a secret header (set up by APEX itself); no APEX sign-in token is involved.
+    if (url.pathname === '/api/telegram/webhook') {
+      await handleTelegramWebhook(request, response);
+      return;
+    }
     if (!isLogin && !isStatic && !checkAccess(request, response)) return;
     if (url.pathname.startsWith('/api/')) {
       if (!['GET', 'POST', 'PATCH', 'PUT', 'DELETE'].includes(request.method || 'GET')) return sendJson(response, 405, { error: 'Method not allowed.' });
@@ -548,11 +580,13 @@ server.listen(config.port, config.host, () => {
   console.log(`  MCP tools: http://${config.host === '0.0.0.0' ? 'localhost' : config.host}:${config.port}/mcp (${config.mcpToken ? 'token required' : 'this computer only'})`);
   const xz = startXiaozhi();
   const awake = startKeepAlive();
+  const tg = startTelegram();
+  console.log(`  Telegram: ${tg.configured ? (tg.autoconnect ? 'bot token found, connecting' : 'bot token found; press Connect on the Connections page') : 'not set up (optional, see docs/TELEGRAM.md)'}`);
   console.log(`  Voice device: ${xz.configured ? 'connecting to your MCP endpoint (see the Voice device page)' : 'not set up (paste the MCP endpoint on the Voice device page, or set APEX_VOICE_ENDPOINT)'}${awake ? '; keeping this server awake' : ''}`);
   console.log('  Stop the server with Ctrl+C in this terminal.\n');
 });
 
-setInterval(() => { void checkDueReminders(); }, 15000).unref();
+setInterval(() => { checkDueReminders().then((due) => { if (due?.length) void pushReminders(due); }).catch(() => {}); }, 15000).unref();
 
 process.on('SIGTERM', () => { server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 3000).unref(); });
 process.on('SIGINT', () => { console.log('\nAPEX Studio stopped.'); server.close(() => process.exit(0)); });

@@ -60,7 +60,10 @@ const TOOL_GROUPS = [
   [/\b(?:notes?|write down|jot|document)\b|नोट/i, ['create_note', 'search_notes']],
   [/\b(?:remember|memory|memories|forget|my name|i (?:like|love|prefer|am|live)|favou?rite)\b|याद रख|भूल/i, ['save_memory', 'list_memories', 'forget_memory']],
   [/\b(?:search\w*|news|headlines?|latest|find\w*|lookup|look up|where|near|nearby|place|location|weather|forecast|temperature|price|score|google|internet|online|mausam)\b|मौसम|खबर|समाचार/i, ['web_search', 'get_weather', 'find_place', 'get_my_location']],
-  [/\b(?:time|date|what day|which day|clock|calculat\w*|plus|minus|times|divided|percent|percentage|square|root|sum|total)\b|\d\s*[-+*/x×÷%^]\s*\d|समय|तारीख/i, ['get_current_time', 'calculate']],
+  [/\b(?:time|date|what day|which day|clock|calculat\w*|plus|minus|times|divided|percent|percentage|square|root|sqrt|sine|cosine|tangent|logarithm|sum|total)\b|\d\s*[-+*/x×÷%^]\s*\d|समय|तारीख/i, ['get_current_time', 'calculate']],
+  [/\b(?:convert\w*|conversion|how (?:many|much)\b[^?.]{0,50}\b(?:in|to|is|are)\b[^?.]{0,30}\b(?:km|kilomet\w+|metres?|meters?|miles?|feet|foot|inch\w*|cm|mm|kg|kilos?|grams?|pounds?|lbs?|ounces?|litres?|liters?|gallons?|minutes?|hours?|seconds?|bytes?|[kmgt]b|mph|celsius|fahrenheit|kelvin|light[- ]?years?)\b)|\b\d+(?:\.\d+)?\s*(?:km|kg|cm|mm|mph|kmph|lbs?|miles?|feet|inches|litres?|liters?|gallons?|celsius|fahrenheit|kelvin|°\s*[cf])\b|\b(?:in|to|into)\s+(?:km|kg|cm|mm|mph|kmph|lbs?|miles?|feet|inches|litres?|liters?|celsius|fahrenheit|kelvin|pounds?|grams?|metres?|meters?)\b/i, ['convert_units']],
+  [/\b(?:how many days|days? (?:until|till|left|between|from|after|before|to go)|what day (?:is|was|will|of)|which day (?:is|was|will)|day of the week|weekday|add \d+ days|\d+ days (?:from|after|before|ago)|countdown|how long (?:until|till|before|since))\b/i, ['date_math', 'get_current_time']],
+  [/\b(?:roll\w*|dice|die|flip\w*|coin|toss\w*|random|heads or tails|pick (?:one|a number|between|any)|choose (?:one|between|for me))\b/i, ['random_pick']],
   [/\b(?:play\w*|song|songs|music|gaana|gana|track|playlist|album)\b|गाना|संगीत/i, ['play_music']],
   [/\b(?:devices?|esp32|hardware|connected)\b/i, ['list_devices']],
 ];

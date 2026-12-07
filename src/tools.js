@@ -1,3 +1,4 @@
+import { safeArithmetic, convertUnits, dateMath, randomPick } from './mathtools.js';
 import { getState, updateState, createId, logActivity } from './store.js';
 import { webSearch, getWeather, findPlace, getMyLocation } from './web.js';
 import { listDevices } from './devices.js';
@@ -29,8 +30,20 @@ export const TOOL_DEFINITIONS = [
     parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
   },
   {
-    type: 'function', name: 'calculate', description: 'Calculate a basic arithmetic expression. Only use for arithmetic, not general code.',
-    parameters: { type: 'object', properties: { expression: { type: 'string', description: 'Arithmetic, for example (12 + 8) / 4' } }, required: ['expression'], additionalProperties: false },
+    type: 'function', name: 'calculate', description: 'Calculate an arithmetic expression: + - * / % ^, parentheses, sqrt, cbrt, abs, round, sin/cos/tan (degrees), log, ln, pi, e, and "20% of 150". Not general code.',
+    parameters: { type: 'object', properties: { expression: { type: 'string', description: 'For example (12 + 8) / 4 or sqrt(144) or 20% of 150' } }, required: ['expression'], additionalProperties: false },
+  },
+  {
+    type: 'function', name: 'convert_units', description: 'Convert a number between units: length, mass, volume, speed, area, time, data size, energy, temperature (Celsius, Fahrenheit, Kelvin), light years, astronomical units.',
+    parameters: { type: 'object', properties: { value: { type: 'number' }, from: { type: 'string', description: 'For example miles, kg, celsius, GB' }, to: { type: 'string', description: 'For example km, pounds, fahrenheit, MB' } }, required: ['value', 'from', 'to'], additionalProperties: false },
+  },
+  {
+    type: 'function', name: 'date_math', description: 'Date arithmetic with exact results: days until a date, days between two dates, a date N days from today or from another date, or the weekday of a date. Dates are YYYY-MM-DD.',
+    parameters: { type: 'object', properties: { action: { type: 'string', enum: ['days_until', 'days_between', 'add_days', 'weekday'] }, date: { type: 'string', description: 'YYYY-MM-DD (the target, or the first date, or the start for add_days; optional for add_days = today)' }, date2: { type: 'string', description: 'YYYY-MM-DD second date for days_between' }, days: { type: 'integer', description: 'Days to add (negative = before) for add_days' } }, required: ['action'], additionalProperties: false },
+  },
+  {
+    type: 'function', name: 'random_pick', description: 'Truly random results: roll dice, flip a coin, a random number in a range, or pick one of several options.',
+    parameters: { type: 'object', properties: { kind: { type: 'string', enum: ['dice', 'coin', 'number', 'choice'] }, sides: { type: 'integer' }, count: { type: 'integer', description: 'Number of dice' }, min: { type: 'integer' }, max: { type: 'integer' }, options: { type: 'array', items: { type: 'string' } } }, required: ['kind'], additionalProperties: false },
   },
   {
     type: 'function', name: 'create_task', description: 'Create a task in the user’s APEX task list.',
@@ -94,54 +107,6 @@ export const TOOL_DEFINITIONS = [
   },
 ];
 
-function safeArithmetic(expression) {
-  const source = String(expression).replace(/\s+/g, '');
-  if (!source || source.length > 100 || !/^[0-9.+*/()%\-^]+$/.test(source)) throw new Error('Use numbers and arithmetic symbols only.');
-  const tokens = source.match(/\d*\.?\d+(?:e[+-]?\d+)?|[()+*/%\-^]/gi) || [];
-  if (tokens.join('') !== source) throw new Error('That expression contains unsupported symbols.');
-  let index = 0;
-  const peek = () => tokens[index];
-  const take = () => tokens[index++];
-  const parsePrimary = () => {
-    const token = take();
-    if (token === '+') return parsePrimary();
-    if (token === '-') return -parsePrimary();
-    if (token === '(') {
-      const value = parseAddSub();
-      if (take() !== ')') throw new Error('Missing closing parenthesis.');
-      return value;
-    }
-    if (!token || !/^\d/.test(token)) throw new Error('Expected a number.');
-    return Number(token);
-  };
-  const parsePower = () => {
-    let left = parsePrimary();
-    if (peek() === '^') { take(); left = left ** parsePower(); }
-    return left;
-  };
-  const parseMulDiv = () => {
-    let left = parsePower();
-    while (['*', '/', '%'].includes(peek())) {
-      const op = take(); const right = parsePower();
-      if ((op === '/' || op === '%') && right === 0) throw new Error('Division by zero is not allowed.');
-      left = op === '*' ? left * right : op === '/' ? left / right : left % right;
-    }
-    return left;
-  };
-  const parseAddSub = () => {
-    let left = parseMulDiv();
-    while (peek() === '+' || peek() === '-') {
-      const op = take(); const right = parseMulDiv();
-      left = op === '+' ? left + right : left - right;
-    }
-    return left;
-  };
-  const answer = parseAddSub();
-  if (index !== tokens.length) throw new Error('Could not read the full expression.');
-  if (!Number.isFinite(answer)) throw new Error('That expression has no finite result.');
-  return Number(answer.toPrecision(12));
-}
-
 const timestamp = () => new Date().toISOString();
 
 // ctx.turnId is set only by the web assistant (one id per chat turn). Email tools refuse to run without it, so MCP callers and the
@@ -165,6 +130,9 @@ export async function executeTool(name, args = {}, ctx = {}) {
     }
     case 'list_devices': return { devices: listDevices() };
     case 'calculate': return { expression: args.expression, result: safeArithmetic(args.expression) };
+    case 'convert_units': return convertUnits(args.value, args.from, args.to);
+    case 'date_math': return dateMath(args);
+    case 'random_pick': return randomPick(args);
     case 'web_search': {
       const result = await webSearch({ query: args.query, topic: args.topic, timeRange: args.time_range });
       logActivity('search', `Web search (${result.topic}): ${String(args.query || '').slice(0, 80)}`);

@@ -1,4 +1,7 @@
-// Voice device page: connect APEX Studio to your voice hardware agent (its MCP endpoint), see status, calls and metrics.
+// Voice device page: connect APEX Studio to your voice hardware agent (its MCP endpoint), see status, calls and metrics,
+// and find the facts and flash command for the device firmware.
+import { FIRMWARE, FLASH_MAP, PARTITIONS, DEVICE_TOOLS, cleanPort, buildFlashCommand } from './firmware.js?v=1120';
+
 export function initVoicelink(ctx) {
   const { ui, MAIN, api, escapeHtml: esc, notifyToast, askConfirm, formatRelative, pageHead } = ctx;
   const xz = { status: null, events: [], error: '', timer: null, busy: false };
@@ -29,10 +32,26 @@ export function initVoicelink(ctx) {
     return `${status}${note}${metrics}${tools}${log}`;
   }
 
+  function firmwareHtml() {
+    const f = FIRMWARE;
+    const facts = [['Firmware', `${f.name} ${f.version} (${f.idf}), built ${f.built}`], ['Board', `${f.board}: ${f.chip}`], ['Display', f.display], ['Microphone', f.mic], ['Speaker amplifier', f.amp], ['Cloud', f.cloud]];
+    const flash = `<details class="fw-details"><summary>Flash or update the firmware</summary>
+      <ol class="xz-steps"><li>Install Python, then once: <code>python -m pip install esptool</code>. Plug the board in with a USB <b>data</b> cable.</li><li>Easiest: use the <b>APEX firmware kit</b> and double-click <code>Flash-APEX.bat</code>. It checks the files, can back up the board first, finds the port and flashes.</li><li>Manual way: open PowerShell in the folder with the 5 firmware files and run the command below. Wi-Fi and activation are kept.</li><li>If it cannot connect: hold <b>BOOT</b>, tap <b>RESET</b>, release BOOT, then run it again. Try <code>-b 115200</code> for a weak cable.</li></ol>
+      <div class="fw-row"><div class="field"><label for="fwPort">Port</label><input id="fwPort" type="text" value="COM3" maxlength="40" autocomplete="off" spellcheck="false" /></div><button class="button small" type="button" data-fw="copy">Copy command</button></div>
+      <code class="fw-code" id="fwCommand">${esc(buildFlashCommand('COM3'))}</code>
+      <table class="fw-table"><thead><tr><th>File</th><th>Address</th></tr></thead><tbody>${FLASH_MAP.map(([file, address]) => `<tr><td>${esc(file)}</td><td>${esc(address)}</td></tr>`).join('')}</tbody></table></details>`;
+    const first = `<details class="fw-details"><summary>First start and pairing</summary>
+      <ol class="xz-steps"><li>With no Wi-Fi saved, the screen shows <b>Wi-Fi Configuration Mode</b> and a <b>Hotspot</b> name. Join it with your phone and open the address shown (normally 192.168.4.1).</li><li>Choose your Wi-Fi. Leave <b>Custom OTA URL</b> empty.</li><li>If the screen shows a code, enter it on xiaozhi.me to bind the device to your agent.</li><li>Paste the agent's MCP endpoint in the box above and press <b>Save and connect</b>.</li><li>To watch the board: <code>python -m serial.tools.miniterm COM3 115200</code>.</li></ol></details>`;
+    const parts = `<details class="fw-details"><summary>Flash map (16 MB)</summary><table class="fw-table"><thead><tr><th>Partition</th><th>Address</th><th>Size</th></tr></thead><tbody>${PARTITIONS.map(([name, address, size]) => `<tr><td>${esc(name)}</td><td>${esc(address)}</td><td>${esc(size)}</td></tr>`).join('')}</tbody></table></details>`;
+    return `<section class="panel xz-firmware"><div class="panel-head"><div><h2 class="panel-title">Device firmware</h2><span class="panel-meta">${esc(f.name.toUpperCase())} ${esc(f.version)} · ${esc(f.board.toUpperCase())} BOARD</span></div></div>
+      <dl class="xz-facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>${flash}${first}${parts}
+      <p class="muted fw-note">The device also has its own tools for the cloud AI:</p><div class="xz-chips">${DEVICE_TOOLS.map((name) => `<span>${esc(name)}</span>`).join('')}</div></section>`;
+  }
+
   function page() {
     const how = `<section class="panel"><div class="panel-head"><div><h2 class="panel-title">Set up in 3 steps</h2><span class="panel-meta">YOUR VOICE AGENT CONSOLE</span></div></div><ol class="xz-steps"><li>Open the console of your voice agent, open the agent, and find <b>MCP endpoint</b> (MCP 接入点). Copy the address that starts with <code>wss://</code>.</li><li>Paste it below and press <b>Save and connect</b>. Keep APEX Studio running.</li><li>Say to your device: <i>"What tasks do I have?"</i> or <i>"Ask APEX who is the chief minister of Bihar"</i>.</li></ol>
       <form id="xzForm" class="xz-form"><div class="field"><label for="xzEndpoint">MCP endpoint address</label><input id="xzEndpoint" name="endpoint" type="password" autocomplete="off" spellcheck="false" placeholder="wss://…/mcp/?token=…" /></div><button class="button primary" type="submit">Save and connect</button></form></section>`;
-    return `${pageHead('voicelink', '<button class="button" data-xz="refresh">Refresh</button>')}${how}<div id="xzLive">${liveHtml()}</div>`;
+    return `${pageHead('voicelink', '<button class="button" data-xz="refresh">Refresh</button>')}${how}<div id="xzLive">${liveHtml()}</div>${firmwareHtml()}`;
   }
 
   async function load() {
@@ -63,6 +82,20 @@ export function initVoicelink(ctx) {
         default: break;
       }
     } catch (error) { notifyToast(error.message, 'error'); }
+  });
+  MAIN.addEventListener('input', (event) => {
+    if (event.target.id !== 'fwPort') return;
+    const out = MAIN.querySelector('#fwCommand');
+    if (out) out.textContent = buildFlashCommand(event.target.value);
+  });
+  MAIN.addEventListener('click', async (event) => {
+    const t = event.target.closest('[data-fw="copy"]');
+    if (!t) return;
+    const text = buildFlashCommand(MAIN.querySelector('#fwPort')?.value);
+    const field = MAIN.querySelector('#fwPort');
+    if (field && field.value.trim() !== cleanPort(field.value)) notifyToast('That port name looked odd, so COM3 was used.');
+    try { await navigator.clipboard.writeText(text); notifyToast('Command copied.'); }
+    catch { notifyToast('Could not copy. Select the command and copy it by hand.', 'error'); }
   });
   MAIN.addEventListener('submit', async (event) => {
     if (event.target.id !== 'xzForm') return;

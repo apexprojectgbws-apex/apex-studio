@@ -6,6 +6,8 @@ This is a working **first software milestone**, not a claim that the ESP32 voice
 
 ## What works in this version
 
+**New in 1.12.0:** the **Voice device** page now has a *Device firmware* card made from your ESP32-S3 firmware: facts, flash map, a flash-command builder and first-start steps. See `docs/ESP32_FIRMWARE.md`.
+
 **New in 1.11.0:** login lockout against password guessing, a smarter calculator, unit converter, date maths and dice (all offline), and a **System check** on the Connections page that tells you what to fix. Details: `CHANGELOG-1.11.0.md`.
 
 **New in 1.10.0:** chat with APEX on **Telegram** (free, no business account): type or send **voice notes**, and due **reminders are pushed to your phone**. Owner-only. Setup: `docs/TELEGRAM.md`.

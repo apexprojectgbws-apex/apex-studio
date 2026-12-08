@@ -7355,3 +7355,14 @@ html[data-theme="dark"] .voice-hint {
 .dr-warn .dr-dot { background: #d9922b; }
 .dr-bad .dr-dot { background: #d64545; box-shadow: 0 0 0 3px color-mix(in srgb, #d64545 25%, transparent); }
 .dr-note { padding: 4px 20px 18px; margin: 0; font-size: 14px; opacity: .8; }
+
+/* Device firmware card (Voice device page) */
+.fw-details { border-top: 1px solid var(--line); padding: 4px 0; }
+.fw-details summary { cursor: pointer; font-weight: 600; font-size: 14px; padding: 10px 0; }
+.fw-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; margin: 8px 0; }
+.fw-row .field { min-width: 160px; flex: 0 1 220px; }
+.fw-code { display: block; padding: 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; user-select: all; margin: 8px 0 12px; }
+.fw-table { width: 100%; border-collapse: collapse; font-size: 13.5px; margin: 6px 0 10px; }
+.fw-table th, .fw-table td { text-align: left; padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.fw-table th { font-size: 11px; letter-spacing: .06em; opacity: .7; font-weight: 600; }
+.fw-note { margin: 14px 0 0; font-size: 13px; }

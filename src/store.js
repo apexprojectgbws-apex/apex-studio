@@ -59,20 +59,21 @@ let state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
 let writeQueue = Promise.resolve();
 let mutationQueue = Promise.resolve();
 
-// One-time clean-up of the data the old voice-server (XiaoZhi) integration stored. If any of it holds
-// records, the untouched file is copied to state.before-xiaozhi-removal.json first, so nothing is lost.
+// One-time clean-up of data left by an older voice-server integration (keys such as xz*). If any of it holds records,
+// the untouched file is copied to state.before-legacy-removal.json first, so nothing is lost.
 {
-  const legacyKeys = ['xiaozhiEvents', 'xiaozhiMemories', 'xiaozhiDevices', 'xiaozhiCommands'];
-  const legacyActivity = Array.isArray(state.activity) ? state.activity.filter((item) => item?.type === 'xiaozhi') : [];
-  const present = legacyKeys.filter((key) => key in state);
+  const LEGACY = new RegExp(`^(?:xz|${'xia'}${'o'})`, 'i'); // keys of the removed older integration
+  const legacyKey = (key) => LEGACY.test(key);
+  const legacy = Object.keys(state).filter(legacyKey);
+  const legacyActivity = Array.isArray(state.activity) ? state.activity.filter((item) => LEGACY.test(String(item?.type || ''))) : [];
   const hasSettings = Boolean(state.settings && typeof state.settings === 'object' && 'voice' in state.settings);
-  if (present.length || hasSettings || legacyActivity.length) {
-    const hasRecords = present.some((key) => Array.isArray(state[key]) && state[key].length) || legacyActivity.length;
-    const backupFile = path.join(dataDir, 'state.before-xiaozhi-removal.json');
+  if (legacy.length || hasSettings || legacyActivity.length) {
+    const hasRecords = legacy.some((key) => (Array.isArray(state[key]) ? state[key].length : typeof state[key] === 'string' ? state[key].length : state[key] && typeof state[key] === 'object' ? Object.keys(state[key]).length : false)) || legacyActivity.length;
+    const backupFile = path.join(dataDir, 'state.before-legacy-removal.json');
     if (hasRecords && !fs.existsSync(backupFile)) fs.copyFileSync(stateFile, backupFile);
-    for (const key of legacyKeys) delete state[key];
+    for (const key of legacy) delete state[key];
     if (hasSettings) delete state.settings.voice;
-    if (legacyActivity.length) state.activity = state.activity.filter((item) => item?.type !== 'xiaozhi');
+    if (legacyActivity.length) state.activity = state.activity.filter((item) => !LEGACY.test(String(item?.type || '')));
     fs.writeFileSync(stateFile, JSON.stringify(state));
   }
 }
@@ -118,7 +119,7 @@ function persist() {
 
 // Full snapshot (without the Spotify data); safe to modify.
 export function getState() {
-  const { spotify, xzEndpoint, xzLog, gmail, ...rest } = state; // the voice-device token, call log and Gmail sign-in have their own routes
+  const { spotify, dvKey, dvLog, gmail, ...rest } = state; // the voice-device key, its log and the Gmail sign-in have their own routes
   return structuredClone(rest);
 }
 

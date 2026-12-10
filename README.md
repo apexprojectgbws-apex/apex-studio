@@ -6,7 +6,9 @@ This is a working **first software milestone**, not a claim that the ESP32 voice
 
 ## What works in this version
 
-**New in 1.12.0:** the **Voice device** page now has a *Device firmware* card made from your ESP32-S3 firmware: facts, flash map, a flash-command builder and first-start steps. See `docs/ESP32_FIRMWARE.md`.
+**New in 2.0.0:** APEX now has its own voice-device system, with no outside voice service. The ESP32 device connects straight to this server: it listens, answers aloud (with the same AI and tools as the Assistant, including web search), plays music from YouTube and has its own Wi-Fi setup page. New **Voice device** page and new firmware (`APEX_Voice_Firmware`). Also: in Settings, the assistant voice defaults to *Google US English (en-US)* in Chrome. Setup: `docs/DEVICE.md`; details: `CHANGELOG-2.0.0.md`.
+
+
 
 **New in 1.11.0:** login lockout against password guessing, a smarter calculator, unit converter, date maths and dice (all offline), and a **System check** on the Connections page that tells you what to fix. Details: `CHANGELOG-1.11.0.md`.
 
@@ -18,11 +20,11 @@ This is a working **first software milestone**, not a claim that the ESP32 voice
 
 **New in 1.9.3:** the assistant can **send email from your Gmail** to any address (drafts first, sends only after you say yes). Setup: `docs/GMAIL.md`.
 
-**New in 1.9.2:** fixes for the online (Render) setup. The server now keeps itself awake while a voice device address is saved (a sleeping free instance was dropping the link), the Voice device page warns when the address is only stored on the server's temporary disk and must be added as `APEX_XIAOZHI_MCP_ENDPOINT` in the hosting dashboard, the link no longer restarts itself when the device cloud does not answer pings, and connection errors explain what to do.
+Older notes: see the CHANGELOG file for this version.Older notes: see the CHANGELOG file for this version.
 
 **New in 1.9.1:** the device page is now called **Voice device** (no brand names in the web app); weather works for any city ("Gaya Bihar" too) and is answered directly without using AI allowance; far fewer tokens per request (only the needed tools are sent) and optional free backup AI providers (`GEMINI_API_KEY`, `CEREBRAS_API_KEY`, `OPENROUTER_API_KEY`) that take over when Groq's free allowance is used up. See `docs/ALLOWANCE.md`.
 
-**New in 1.9.0:** XiaoZhi is back, rebuilt for the xiaozhi.me cloud console. APEX connects out to your agent's MCP endpoint and gives it tools (tasks, reminders, notes, memory, weather, search, time, calculator, `apex_ask`). New **XiaoZhi** page with status, metrics and call history; `docs/XIAOZHI.md` has the steps.
+Older notes: see the CHANGELOG file for this version.Older notes: see the CHANGELOG file for this version.
 
 **New in 1.8.9:** faster answers: search engines are no longer waited for one by one (the first good result plus a 0.7 s grace is enough, 4.5 s hard cap), side sources are capped at 3.5 s, page excerpts at 1.5 s and the whole pre-answer search at 7 s.
 
@@ -34,7 +36,7 @@ This is a working **first software milestone**, not a claim that the ESP32 voice
 
 **New in 1.8.5:** Piper is removed. APEX speaks with the voice built into the phone or browser (instant, nothing to install, same on the laptop and on Render). A cloud voice (Google, Azure or ElevenLabs) is only used if you add its key, see docs/CLOUD_VOICE.md.
 
-**New in 1.8.2:** several Groq keys can be listed in `GROQ_API_KEY` (comma-separated) and are used in turn; the music player sits under the sidebar. **In 1.8.0:** the XiaoZhi integration is removed from the backend and the web app (event ingestion, command queue, conversation archive, metrics, live status, presentation mode, device memory mirror); see `CHANGELOG-1.8.0.md`.
+**New in 1.8.2:** several Groq keys can be listed in `GROQ_API_KEY` (comma-separated) and are used in turn; the music player sits under the sidebar. Older device features were removed in 1.8.0; see `CHANGELOG-1.8.0.md`.
 
 **New in 1.7.8:** minimal black-and-white start-up animation, cloud voices so a Render-hosted APEX speaks with a male Hindi/English voice and never the browser voice (see `docs/CLOUD_VOICE.md`).
 
@@ -42,9 +44,9 @@ This is a working **first software milestone**, not a claim that the ESP32 voice
 
 **New in 1.7.6:** APEX now speaks in a male voice by default (including Hindi, with masculine Hindi grammar), sounds more natural, answers faster, and has a start-up animation plus a short unlock animation after the password; see `CHANGELOG-1.7.6.md`.
 
-**New in 1.7.5:** friendlier assistant instructions (team and school facts, no exhibition framing), a `play_music` tool, better web search (Wikipedia and page excerpts), the XiaoZhi command card removed from Conversations, and fixes for the phone-screenshot errors; see `CHANGELOG-1.7.5.md`.
+Older notes: see the CHANGELOG file for this version.Older notes: see the CHANGELOG file for this version.
 
-**New in 1.7.4:** APEX Studio is now an MCP server (`/mcp`, plus `scripts/mcp-stdio.js` for Claude Desktop) so MCP apps can use its tasks, notes, reminders, weather, search and devices, and the assistant can list connected devices and send commands to a XiaoZhi device. Setup and safety notes: `docs/MCP.md`. Self-test: `npm run test:mcp`.
+Older notes: see the CHANGELOG file for this version.Older notes: see the CHANGELOG file for this version.
 
 **New in 1.7.3:** say "play <song>" (also in Hindi, e.g. "तुम ही हो गाना चलाओ") and APEX plays it from YouTube, also inside Live voice. Live voice: A round sound-bar button in the Assistant input bar opens a blurred, hands-free conversation with a sound-reactive particle sphere and live captions; see `CHANGELOG-1.7.0.md`.
 

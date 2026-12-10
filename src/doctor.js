@@ -6,7 +6,7 @@ import { ttsStatus } from './tts.js';
 import { gmailStatus } from './gmail.js';
 import { telegramStatus } from './telegram.js';
 import { whatsappStatus } from './whatsapp.js';
-import { xiaozhiStatus } from './xiaozhi.js';
+import { deviceStatus } from './device.js';
 
 const check = (id, status, label, detail, fix = '') => ({ id, status, label, detail, fix });
 
@@ -55,12 +55,16 @@ export function runDoctor(request) {
     : !wa.webhookReady || !wa.allowedCount ? check('whatsapp', 'warn', 'WhatsApp', 'Token found, but the verify word or the allowed numbers are missing.', 'Set WHATSAPP_VERIFY_TOKEN and WHATSAPP_ALLOWED.')
       : wa.lastError ? check('whatsapp', 'warn', 'WhatsApp', wa.lastError) : check('whatsapp', 'ok', 'WhatsApp', 'Set up.'));
 
-  const xz = xiaozhiStatus();
-  checks.push(!xz.configured ? check('device', 'info', 'Voice device (ESP32)', 'Not linked yet.', 'Voice device page → paste the MCP endpoint.')
-    : xz.connected ? check('device', 'ok', 'Voice device (ESP32)', 'The device link is connected.')
-      : check('device', 'warn', 'Voice device (ESP32)', xz.error || 'Linked but not connected right now.', 'Open the Voice device page for details.'));
+  const dv = deviceStatus(request);
+  checks.push(dv.onlineCount ? check('device', 'ok', 'Voice device (ESP32)', `${dv.onlineCount} device${dv.onlineCount > 1 ? 's' : ''} connected.`)
+    : dv.devices.length ? check('device', 'warn', 'Voice device (ESP32)', 'The device was connected before but is offline now.', 'Check its power and Wi-Fi. Open the Voice device page for details.')
+      : check('device', 'info', 'Voice device (ESP32)', 'No device has connected yet.', 'Open the Voice device page: it shows the address and the key to type into the device.'));
+  checks.push(!dv.speech.usable ? check('devvoice', 'bad', 'Device voice', 'The device has no voice to speak with.', dv.ffmpeg.available ? 'Set a cloud voice key (docs/CLOUD_VOICE.md) or install espeak-ng.' : 'Install ffmpeg (Windows: winget install Gyan.FFmpeg), then restart APEX Studio.')
+    : check('devvoice', 'ok', 'Device voice', `Speaks with: ${dv.speech.voices.filter((v) => v.ready).map((v) => v.label).join(', then ')}.`));
 
-  checks.push(config.youtubeApiKeys.length ? check('music', 'ok', 'Music search', 'YouTube key found.') : check('music', 'info', 'Music search', 'No YouTube key; music search may be limited.', 'Optional: YOUTUBE_API_KEY (see docs/YOUTUBE_KEYS.md).'));
+  checks.push(config.youtubeApiKeys.length ? check('music', 'ok', 'Music search', 'YouTube key found.') : check('music', 'info', 'Music search', 'No YouTube key; yt-dlp will search by itself.', 'Optional: YOUTUBE_API_KEY (see docs/YOUTUBE_KEYS.md).'));
+  checks.push(dv.music.ready ? check('musicplay', 'ok', 'Music on the device', `ffmpeg and ${dv.music.ytdlp ? `yt-dlp ${dv.music.ytdlpVersion}` : 'a Piped server'} are ready.`)
+    : check('musicplay', 'warn', 'Music on the device', `Cannot play music yet: ${!dv.music.ffmpeg ? 'ffmpeg' : 'yt-dlp'} is missing.`, 'Windows: winget install Gyan.FFmpeg and winget install yt-dlp.yt-dlp, then restart APEX Studio.'));
   checks.push(config.tavilyApiKey ? check('search', 'ok', 'Web search', 'Free sources plus Tavily.') : check('search', 'ok', 'Web search', 'Free sources (no key needed).', 'Optional: TAVILY_API_KEY makes general search more reliable.'));
 
   const summary = { ok: 0, warn: 0, bad: 0, info: 0 };

@@ -1,13 +1,13 @@
 import { api } from './api.js?v=186';
 import { initExtras } from './extras.js?v=183';
-import { initVoicelink } from './voicelink.js?v=1120';
+import { initVoicelink } from './voicelink.js?v=2000';
 import { initGmail } from './gmail.js?v=194';
 import { initWhatsapp } from './whatsapp.js?v=1110';
 import { initTelegram } from './telegram.js?v=1110';
 import { initDoctor } from './doctor.js?v=1120';
 import { initLive } from './live.js?v=186';
-import { pickBrowserVoice, tuneUtterance, warmVoices, allowBrowserVoice, listVoices, describeVoice, getSavedVoiceName, saveVoiceName } from './voicepick.js?v=186';
-const PAGE_VERSION = '1.12.0'; // must match package.json; used to spot old/new files mixed together
+import { pickBrowserVoice, tuneUtterance, warmVoices, allowBrowserVoice, listVoices, describeVoice, getSavedVoiceName, saveVoiceName } from './voicepick.js?v=2000';
+const PAGE_VERSION = '2.0.0'; // must match package.json; used to spot old/new files mixed together
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -83,7 +83,7 @@ const pages = {
   search: { title: 'Search', eyebrow: 'FIND ANYTHING', subtitle: 'Search tasks, notes, reminders and memories in one place.' },
   hardware: { title: 'Hardware', eyebrow: 'BUILD / CHECKLIST', subtitle: 'Track every hardware test for the APEX device, with notes, until the build is ready.' },
   demo: { title: 'Demo', eyebrow: 'EXHIBITION / READY', subtitle: 'Your demo script and a fallback recording in case something fails.' },
-  voicelink: { title: 'Voice device', eyebrow: 'DEVICE / VOICE AGENT', subtitle: 'Connect your voice hardware so the device can use APEX: tasks, reminders, notes, search and more.' },
+  voicelink: { title: 'Voice device', eyebrow: 'DEVICE / APEX VOICE', subtitle: 'Connect the APEX voice hardware: it listens, talks, plays music and searches the web using this server.' },
   connections: { title: 'Connections', eyebrow: 'SYSTEM / INTEGRATIONS', subtitle: 'See what is connected now (AI, music, Gmail) and what comes next for APEX.' },
   settings: { title: 'Settings', eyebrow: 'PREFERENCES / SECURITY', subtitle: 'Control the model, memory, and your local workspace.' },
 };
@@ -561,9 +561,12 @@ function voiceCardHtml() {
     if (!voices.length) return `<div class="field"><label>${label}</label><p class="voice-hint">No ${base === 'hi' ? 'Hindi' : 'English'} voice was found on this device yet. Install one in the phone or browser speech settings (for example Google हिन्दी / Microsoft Hemant), then reopen this page.</p></div>`;
     const saved = getSavedVoiceName(gender, base);
     const info = describeVoice(synth, base, wantMale);
-    const options = [`<option value="" ${saved ? '' : 'selected'}>Automatic (best ${gender} match)</option>`]
-      .concat(voices.map((voice) => `<option value="${escapeHtml(voice.name)}" ${saved === voice.name ? 'selected' : ''}>${escapeHtml(voice.name)} (${escapeHtml(String(voice.lang || '').replace('_', '-'))})</option>`)).join('');
+    // In Chrome, "Google US English (en-US)" is the default English voice until the user picks another one.
+    const defaultName = !saved && base === 'en' && info.voice && /^google us english$/i.test(info.voice.name) ? info.voice.name : '';
+    const options = [`<option value="" ${saved || defaultName ? '' : 'selected'}>Automatic (best ${gender} match)</option>`]
+      .concat(voices.map((voice) => `<option value="${escapeHtml(voice.name)}" ${saved === voice.name || defaultName === voice.name ? 'selected' : ''}>${escapeHtml(voice.name)} (${escapeHtml(String(voice.lang || '').replace('_', '-'))})</option>`)).join('');
     const status = info.chosen ? `Using your pick: ${info.voice.name}.`
+      : defaultName ? `Default in Chrome: ${info.voice.name}. Pick another voice here any time.`
       : info.knownGender ? `Using ${info.voice.name}, a ${gender} voice.`
         : `No ${gender} voice was found on this device, so APEX uses ${info.voice.name} with a ${wantMale ? 'lower' : 'higher'} pitch. Some phone voices ignore pitch: pick another voice from the list, or install a ${gender} voice in the device speech settings.`;
     return `<div class="field"><label for="voicePick-${base}">${label}</label><select id="voicePick-${base}" data-action="pick-voice" data-lang="${base}">${options}</select><p class="voice-hint">${escapeHtml(status)}</p></div>`;

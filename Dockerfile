@@ -1,5 +1,10 @@
 # APEX Studio - works on Render, Railway, Fly.io, Koyeb, or any Docker host.
+# The image contains everything the voice device needs: ffmpeg (turns speech and music into speaker audio),
+# yt-dlp (finds the audio of a YouTube song) and espeak-ng (an offline backup voice).
 FROM node:22-alpine
+RUN apk add --no-cache ffmpeg python3 py3-pip espeak-ng ca-certificates \
+ && pip install --no-cache-dir --break-system-packages -U yt-dlp \
+ && ffmpeg -version | head -n1 && yt-dlp --version
 WORKDIR /app
 ENV NODE_ENV=production
 COPY package.json ./

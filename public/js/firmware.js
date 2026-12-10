@@ -1,37 +1,51 @@
-// Facts about the APEX voice-device firmware (read from the firmware files) and the flash command builder.
+// Facts about the APEX Voice firmware (the Arduino sketch in APEX_Voice_Firmware) shown on the Voice device page.
 // Plain data and pure functions, so they can be tested without a browser.
 export const FIRMWARE = {
-  name: 'XiaoZhi',
-  version: '2.6.0',
-  idf: 'ESP-IDF 6.1.1',
-  built: '2 Dec 2026',
-  board: 'apex-custom',
-  chip: 'ESP32-S3 N16R8 (16 MB flash, 8 MB PSRAM)',
-  display: 'SH1106 128×64 OLED (I²C)',
+  name: 'APEX Voice',
+  version: '1.0.0',
+  protocol: 1,
+  board: 'ESP32-S3 DevKit N16R8',
+  chip: 'ESP32-S3 (16 MB flash, 8 MB PSRAM)',
+  display: 'SH1106 128×64 OLED (I²C, address 0x3C)',
   mic: 'INMP441 (I²S)',
-  amp: 'MAX98357A (I²S)',
-  cloud: 'api.tenclass.net/xiaozhi (XiaoZhi cloud)',
+  amp: 'MAX98357A (I²S) with a 4 Ω speaker',
 };
 
-// File and flash address, in the order they are written. Must match the firmware kit.
-export const FLASH_MAP = [
-  ['bootloader.bin', '0x0'],
-  ['partition-table.bin', '0x8000'],
-  ['ota_data_initial.bin', '0xd000'],
-  ['xiaozhi.bin', '0x20000'],
-  ['generated_assets.bin', '0x800000'],
+// Default wiring (the same as the APEX wiring diagram). Every pin can be changed on the device's setup page.
+export const PINS = [
+  ['Microphone + amplifier', 'BCLK / SCK', 'GPIO 5', 'shared by both'],
+  ['Microphone + amplifier', 'LRC / WS', 'GPIO 6', 'shared by both'],
+  ['Microphone INMP441', 'SD (data out)', 'GPIO 4', 'L/R pin to GND'],
+  ['Amplifier MAX98357A', 'DIN (data in)', 'GPIO 7', 'SD pin to 3V3, GAIN open'],
+  ['OLED SH1106', 'SDA', 'GPIO 1', 'VCC 3V3'],
+  ['OLED SH1106', 'SCL', 'GPIO 2', ''],
+  ['Button', 'one side', 'GPIO 0 (BOOT)', 'other side to GND'],
 ];
 
-export const PARTITIONS = [
-  ['nvs (Wi-Fi, activation)', '0x9000', '16 KB'],
-  ['otadata', '0xD000', '8 KB'],
-  ['ota_0 (app)', '0x20000', '4032 KB'],
-  ['ota_1 (app, for updates)', '0x410000', '4032 KB'],
-  ['assets (font)', '0x800000', '8 MB'],
+// Arduino IDE settings (Tools menu). A wrong value here is the most common reason for "it does not start".
+export const ARDUINO_SETTINGS = [
+  ['Board', 'ESP32S3 Dev Module (Arduino-ESP32 core 3.x)'],
+  ['PSRAM', 'OPI PSRAM'],
+  ['Flash Size', '16MB (128Mb)'],
+  ['Partition Scheme', '16M Flash (3MB APP/9.9MB FATFS)'],
+  ['USB CDC On Boot', 'Enabled (so the serial monitor works)'],
+  ['Upload Speed', '921600 (use 115200 if upload fails)'],
 ];
 
-// Tools the firmware offers to the cloud AI by itself (not APEX tools).
-export const DEVICE_TOOLS = ['get_device_status', 'audio_speaker.set_volume', 'screen.set_brightness', 'screen.set_theme', 'get_system_info', 'reboot', 'upgrade_firmware'];
+export const WIFI_SETUP = [
+  'Power the device. With no Wi-Fi saved, it opens its own Wi-Fi called APEX-Setup-XXXX (the password is shown on its screen).',
+  'Join that Wi-Fi with your phone. The setup page opens by itself (or go to 192.168.4.1).',
+  'Pick your home Wi-Fi, type its password, paste the Server address and Device key from this page, and press Save.',
+  'The device restarts, joins your Wi-Fi and shows Ready. Press the button and talk.',
+];
+
+export const BUTTON_HELP = [
+  ['Tap while Ready', 'Start listening. Stop talking and it answers by itself.'],
+  ['Tap while listening', 'Finish now.'],
+  ['Tap while it talks', 'Stop and listen again.'],
+  ['Tap while music plays', 'Stop the music.'],
+  ['Hold 3 seconds', 'Open the setup page again (Wi-Fi, server, pins).'],
+];
 
 // Only letters, digits and . _ / - are allowed in a port name (COM3, /dev/ttyUSB0); anything else falls back to COM3.
 export function cleanPort(value) {
@@ -39,7 +53,12 @@ export function cleanPort(value) {
   return /^[A-Za-z0-9_./-]{2,40}$/.test(port) ? port : 'COM3';
 }
 
-export function buildFlashCommand(port) {
-  const files = FLASH_MAP.map(([file, address]) => `${address} ${file}`).join(' ');
-  return `python -m esptool --chip esp32s3 -p ${cleanPort(port)} -b 460800 --before default-reset --after hard-reset write-flash --flash-mode dio --flash-freq 80m --flash-size 16MB ${files}`;
+// Device keys look like ABCD-EFGH-JKMN-PQRS (no 0, O, 1, I or L). Used to check what is pasted in the form.
+export function isDeviceKey(value) {
+  return /^[A-HJ-KM-NP-Z2-9]{4}(-[A-HJ-KM-NP-Z2-9]{4}){3}$/.test(String(value ?? '').trim().toUpperCase());
+}
+
+// The address the device needs, from the address of this page: http://host:port or https://host.
+export function serverAddress(wsUrl) {
+  return String(wsUrl || '').replace(/^wss:/i, 'https:').replace(/^ws:/i, 'http:').replace(/\/device\/ws\/?$/i, '');
 }

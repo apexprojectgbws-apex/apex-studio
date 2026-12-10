@@ -1,5 +1,6 @@
-// A small WebSocket client (RFC 6455) with no dependencies, so XiaoZhi's MCP endpoint works on every Node version
-// APEX supports (Node 20 has no built-in WebSocket client). Text and binary messages, ping/pong, fragmentation, close.
+// A small WebSocket toolkit (RFC 6455) with no dependencies: frame encoder/decoder shared by the client below (used for the
+// speech service) and by the device server (src/wsserver.js). Works on every Node version APEX supports (Node 20 has no built-in
+// WebSocket client). Text and binary messages, ping/pong, fragmentation, close.
 import net from 'node:net';
 import tls from 'node:tls';
 import crypto from 'node:crypto';
@@ -72,13 +73,14 @@ export class FrameParser {
   }
 }
 
-// Opens ws:// or wss://. Resolves with { send(text), ping(), close(), terminate() } once the handshake is done.
-// handlers: onMessage(text), onPong(), onClose(reason)
+// Opens ws:// or wss://. Resolves with { send(text), sendBinary(buffer), ping(), close(), terminate() } once the handshake is done.
+// handlers: onMessage(text), onBinary(buffer), onPong(), onClose(reason)
+// A refused handshake rejects with an Error that also carries .status (HTTP status) and .headers (lower-case names).
 export function openWebSocket(urlString, { headers = {}, timeoutMs = 10000, handlers = {} } = {}) {
   return new Promise((resolve, reject) => {
     let url;
-    try { url = new URL(urlString); } catch { reject(new Error('The endpoint address is not valid.')); return; }
-    if (url.protocol !== 'ws:' && url.protocol !== 'wss:') { reject(new Error('The endpoint must start with wss:// or ws://')); return; }
+    try { url = new URL(urlString); } catch { reject(new Error('The address is not valid.')); return; }
+    if (url.protocol !== 'ws:' && url.protocol !== 'wss:') { reject(new Error('The address must start with wss:// or ws://')); return; }
     const secure = url.protocol === 'wss:';
     const port = Number(url.port) || (secure ? 443 : 80);
     const key = crypto.randomBytes(16).toString('base64');
@@ -92,6 +94,7 @@ export function openWebSocket(urlString, { headers = {}, timeoutMs = 10000, hand
       if (settled) return; settled = true; clearTimeout(timer);
       if (error) { try { socket.destroy(); } catch { /* ignore */ } reject(error); }
     };
+    const refuse = (message, status, headers) => finish(Object.assign(new Error(message), { status: Number(status) || 0, headers: headers || {} }));
     const timer = setTimeout(() => finish(new Error('The connection timed out.')), timeoutMs);
     const onClose = (reason) => {
       if (closed) return; closed = true;
@@ -105,6 +108,7 @@ export function openWebSocket(urlString, { headers = {}, timeoutMs = 10000, hand
     socket.setKeepAlive(true, 30000);
     const api = {
       send(text) { if (closed) throw new Error('not connected'); socket.write(encodeFrame(OP.TEXT, Buffer.from(String(text), 'utf8'))); },
+      sendBinary(data) { if (closed) throw new Error('not connected'); socket.write(encodeFrame(OP.BINARY, Buffer.from(data))); },
       ping() { if (!closed) socket.write(encodeFrame(OP.PING, Buffer.alloc(0))); },
       close() { if (closed) return; try { socket.write(encodeFrame(OP.CLOSE, Buffer.from([0x03, 0xe8]))); } catch { /* ignore */ } setTimeout(() => socket.destroy(), 500).unref(); },
       terminate() { socket.destroy(); },
@@ -127,11 +131,11 @@ export function openWebSocket(urlString, { headers = {}, timeoutMs = 10000, hand
           const head = handshake.subarray(0, end).toString('latin1').split('\r\n');
           const status = /^HTTP\/1\.[01] (\d{3})/.exec(head[0] || '')?.[1];
           const fields = Object.fromEntries(head.slice(1).map((line) => { const at = line.indexOf(':'); return [line.slice(0, at).trim().toLowerCase(), line.slice(at + 1).trim()]; }));
-          if (status !== '101') { finish(new Error(status === '401' || status === '403' ? 'The endpoint refused the connection (check the token).' : (status === '404' || status === '400' ? 'The address was not accepted (HTTP ' + status + '). Copy a fresh MCP endpoint from the console; an old one stops working when a new one is made.' : `The server answered HTTP ${status || '?'} instead of opening a WebSocket.`))); return; }
+          if (status !== '101') { refuse(status === '401' || status === '403' ? `The server refused the connection (HTTP ${status}).` : `The server answered HTTP ${status || '?'} instead of opening a WebSocket.`, status, fields); return; }
           const expected = crypto.createHash('sha1').update(key + GUID).digest('base64');
           if (fields['sec-websocket-accept'] !== expected) { finish(new Error('The server did not complete the WebSocket handshake correctly.')); return; }
           parser = new FrameParser({
-            onMessage: (opcode, data) => { if (opcode === OP.TEXT) handlers.onMessage?.(data.toString('utf8')); },
+            onMessage: (opcode, data) => { if (opcode === OP.TEXT) handlers.onMessage?.(data.toString('utf8')); else handlers.onBinary?.(data); },
             onControl: (opcode, data) => {
               if (opcode === OP.PING) socket.write(encodeFrame(OP.PONG, data));
               else if (opcode === OP.PONG) handlers.onPong?.();
@@ -147,7 +151,7 @@ export function openWebSocket(urlString, { headers = {}, timeoutMs = 10000, hand
         parser.push(chunk);
       } catch (error) { onClose(error.message); socket.destroy(); }
     });
-    socket.on('error', (error) => onClose(error.code === 'ENOTFOUND' ? 'The endpoint address could not be found (check the internet connection).' : (error.code === 'ECONNREFUSED' ? 'The connection was refused.' : (error.message || 'connection error'))));
+    socket.on('error', (error) => onClose(error.code === 'ENOTFOUND' ? 'The address could not be found (check the internet connection).' : (error.code === 'ECONNREFUSED' ? 'The connection was refused.' : (error.message || 'connection error'))));
     socket.on('close', () => onClose('The connection was closed.'));
   });
 }

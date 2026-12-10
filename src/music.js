@@ -1,0 +1,178 @@
+// Music for the APEX hardware device: finds a song on YouTube and turns it into raw 24 kHz audio for the speaker.
+//
+//   1. Search     YouTube Data API (YOUTUBE_API_KEY, with the key rotation and the saved-search cache of src/extras.js).
+//                 Without a key, yt-dlp searches by itself ("ytsearch1:").
+//   2. Audio URL  yt-dlp prints the address of the best audio stream. (Optional backup: Piped servers listed in APEX_PIPED_API.)
+//   3. Decode     ffmpeg turns that stream into 16-bit mono 24 kHz audio, which the hub sends to the speaker in real time.
+//
+// Needs: ffmpeg and yt-dlp installed on the computer that runs APEX Studio (the Docker image has both).
+// Note: YouTube often refuses requests that come from data-centre addresses (Render and other free hosts). If music fails
+// there but works on your own computer, run APEX Studio on your computer or add cookies (docs/DEVICE.md, "Music").
+import { spawn, spawnSync } from 'node:child_process';
+import { config } from './config.js';
+import { youtubeSearch } from './extras.js';
+import { ffmpegStatus, spawnStreamDecoder, NO_FFMPEG } from './ffmpeg.js';
+
+const env = (name) => String(process.env[name] || '').trim();
+const ytdlpExe = () => env('YTDLP_PATH') || 'yt-dlp';
+const fail = (message, status = 502) => Object.assign(new Error(message), { status });
+const URL_TTL_MS = 25 * 60 * 1000;
+
+let statusCache = null;
+export function ytdlpStatus(force = false) {
+  if (statusCache && !force && Date.now() - statusCache.at < 60000) return statusCache.value;
+  let value = { available: false, version: '' };
+  try {
+    const run = spawnSync(ytdlpExe(), ['--version'], { timeout: 8000, windowsHide: true, encoding: 'utf8' });
+    if (run.status === 0) value = { available: true, version: String(run.stdout || '').trim().slice(0, 30) };
+  } catch { /* not installed */ }
+  statusCache = { at: Date.now(), value };
+  return value;
+}
+
+const lastRun = { ok: null, error: '', at: 0, title: '' };
+export function musicStatus() {
+  const yt = ytdlpStatus();
+  const piped = pipedServers().length;
+  return {
+    ready: ffmpegStatus().available && (yt.available || piped > 0),
+    ffmpeg: ffmpegStatus().available, ytdlp: yt.available, ytdlpVersion: yt.version, pipedServers: piped,
+    youtubeKey: Boolean(config.youtubeApiKeys?.length), cookies: Boolean(env('YTDLP_COOKIES')),
+    lastOk: lastRun.ok, lastError: lastRun.error, lastTitle: lastRun.title, lastAt: lastRun.at ? new Date(lastRun.at).toISOString() : null,
+  };
+}
+
+// Runs a program and returns what it printed. Rejects on a non-zero exit or when it takes too long.
+function run(exe, args, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    let child;
+    try { child = spawn(exe, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }); }
+    catch (error) { reject(error); return; }
+    let out = ''; let err = ''; let done = false;
+    const timer = setTimeout(() => { if (done) return; done = true; child.kill('SIGKILL'); reject(new Error('timeout')); }, timeoutMs);
+    child.stdout.on('data', (chunk) => { out += chunk; if (out.length > 200000) out = out.slice(-200000); });
+    child.stderr.on('data', (chunk) => { err += chunk; if (err.length > 20000) err = err.slice(-20000); });
+    child.on('error', (error) => { if (done) return; done = true; clearTimeout(timer); reject(error); });
+    child.on('close', (code) => { if (done) return; done = true; clearTimeout(timer); code === 0 ? resolve(out) : reject(new Error(err.trim().split('\n').pop() || `exit ${code}`)); });
+  });
+}
+
+function ytdlpArgs(extra) {
+  const args = ['--no-warnings', '--no-playlist', '--ignore-config', '--socket-timeout', '15'];
+  // Newer yt-dlp needs a JavaScript runtime to read YouTube; Node is always there because APEX itself runs on it.
+  if (env('YTDLP_JS_RUNTIME').toLowerCase() !== 'none' && /^\d{4}\.\d{2}\.\d{2}/.test(ytdlpStatus().version) && ytdlpStatus().version >= '2025.11.12') args.push('--js-runtimes', 'node');
+  if (env('YTDLP_COOKIES')) args.push('--cookies', env('YTDLP_COOKIES'));
+  if (env('YTDLP_ARGS')) args.push(...env('YTDLP_ARGS').split(/\s+/).filter(Boolean));
+  return [...args, ...extra];
+}
+
+const pipedServers = () => env('APEX_PIPED_API').split(/[\s,;]+/).filter((item) => /^https?:\/\//i.test(item)).map((item) => item.replace(/\/+$/, ''));
+
+// ---- 1. search --------------------------------------------------------------------------------------------------------------
+async function searchTrack(query) {
+  let keyError = null;
+  if (config.youtubeApiKeys?.length) {
+    try {
+      const items = await youtubeSearch(query);
+      if (items.length) return items[0];
+    } catch (error) { keyError = error; }
+  }
+  if (ytdlpStatus().available) {
+    try {
+      const text = await run(ytdlpExe(), ytdlpArgs(['--print', '%(id)s\t%(title)s\t%(channel)s', `ytsearch1:${query}`]), 25000);
+      const [id, title, channel] = text.trim().split('\n')[0].split('\t');
+      if (/^[\w-]{11}$/.test(id || '')) return { id, title: (title || query).slice(0, 140), channel: (channel || '').slice(0, 80) };
+    } catch (error) { keyError = keyError || error; }
+  }
+  throw fail(keyError?.message || `I could not find "${query}" on YouTube.`, keyError?.status || 404);
+}
+
+// ---- 2. audio address -------------------------------------------------------------------------------------------------------
+const urlCache = new Map();
+async function audioUrl(id) {
+  const hit = urlCache.get(id);
+  if (hit && Date.now() - hit.at < URL_TTL_MS) return hit.url;
+  const errors = [];
+  let url = '';
+  if (ytdlpStatus().available) {
+    try {
+      const text = await run(ytdlpExe(), ytdlpArgs(['-f', 'bestaudio[ext=m4a]/bestaudio/best', '-g', `https://www.youtube.com/watch?v=${id}`]), 30000);
+      url = text.trim().split('\n')[0];
+    } catch (error) { errors.push(`yt-dlp: ${error.message}`); }
+  }
+  if (!/^https?:\/\//.test(url)) {
+    for (const base of pipedServers()) {
+      try {
+        const response = await fetch(`${base}/streams/${id}`, { signal: AbortSignal.timeout(12000) });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        const best = (data.audioStreams || []).filter((item) => item?.url).sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0))[0];
+        if (best) { url = best.url; break; }
+      } catch (error) { errors.push(`${base}: ${error.message}`); }
+    }
+  }
+  if (!/^https?:\/\//.test(url)) {
+    if (!ytdlpStatus().available && !pipedServers().length) throw fail('Music needs yt-dlp. Install it (Windows: winget install yt-dlp.yt-dlp), then restart APEX Studio.', 503);
+    throw fail(`I could not get the audio from YouTube (${errors.join('; ').slice(0, 220) || 'no stream'}). If APEX runs on a free host, YouTube may block it; see docs/DEVICE.md.`, 502);
+  }
+  urlCache.set(id, { url, at: Date.now() });
+  if (urlCache.size > 40) urlCache.delete(urlCache.keys().next().value);
+  return url;
+}
+
+// Test hook: lets the automatic tests play a local file instead of YouTube.
+let sourceOverride = null;
+export function setMusicSourceForTests(fn) { sourceOverride = fn; }
+
+// ---- 3. play ----------------------------------------------------------------------------------------------------------------
+// Returns { id, title, channel, chunks, stop } where chunks is an async iterator of raw audio Buffers (whole 16-bit samples) and
+// stop() ends ffmpeg. The caller paces the chunks so the speaker is fed in real time.
+export async function openTrack(query, { chunkBytes = 4800 } = {}) {
+  const text = String(query || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  if (text.length < 2) throw fail('Tell me which song or artist to play.', 400);
+  if (!ffmpegStatus().available) throw fail(NO_FFMPEG, 503);
+  let track;
+  let source;
+  try {
+    if (sourceOverride) {
+      const found = await sourceOverride(text);
+      track = { id: found.id || 'test', title: found.title || text, channel: found.channel || '' };
+      source = found.source;
+    } else {
+      track = await searchTrack(text);
+      source = await audioUrl(track.id);
+    }
+  } catch (error) {
+    lastRun.ok = false; lastRun.error = String(error.message).slice(0, 240); lastRun.at = Date.now();
+    throw error;
+  }
+  const child = spawnStreamDecoder(source);
+  let stopped = false;
+  let errText = '';
+  child.stderr.on('data', (chunk) => { errText += chunk; if (errText.length > 4000) errText = errText.slice(-4000); });
+  const stop = () => { stopped = true; try { child.kill('SIGKILL'); } catch { /* already gone */ } };
+  async function* chunks() {
+    let carry = Buffer.alloc(0);
+    let produced = 0;
+    try {
+      for await (const data of child.stdout) {
+        if (stopped) return;
+        carry = carry.length ? Buffer.concat([carry, data]) : data;
+        while (carry.length >= chunkBytes) {
+          const piece = carry.subarray(0, chunkBytes);
+          carry = carry.subarray(chunkBytes);
+          produced += piece.length;
+          yield Buffer.from(piece);
+        }
+      }
+      const rest = carry.subarray(0, carry.length - (carry.length % 2));
+      if (rest.length && !stopped) { produced += rest.length; yield Buffer.from(rest); }
+      if (!stopped && produced === 0) throw fail(`ffmpeg could not play that stream${errText ? `: ${errText.trim().split('\n').pop().slice(0, 160)}` : '.'}`, 502);
+      lastRun.ok = true; lastRun.error = ''; lastRun.at = Date.now(); lastRun.title = track.title;
+    } catch (error) {
+      if (!stopped) { lastRun.ok = false; lastRun.error = String(error.message).slice(0, 240); lastRun.at = Date.now(); }
+      throw error;
+    } finally { stop(); }
+  }
+  return { ...track, chunks: chunks(), stop };
+}

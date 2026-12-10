@@ -13,7 +13,9 @@ import { synthesize, ttsStatus } from './src/tts.js';
 import { handleAuthed } from './src/extras.js';
 import { handleMcpRequest } from './src/mcp.js';
 import { diagnoseSearch } from './src/web.js';
-import { handleXiaozhiApi, handleIngest, startXiaozhi, startKeepAlive } from './src/xiaozhi.js';
+import { handleDeviceApi, handleDeviceUpgrade, isDeviceUpgrade, startKeepAlive, ensureDeviceKey } from './src/device.js';
+import { speechStatus } from './src/speech.js';
+import { musicStatus } from './src/music.js';
 import { handleGmailApi, handleGmailCallback } from './src/gmail.js';
 import { handleWhatsappApi, handleWhatsappWebhook } from './src/whatsapp.js';
 import { handleTelegramApi, handleTelegramWebhook, startTelegram, pushReminders } from './src/telegram.js';
@@ -389,7 +391,7 @@ async function handleApi(request, response, url) {
   if (await handleGmailApi(request, response, url, extraHelpers)) return;
   if (await handleWhatsappApi(request, response, url, extraHelpers)) return;
   if (await handleTelegramApi(request, response, url, extraHelpers)) return;
-  if (await handleXiaozhiApi(request, response, url, extraHelpers)) return;
+  if (await handleDeviceApi(request, response, url, extraHelpers)) return;
   if (await handleAuthed(request, response, url, extraHelpers)) return;
   return sendJson(response, 404, { error: 'API route not found.' });
 }
@@ -534,10 +536,6 @@ const server = http.createServer(async (request, response) => {
       await handleMcpRequest(request, response, { readBody: (req) => readJson(req, 1000000), send: (status, data) => sendJson(response, status, data) });
       return;
     }
-    if (url.pathname === '/api/ingest/events') {
-      await handleIngest(request, response, { readBody: (req) => readJson(req, 200000), send: (status, data) => sendJson(response, status, data) });
-      return;
-    }
     // Google sends the browser back here after "Connect Gmail". There is no APEX sign-in token on this redirect, so the one-time
     // `state` value that APEX created when the signed-in user pressed Connect is what proves the request is genuine.
     if (url.pathname === '/api/gmail/callback' && request.method === 'GET') {
@@ -578,13 +576,21 @@ server.listen(config.port, config.host, () => {
   const tts = ttsStatus(readState().settings.voiceGender);
   console.log(`  Voice replies: ${!tts.enabled ? 'off (APEX_TTS=false)' : tts.ready ? `${tts.engine} cloud voice (${tts.voice} + ${tts.hindiVoice}), the phone or browser voice if it fails` : 'the phone or browser voice (instant, nothing to install)'}`);
   console.log(`  MCP tools: http://${config.host === '0.0.0.0' ? 'localhost' : config.host}:${config.port}/mcp (${config.mcpToken ? 'token required' : 'this computer only'})`);
-  const xz = startXiaozhi();
+  void ensureDeviceKey();
   const awake = startKeepAlive();
   const tg = startTelegram();
   console.log(`  Telegram: ${tg.configured ? (tg.autoconnect ? 'bot token found, connecting' : 'bot token found; press Connect on the Connections page') : 'not set up (optional, see docs/TELEGRAM.md)'}`);
-  console.log(`  Voice device: ${xz.configured ? 'connecting to your MCP endpoint (see the Voice device page)' : 'not set up (paste the MCP endpoint on the Voice device page, or set APEX_VOICE_ENDPOINT)'}${awake ? '; keeping this server awake' : ''}`);
+  const voices = speechStatus(); const music = musicStatus();
+  console.log(`  Voice device: connect it to ws${config.hosted ? 's' : ''}://<this address>/device/ws (key on the Voice device page). Voice: ${voices.usable ? voices.voices.filter((v) => v.ready).map((v) => v.id).join(' > ') : 'NONE (install ffmpeg)'}. Music: ${music.ready ? 'ready' : `not ready (${!music.ffmpeg ? 'ffmpeg' : 'yt-dlp'} missing)`}${awake ? '. Keeping this server awake' : ''}`);
   console.log('  Stop the server with Ctrl+C in this terminal.\n');
 });
+
+// Voice devices (the ESP32 hardware) connect with a WebSocket upgrade; anything else asking to upgrade is refused.
+server.on('upgrade', (request, socket, head) => {
+  if (isDeviceUpgrade(request)) handleDeviceUpgrade(request, socket, head);
+  else socket.destroy();
+});
+server.on('clientError', (error, socket) => { if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\n\r\n'); else socket.destroy(); });
 
 setInterval(() => { checkDueReminders().then((due) => { if (due?.length) void pushReminders(due); }).catch(() => {}); }, 15000).unref();
 

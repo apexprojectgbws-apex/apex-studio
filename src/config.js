@@ -35,10 +35,6 @@ export const config = {
   accessUser: process.env.APEX_ACCESS_USER || 'apex',
   // Secret for the MCP endpoint (/mcp). Empty = only programs on this same computer may use it.
   mcpToken: (process.env.APEX_MCP_TOKEN || '').trim(),
-  // XiaoZhi (xiaozhi.me): the agent's "MCP endpoint" (wss://api.xiaozhi.me/mcp/?token=...). It can also be pasted on the XiaoZhi page.
-  xiaozhiEndpoint: ((process.env.APEX_VOICE_ENDPOINT || process.env.APEX_XIAOZHI_MCP_ENDPOINT) || '').trim(),
-  // Secret for POST /api/ingest/events (another program sending XiaoZhi conversations). Empty = that door is closed.
-  xiaozhiIngestToken: (process.env.APEX_XIAOZHI_INGEST_TOKEN || '').trim(),
   allowPublicWithoutPassword: (process.env.APEX_ALLOW_PUBLIC_NO_AUTH || '').toLowerCase() === 'true',
   // One Groq key, or several separated by commas / semicolons / spaces. When one key is rate-limited the next is used.
   apiKeys: [...new Set(`${process.env.GROQ_API_KEY || ''},${process.env.GROQ_API_KEYS || ''}`.split(/[\s,;]+/).map((k) => k.trim()).filter(Boolean))],

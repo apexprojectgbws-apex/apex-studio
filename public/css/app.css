@@ -7311,17 +7311,17 @@ html[data-theme="dark"] .voice-hint {
 }
 
 /* v1.9.0 voice device page */
-.xz-facts{display:grid;gap:10px;margin:14px 0}.xz-facts div{display:grid;grid-template-columns:150px minmax(0,1fr);gap:10px}.xz-facts dt{color:var(--muted);font-size:12px}.xz-facts dd{margin:0;overflow-wrap:anywhere;font-size:13px}
-.xz-error{color:#b42318;overflow-wrap:anywhere}html[data-theme="dark"] .xz-error{color:#ff8a80}
-.xz-actions{gap:8px;flex-wrap:wrap}.xz-form{display:grid;gap:12px;margin-top:16px}
-.xz-steps{margin:10px 0 0;padding-left:20px;display:grid;gap:8px;font-size:14px;line-height:1.5}.xz-steps code{overflow-wrap:anywhere}
-.xz-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin:17px 0}.xz-metrics div{border:1px solid var(--line);background:var(--panel);border-radius:var(--radius);padding:14px;display:grid;gap:4px;min-width:0}.xz-metrics b{font-size:22px}.xz-metrics span{color:var(--muted);font-size:12px}
-.xz-chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}.xz-chips span{border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-size:12px;font-family:ui-monospace,monospace}
-.xz-log{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:8px}.xz-row{display:grid;grid-template-columns:54px minmax(0,1fr) auto;gap:10px;align-items:start;padding:10px 0;border-top:1px solid var(--line)}.xz-row p{margin:3px 0 0;overflow-wrap:anywhere;font-size:13px}.xz-row time{color:var(--muted);font-size:11px;white-space:nowrap}.xz-row.bad strong{color:#b42318}
-.xz-kind{font-size:10px;letter-spacing:.08em;color:var(--muted);padding-top:3px}.xz-empty{color:var(--muted);font-size:13px;padding:10px 0}
-@media(max-width:560px){.xz-facts div{grid-template-columns:1fr}.xz-row{grid-template-columns:44px minmax(0,1fr)}.xz-row time{grid-column:2}}
-#xzLive>section{margin-top:17px}.xz-facts,.xz-actions,.xz-chips,.xz-log,.xz-steps,.xz-form,.xz-live-msg{margin-left:20px;margin-right:20px}.xz-actions,.xz-chips,.xz-form{margin-bottom:20px}.xz-log{margin-bottom:12px}.xz-steps{padding-left:22px;margin-top:16px}.xz-form{margin-top:18px}.xz-metrics{margin-top:17px}
-.xz-row:first-child{border-top:0}.xz-kind{white-space:nowrap}
+.dv-facts{display:grid;gap:10px;margin:14px 0}.dv-facts div{display:grid;grid-template-columns:150px minmax(0,1fr);gap:10px}.dv-facts dt{color:var(--muted);font-size:12px}.dv-facts dd{margin:0;overflow-wrap:anywhere;font-size:13px}
+.dv-error{color:#b42318;overflow-wrap:anywhere}html[data-theme="dark"] .dv-error{color:#ff8a80}
+.dv-actions{gap:8px;flex-wrap:wrap}.dv-form{display:grid;gap:12px;margin-top:16px}
+.dv-steps{margin:10px 0 0;padding-left:20px;display:grid;gap:8px;font-size:14px;line-height:1.5}.dv-steps code{overflow-wrap:anywhere}
+.dv-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin:17px 0}.dv-metrics div{border:1px solid var(--line);background:var(--panel);border-radius:var(--radius);padding:14px;display:grid;gap:4px;min-width:0}.dv-metrics b{font-size:22px}.dv-metrics span{color:var(--muted);font-size:12px}
+.dv-chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}.dv-chips span{border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-size:12px;font-family:ui-monospace,monospace}
+.dv-log{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:8px}.dv-row{display:grid;grid-template-columns:54px minmax(0,1fr) auto;gap:10px;align-items:start;padding:10px 0;border-top:1px solid var(--line)}.dv-row p{margin:3px 0 0;overflow-wrap:anywhere;font-size:13px}.dv-row time{color:var(--muted);font-size:11px;white-space:nowrap}.dv-row.bad strong{color:#b42318}
+.dv-kind{font-size:10px;letter-spacing:.08em;color:var(--muted);padding-top:3px}.dv-empty{color:var(--muted);font-size:13px;padding:10px 0}
+@media(max-width:560px){.dv-facts div{grid-template-columns:1fr}.dv-row{grid-template-columns:44px minmax(0,1fr)}.dv-row time{grid-column:2}}
+#xzLive>section{margin-top:17px}.dv-facts,.dv-actions,.dv-chips,.dv-log,.dv-steps,.dv-form,.dv-live-msg{margin-left:20px;margin-right:20px}.dv-actions,.dv-chips,.dv-form{margin-bottom:20px}.dv-log{margin-bottom:12px}.dv-steps{padding-left:22px;margin-top:16px}.dv-form{margin-top:18px}.dv-metrics{margin-top:17px}
+.dv-row:first-child{border-top:0}.dv-kind{white-space:nowrap}
 
 /* ---- Gmail card (Connections) ---- */
 .gm-small { font-size: 12px; opacity: .7; overflow-wrap: anywhere; }
@@ -7366,3 +7366,17 @@ html[data-theme="dark"] .voice-hint {
 .fw-table th, .fw-table td { text-align: left; padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .fw-table th { font-size: 11px; letter-spacing: .06em; opacity: .7; font-weight: 600; }
 .fw-note { margin: 14px 0 0; font-size: 13px; }
+/* 1.12.1 Voice device firmware card spacing */
+.dv-firmware { margin-top: 17px; }
+.dv-firmware .fw-details { margin: 0 20px; }
+.dv-firmware .fw-details .dv-steps { margin-left: 0; margin-right: 0; margin-top: 4px; }
+.dv-firmware .fw-details .fw-table { margin-bottom: 14px; }
+.dv-firmware .fw-table th:last-child, .dv-firmware .fw-table td:last-child { padding-right: 0; }
+.dv-firmware .fw-note { margin: 16px 20px 0; }
+.dv-firmware .fw-code { overflow-x: auto; }
+.dv-firmware .fw-row .field { flex: 1 1 160px; }
+@media (max-width: 640px) { .dv-firmware .fw-details, .dv-firmware .fw-note { margin-left: 14px; margin-right: 14px; } .dv-firmware .fw-table { font-size: 12.5px; } }
+.dv-firmware .fw-row { align-items: flex-end; }
+.dv-firmware .fw-row .field { margin: 0; }
+.dv-firmware .fw-row .button { margin: 0; height: 40px; align-self: flex-end; }
+.dv-firmware .fw-row input { height: 40px; box-sizing: border-box; }

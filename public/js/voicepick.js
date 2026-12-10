@@ -10,6 +10,10 @@ const MALE_NAME = /\bmale\b|\bman\b|\bboy\b|david|\bmark\b|ravi\b|hemant|prabhat
 const NATURAL = /natural|neural|online|enhanced|premium/i;
 const KEY = (gender, base) => `apex-voice-${gender === 'female' ? 'female' : 'male'}-${base}`;
 
+// In Chrome the English voice defaults to "Google US English" (en-US) unless the user picked another one in Settings.
+const DEFAULT_ENGLISH = /^google us english$/i;
+const isDefaultEnglish = (voice) => DEFAULT_ENGLISH.test(String(voice.name || '').trim()) && /^en[-_]us$/i.test(String(voice.lang || ''));
+
 const isFemaleName = (name) => FEMALE_NAME.test(name);
 const isMaleName = (name) => MALE_NAME.test(name) && !FEMALE_NAME.test(name);
 
@@ -45,7 +49,7 @@ export function listVoices(synth, base, wantMale) {
   return allVoices(synth)
     .filter((voice) => String(voice.lang || '').replace('_', '-').toLowerCase().startsWith(base))
     .map((voice) => ({ voice, score: scoreVoice(voice, lang, wantMale) }))
-    .sort((a, b) => b.score - a.score || String(a.voice.name).localeCompare(String(b.voice.name)))
+    .sort((a, b) => (base === 'en' ? Number(isDefaultEnglish(b.voice)) - Number(isDefaultEnglish(a.voice)) : 0) || b.score - a.score || String(a.voice.name).localeCompare(String(b.voice.name)))
     .map((item) => item.voice);
 }
 
@@ -59,6 +63,10 @@ export function pickBrowserVoice(synth, lang, wantMale) {
   if (saved) {
     const own = pool.find((voice) => voice.name === saved);
     if (own) return { voice: own, knownGender: true, chosen: true };
+  }
+  if (base === 'en') {
+    const google = pool.find(isDefaultEnglish);
+    if (google) return { voice: google, knownGender: !wantMale, chosen: false };
   }
   const ranked = pool.map((voice) => ({ voice, score: scoreVoice(voice, lang, wantMale) })).sort((a, b) => b.score - a.score);
   const best = ranked[0];

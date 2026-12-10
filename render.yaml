@@ -2,14 +2,11 @@
 services:
   - type: web
     name: apex-studio
-    runtime: node
+    runtime: docker          # Docker, because the voice device needs ffmpeg and yt-dlp (both are inside the Dockerfile)
     plan: free
-    buildCommand: npm install
-    startCommand: node server.js
+    dockerfilePath: ./Dockerfile
     healthCheckPath: /healthz
     envVars:
-      - key: NODE_VERSION
-        value: 22
       - key: GROQ_API_KEY
         sync: false          # Render asks you to paste it in the dashboard
       - key: APEX_ACCESS_PASSWORD
@@ -28,8 +25,10 @@ services:
         sync: false          # e.g. centralindia (only with AZURE_SPEECH_KEY)
       - key: ELEVENLABS_API_KEY
         sync: false          # alternative: free account, small monthly allowance
-      - key: APEX_VOICE_ENDPOINT
-        sync: false          # the voice device's MCP endpoint (wss://...), so it reconnects after every restart
+      - key: APEX_DEVICE_KEY
+        sync: false          # the secret key the ESP32 device uses to sign in (any 12+ letters/digits; or leave blank and copy the key shown on the Voice device page)
+      - key: YOUTUBE_API_KEY
+        sync: false          # music search (free, see docs/YOUTUBE_KEYS.md); without it yt-dlp searches by itself
       - key: GMAIL_CLIENT_ID
         sync: false          # Gmail sending: OAuth client ID from Google Cloud, see docs/GMAIL.md
       - key: GMAIL_CLIENT_SECRET

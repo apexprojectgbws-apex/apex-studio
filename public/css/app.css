@@ -7320,7 +7320,7 @@ html[data-theme="dark"] .voice-hint {
 .dv-log{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:8px}.dv-row{display:grid;grid-template-columns:54px minmax(0,1fr) auto;gap:10px;align-items:start;padding:10px 0;border-top:1px solid var(--line)}.dv-row p{margin:3px 0 0;overflow-wrap:anywhere;font-size:13px}.dv-row time{color:var(--muted);font-size:11px;white-space:nowrap}.dv-row.bad strong{color:#b42318}
 .dv-kind{font-size:10px;letter-spacing:.08em;color:var(--muted);padding-top:3px}.dv-empty{color:var(--muted);font-size:13px;padding:10px 0}
 @media(max-width:560px){.dv-facts div{grid-template-columns:1fr}.dv-row{grid-template-columns:44px minmax(0,1fr)}.dv-row time{grid-column:2}}
-#xzLive>section{margin-top:17px}.dv-facts,.dv-actions,.dv-chips,.dv-log,.dv-steps,.dv-form,.dv-live-msg{margin-left:20px;margin-right:20px}.dv-actions,.dv-chips,.dv-form{margin-bottom:20px}.dv-log{margin-bottom:12px}.dv-steps{padding-left:22px;margin-top:16px}.dv-form{margin-top:18px}.dv-metrics{margin-top:17px}
+#dvLive>section{margin-top:17px}.dv-facts,.dv-actions,.dv-chips,.dv-log,.dv-steps,.dv-form,.dv-live-msg{margin-left:20px;margin-right:20px}.dv-actions,.dv-chips,.dv-form{margin-bottom:20px}.dv-log{margin-bottom:12px}.dv-steps{padding-left:22px;margin-top:16px}.dv-form{margin-top:18px}.dv-metrics{margin-top:17px}
 .dv-row:first-child{border-top:0}.dv-kind{white-space:nowrap}
 
 /* ---- Gmail card (Connections) ---- */
@@ -7380,3 +7380,53 @@ html[data-theme="dark"] .voice-hint {
 .dv-firmware .fw-row .field { margin: 0; }
 .dv-firmware .fw-row .button { margin: 0; height: 40px; align-self: flex-end; }
 .dv-firmware .fw-row input { height: 40px; box-sizing: border-box; }
+
+/* ---- Voice device page (2.0.1) ---- */
+#dvLive > section { margin-top: 17px; }
+.dv-facts > div { align-items: center; }
+.dv-facts dd { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.dv-facts dd code { font-family: ui-monospace, Consolas, monospace; font-size: 13px; overflow-wrap: anywhere; }
+.dv-facts dd .button { margin: 0; }
+.dv-status > p, .dv-live-msg { margin-left: 20px; margin-right: 20px; }
+.dv-status > p { margin-bottom: 16px; line-height: 1.5; font-size: 13px; }
+.dv-healths { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; margin: 16px 20px 6px; }
+.dv-health { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: grid; gap: 4px; min-width: 0; }
+.dv-health b { font-size: 14px; font-weight: 600; }
+.dv-health span { font-size: 12.5px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
+.dv-health.ok b { color: #1a7f37; }
+.dv-health.bad { border-color: #d9534f; }
+.dv-health.bad b { color: #b42318; }
+html[data-theme="dark"] .dv-health.ok b { color: #5fd38d; }
+html[data-theme="dark"] .dv-health.bad { border-color: #ff8a80; }
+html[data-theme="dark"] .dv-health.bad b { color: #ff8a80; }
+.dv-actions { display: flex; }
+#dvTestResult { margin: 0 20px 18px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; min-height: 1em; }
+.dv-inline { display: flex; align-items: center; gap: 10px; margin: 16px 20px 0; }
+.dv-inline input[type="text"], .dv-inline input:not([type]) { flex: 1 1 auto; min-width: 0; height: 42px; box-sizing: border-box; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--panel); color: inherit; font: inherit; font-size: 14px; }
+.dv-inline input:focus { outline: 2px solid var(--ink); outline-offset: 1px; }
+html[data-theme="dark"] .dv-inline input:focus { outline-color: #fff; }
+.dv-inline .button { flex: 0 0 auto; width: auto; min-width: 84px; height: 42px; margin: 0; }
+.dv-inline label { flex: 0 0 auto; font-size: 14px; white-space: nowrap; }
+.dv-inline input[type="range"] { flex: 1 1 auto; min-width: 0; accent-color: var(--ink); }
+html[data-theme="dark"] .dv-inline input[type="range"] { accent-color: #fff; }
+#dvLive .panel:last-of-type .dv-log, #dvLive .panel .dv-log { margin-bottom: 14px; }
+.dv-row.off .dv-kind { opacity: .6; }
+.dv-row > div { min-width: 0; }
+.dv-row small { color: var(--muted); font-size: 12px; margin-left: 4px; }
+.dv-metrics { margin-left: 0; margin-right: 0; }
+.dv-firmware .dv-facts dd { display: block; }
+@media (max-width: 560px) {
+  .dv-inline { flex-wrap: wrap; margin-left: 14px; margin-right: 14px; }
+  .dv-inline input[type="text"], .dv-inline input:not([type]) { flex-basis: 100%; }
+  .dv-inline .button { flex: 1 1 100%; }
+  .dv-inline input[type="range"] { flex-basis: 100%; order: 3; }
+  .dv-facts, .dv-actions, .dv-log, .dv-status > p, .dv-live-msg, #dvTestResult { margin-left: 14px; margin-right: 14px; }
+  .dv-healths { margin-left: 14px; margin-right: 14px; grid-template-columns: 1fr; }
+}
+.dv-metrics { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.dv-metrics b { white-space: nowrap; font-size: 20px; }
+.dv-actions { margin-top: 16px; }
+#dvTestResult:empty { display: none; }
+#dvTestResult:not(:empty) { margin-top: -6px; }
+.dv-actions { margin-bottom: 18px; }
+.dv-inline:last-child { margin-bottom: 20px; }

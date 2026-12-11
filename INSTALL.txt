@@ -1,4 +1,4 @@
-APEX Studio 2.0.0 - install steps (Windows 10, PowerShell)
+APEX Studio 2.0.1 - install steps (Windows 10, PowerShell)
 
 NEW in 2.0.0: APEX has its own voice-device system. The ESP32 device connects straight to this server (no outside voice
 service). It listens, talks, plays music from YouTube and searches the web. Full guide: docs\DEVICE.md

@@ -1,6 +1,6 @@
 {
   "name": "apex-studio",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "private": true,
   "description": "APEX Studio: the assistant workspace and the voice-device server (own WebSocket protocol, speech, music and web search).",
   "type": "module",

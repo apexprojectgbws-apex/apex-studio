@@ -9,12 +9,17 @@
 // Note: YouTube often refuses requests that come from data-centre addresses (Render and other free hosts). If music fails
 // there but works on your own computer, run APEX Studio on your computer or add cookies (docs/DEVICE.md, "Music").
 import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import { config } from './config.js';
 import { youtubeSearch } from './extras.js';
 import { ffmpegStatus, spawnStreamDecoder, NO_FFMPEG } from './ffmpeg.js';
 
 const env = (name) => String(process.env[name] || '').trim();
-const ytdlpExe = () => env('YTDLP_PATH') || 'yt-dlp';
+// Where the automatic download puts yt-dlp (only used on Linux hosts such as Render when yt-dlp is not installed).
+const localYtdlp = () => path.join(config.dataDir, 'bin', 'yt-dlp');
+let preferLocal = false;   // true once yt-dlp is missing from the system and the downloaded copy exists
+const ytdlpExe = () => env('YTDLP_PATH') || (preferLocal && fs.existsSync(localYtdlp()) ? localYtdlp() : 'yt-dlp');
 const fail = (message, status = 502) => Object.assign(new Error(message), { status });
 const URL_TTL_MS = 25 * 60 * 1000;
 
@@ -30,6 +35,39 @@ export function ytdlpStatus(force = false) {
   return value;
 }
 
+// Linux hosts without yt-dlp (Render's normal Node service, for example): download yt-dlp's stand-alone program once.
+// It needs no Python. Set APEX_AUTO_YTDLP=false to switch this off. Windows and Mac: install yt-dlp yourself (winget / brew).
+let installing = null;
+export function ensureYtdlp({ refresh = false } = {}) {
+  if (installing) return installing;
+  if (env('YTDLP_PATH') || env('APEX_AUTO_YTDLP').toLowerCase() === 'false' || process.platform !== 'linux') return Promise.resolve(ytdlpStatus());
+  const target = localYtdlp();
+  const fresh = fs.existsSync(target) && Date.now() - fs.statSync(target).mtimeMs < 3 * 86400000;
+  if (!refresh && ytdlpStatus(true).available && !preferLocal) return Promise.resolve(ytdlpStatus());
+  if (!refresh && fresh) { preferLocal = true; return Promise.resolve(ytdlpStatus(true)); }
+  const file = process.arch === 'arm64' ? 'yt-dlp_linux_aarch64' : 'yt-dlp_linux';
+  installing = (async () => {
+    try {
+      const response = await fetch(`https://github.com/yt-dlp/yt-dlp/releases/latest/download/${file}`, { signal: AbortSignal.timeout(120000) });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = Buffer.from(await response.arrayBuffer());
+      if (data.length < 1000000) throw new Error('the download was too small');
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      const temp = `${target}.part`;
+      fs.writeFileSync(temp, data, { mode: 0o755 }); fs.renameSync(temp, target);
+      const check = spawnSync(target, ['--version'], { timeout: 20000, encoding: 'utf8' });
+      if (check.status !== 0) throw new Error('the downloaded yt-dlp does not run on this machine');
+      preferLocal = true;
+      console.log(`[music] yt-dlp ${String(check.stdout).trim()} downloaded`);
+    } catch (error) {
+      lastRun.installError = String(error.message || error).slice(0, 200);
+      console.warn(`[music] could not download yt-dlp: ${lastRun.installError}`);
+    }
+    return ytdlpStatus(true);
+  })().finally(() => { installing = null; });
+  return installing;
+}
+
 const lastRun = { ok: null, error: '', at: 0, title: '' };
 export function musicStatus() {
   const yt = ytdlpStatus();
@@ -38,7 +76,7 @@ export function musicStatus() {
     ready: ffmpegStatus().available && (yt.available || piped > 0),
     ffmpeg: ffmpegStatus().available, ytdlp: yt.available, ytdlpVersion: yt.version, pipedServers: piped,
     youtubeKey: Boolean(config.youtubeApiKeys?.length), cookies: Boolean(env('YTDLP_COOKIES')),
-    lastOk: lastRun.ok, lastError: lastRun.error, lastTitle: lastRun.title, lastAt: lastRun.at ? new Date(lastRun.at).toISOString() : null,
+    lastOk: lastRun.ok, lastError: lastRun.error, installError: lastRun.installError || '', lastTitle: lastRun.title, lastAt: lastRun.at ? new Date(lastRun.at).toISOString() : null,
   };
 }
 
@@ -131,6 +169,7 @@ export async function openTrack(query, { chunkBytes = 4800 } = {}) {
   const text = String(query || '').replace(/\s+/g, ' ').trim().slice(0, 120);
   if (text.length < 2) throw fail('Tell me which song or artist to play.', 400);
   if (!ffmpegStatus().available) throw fail(NO_FFMPEG, 503);
+  if (!sourceOverride && !ytdlpStatus().available) await ensureYtdlp();
   let track;
   let source;
   try {

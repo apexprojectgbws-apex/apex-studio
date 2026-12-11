@@ -15,7 +15,7 @@ import { handleMcpRequest } from './src/mcp.js';
 import { diagnoseSearch } from './src/web.js';
 import { handleDeviceApi, handleDeviceUpgrade, isDeviceUpgrade, startKeepAlive, ensureDeviceKey } from './src/device.js';
 import { speechStatus } from './src/speech.js';
-import { musicStatus } from './src/music.js';
+import { musicStatus, ensureYtdlp } from './src/music.js';
 import { handleGmailApi, handleGmailCallback } from './src/gmail.js';
 import { handleWhatsappApi, handleWhatsappWebhook } from './src/whatsapp.js';
 import { handleTelegramApi, handleTelegramWebhook, startTelegram, pushReminders } from './src/telegram.js';
@@ -577,6 +577,7 @@ server.listen(config.port, config.host, () => {
   console.log(`  Voice replies: ${!tts.enabled ? 'off (APEX_TTS=false)' : tts.ready ? `${tts.engine} cloud voice (${tts.voice} + ${tts.hindiVoice}), the phone or browser voice if it fails` : 'the phone or browser voice (instant, nothing to install)'}`);
   console.log(`  MCP tools: http://${config.host === '0.0.0.0' ? 'localhost' : config.host}:${config.port}/mcp (${config.mcpToken ? 'token required' : 'this computer only'})`);
   void ensureDeviceKey();
+  void ensureYtdlp();
   const awake = startKeepAlive();
   const tg = startTelegram();
   console.log(`  Telegram: ${tg.configured ? (tg.autoconnect ? 'bot token found, connecting' : 'bot token found; press Connect on the Connections page') : 'not set up (optional, see docs/TELEGRAM.md)'}`);

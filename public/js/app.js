@@ -1,13 +1,13 @@
 import { api } from './api.js?v=186';
 import { initExtras } from './extras.js?v=183';
-import { initVoicelink } from './voicelink.js?v=2000';
+import { initVoicelink } from './voicelink.js?v=2001';
 import { initGmail } from './gmail.js?v=194';
 import { initWhatsapp } from './whatsapp.js?v=1110';
 import { initTelegram } from './telegram.js?v=1110';
 import { initDoctor } from './doctor.js?v=1120';
 import { initLive } from './live.js?v=186';
-import { pickBrowserVoice, tuneUtterance, warmVoices, allowBrowserVoice, listVoices, describeVoice, getSavedVoiceName, saveVoiceName } from './voicepick.js?v=2000';
-const PAGE_VERSION = '2.0.0'; // must match package.json; used to spot old/new files mixed together
+import { pickBrowserVoice, tuneUtterance, warmVoices, allowBrowserVoice, listVoices, describeVoice, getSavedVoiceName, saveVoiceName } from './voicepick.js?v=2001';
+const PAGE_VERSION = '2.0.1'; // must match package.json; used to spot old/new files mixed together
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];

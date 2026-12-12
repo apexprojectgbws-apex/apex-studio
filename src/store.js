@@ -23,7 +23,18 @@ export const DEFAULT_DEMO = {
   recording: null,
 };
 
-const dataDir = config.dataDir;
+import os from 'node:os';
+// If the chosen data folder cannot be written (a hosting disk that is not mounted yet, say), fall back to a temporary folder
+// instead of crashing at start-up; a crash is what shows up in the browser as "cannot reach the backend".
+function pickDataDir(wanted) {
+  try { fs.mkdirSync(wanted, { recursive: true }); fs.accessSync(wanted, fs.constants.W_OK); return wanted; } catch (error) {
+    const fallback = path.join(os.tmpdir(), 'apex-data');
+    console.error(`[apex] Data folder ${wanted} is not writable (${error.code || error.message}). Using ${fallback}; changes will be lost on restart.`);
+    fs.mkdirSync(fallback, { recursive: true });
+    return fallback;
+  }
+}
+const dataDir = pickDataDir(config.dataDir);
 const stateFile = path.join(dataDir, 'state.json');
 
 function initialState() {
@@ -55,7 +66,15 @@ function ensureStore() {
 }
 
 ensureStore();
-let state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+let state;
+try { state = JSON.parse(fs.readFileSync(stateFile, 'utf8')); } catch (error) {
+  // A damaged state.json used to stop the server from starting. Keep a copy of it and start from a fresh workspace.
+  const backup = path.join(dataDir, `state.damaged-${Date.now()}.json`);
+  try { fs.copyFileSync(stateFile, backup); } catch {}
+  console.error(`[apex] state.json could not be read (${error.message}). Saved a copy to ${backup} and started a fresh workspace.`);
+  state = initialState();
+  fs.writeFileSync(stateFile, JSON.stringify(state, null, 2));
+}
 let writeQueue = Promise.resolve();
 let mutationQueue = Promise.resolve();
 
@@ -119,7 +138,7 @@ function persist() {
 
 // Full snapshot (without the Spotify data); safe to modify.
 export function getState() {
-  const { spotify, dvKey, dvLog, gmail, ...rest } = state; // the voice-device key, its log and the Gmail sign-in have their own routes
+  const { spotify, dvKey, dvLog, gmail, library, ...rest } = state; // the voice-device key, its log and the Gmail sign-in have their own routes
   return structuredClone(rest);
 }
 

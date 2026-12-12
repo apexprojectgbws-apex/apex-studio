@@ -2,7 +2,7 @@
 // Plain data and pure functions, so they can be tested without a browser.
 export const FIRMWARE = {
   name: 'APEX Voice',
-  version: '1.0.0',
+  version: '1.1.0',
   protocol: 1,
   board: 'ESP32-S3 DevKit N16R8',
   chip: 'ESP32-S3 (16 MB flash, 8 MB PSRAM)',
@@ -43,7 +43,8 @@ export const BUTTON_HELP = [
   ['Tap while Ready', 'Start listening. Stop talking and it answers by itself.'],
   ['Tap while listening', 'Finish now.'],
   ['Tap while it talks', 'Stop and listen again.'],
-  ['Tap while music plays', 'Stop the music.'],
+  ['Say “Apex” while Ready', 'Same as a tap: it starts listening (needs Wi-Fi and Studio). “Apex, what is the time” works in one go.'],
+  ['Tap while music plays', 'Stop the music. Two quick taps: next song from your library.'],
   ['Hold 3 seconds', 'Open the setup page again (Wi-Fi, server, pins).'],
 ];
 

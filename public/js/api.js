@@ -65,12 +65,24 @@ function askForPassword(message) {
   });
   return pendingLogin;
 }
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// Asks the server's open /ping page what is wrong: asleep/unreachable, or awake but this website's address is not allowed.
+async function ping(timeoutMs = 20000) {
+  const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(`${API_BASE}/ping`, { cache: 'no-store', signal: controller.signal });
+    if (!response.ok) return { reachable: true, ok: false, status: response.status };
+    return { reachable: true, ok: true, ...(await response.json().catch(() => ({}))) };
+  } catch { return { reachable: false, ok: false }; }
+  finally { clearTimeout(timer); }
+}
 async function request(path, options = {}, attempt = 0) {
   const headers = { ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...(options.headers || {}) };
   const token = readToken(); if (token) headers.Authorization = `Bearer ${token}`;
   let response;
-  try { response = await fetch(`${API_BASE}${path}`, { ...options, headers }); }
-  catch { throw new Error(API_BASE ? 'Cannot reach the APEX backend. If it was asleep, wait a minute and try again.' : 'Cannot reach the APEX server.'); }
+  const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), options.timeoutMs || 60000);
+  try { response = await fetch(`${API_BASE}${path}`, { ...options, headers, signal: options.signal || controller.signal }); clearTimeout(timer); }
+  catch { clearTimeout(timer); throw new Error(API_BASE ? 'Cannot reach the APEX backend. If it was asleep, wait a minute and try again.' : 'Cannot reach the APEX server.'); }
   if (response.status === 401 && !path.startsWith('/api/auth/') && attempt < 2) {
     saveToken(''); await askForPassword(attempt ? 'That password was not accepted. Try again.' : 'Sign in to register this device with APEX Studio.');
     return request(path, options, attempt + 1);
@@ -84,6 +96,10 @@ const json = (method, body) => ({ method, body: JSON.stringify(body) });
 
 export const api = {
   request,
+  base: () => API_BASE,
+  defaultBase: () => String(window.APEX_DEFAULT_BACKEND || ''),
+  setBase: (value) => { try { value ? localStorage.setItem('apex-api-base', String(value).replace(/\/+$/, '')) : localStorage.removeItem('apex-api-base'); } catch { /* storage blocked */ } },
+  ping, sleep,
   devices: () => request('/api/devices'),
   revokeDevice: (id) => request(`/api/devices/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   requestInstall: (id) => request(`/api/devices/${encodeURIComponent(id)}/install-request`, { method: 'POST', body: '{}' }),

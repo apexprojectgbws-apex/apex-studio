@@ -11,6 +11,7 @@
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import { config } from './config.js';
+import { readState } from './store.js';
 import { groqFetch } from './groqKeys.js';
 
 export class WebError extends Error {}
@@ -911,7 +912,30 @@ async function ipLocation() {
   throw new WebError("I couldn't work out where this computer is. Ask the user which city they are in.");
 }
 
+// The place the user shared from their browser or phone (Settings > Location). Used first, because it is exact and works when APEX is
+// hosted in the cloud (where the server's own address would show a data centre instead of the user).
+const SAVED_LOCATION_MAX_AGE_MS = 45 * 24 * 60 * 60 * 1000;
+export function savedLocation() {
+  const loc = readState().settings?.location;
+  if (!loc || loc.enabled === false || !Number.isFinite(loc.latitude) || !Number.isFinite(loc.longitude)) return null;
+  if (loc.savedAt && Date.now() - new Date(loc.savedAt).getTime() > SAVED_LOCATION_MAX_AGE_MS) return null;
+  return loc;
+}
+// Turns coordinates into a place name (free service, no key). Falls back to the coordinates themselves.
+export async function reverseGeocode(latitude, longitude) {
+  const fallback = `${round(latitude, 2)}, ${round(longitude, 2)}`;
+  try {
+    const params = new URLSearchParams({ latitude: String(latitude), longitude: String(longitude), localityLanguage: 'en' });
+    const response = await httpRequest(`https://api.bigdatacloud.net/data/reverse-geocode-client?${params}`, { timeoutMs: 5000 });
+    const data = safeJson(response.text);
+    const label = uniqueLabel([data.city || data.locality, data.principalSubdivision, data.countryName]);
+    return label || fallback;
+  } catch { return fallback; }
+}
+
 async function homeLocation() {
+  const saved = savedLocation();
+  if (saved) return { label: saved.label || `${round(saved.latitude, 2)}, ${round(saved.longitude, 2)}`, latitude: saved.latitude, longitude: saved.longitude, timezone: saved.timezone, source: 'the location you shared from your browser or phone', approximate: false };
   if (config.defaultLocation) {
     const found = await geocode(config.defaultLocation, 3);
     if (!found.length) throw new WebError(`APEX_DEFAULT_LOCATION is set to "${config.defaultLocation}" but that place was not found. Check the spelling in .env.`);

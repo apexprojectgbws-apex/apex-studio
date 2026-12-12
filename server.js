@@ -12,8 +12,9 @@ import { transcribeAudio } from './src/transcribe.js';
 import { synthesize, ttsStatus } from './src/tts.js';
 import { handleAuthed } from './src/extras.js';
 import { handleMcpRequest } from './src/mcp.js';
-import { diagnoseSearch } from './src/web.js';
-import { handleDeviceApi, handleDeviceUpgrade, isDeviceUpgrade, startKeepAlive, ensureDeviceKey } from './src/device.js';
+import { diagnoseSearch, getWeather, savedLocation, reverseGeocode } from './src/web.js';
+import { handleLibraryApi } from './src/library.js';
+import { notifyLibrary, handleDeviceApi, handleDeviceUpgrade, isDeviceUpgrade, startKeepAlive, ensureDeviceKey } from './src/device.js';
 import { speechStatus } from './src/speech.js';
 import { musicStatus, ensureYtdlp } from './src/music.js';
 import { handleGmailApi, handleGmailCallback } from './src/gmail.js';
@@ -196,6 +197,30 @@ async function handleApi(request, response, url) {
     });
     logActivity('settings', 'Workspace settings updated.');
     return sendJson(response, 200, { settings: next, knownModels: models });
+  }
+
+  // Location: the browser or phone shares its position (only after the person allows it); weather and "near me" answers then use it.
+  if (pathname === '/api/location') {
+    if (method === 'GET') return sendJson(response, 200, { location: readState().settings.location || null });
+    if (method === 'DELETE') { await updateState((draft) => { delete draft.settings.location; }); logActivity('settings', 'Saved location removed.'); return sendJson(response, 200, { location: null }); }
+    if (method === 'POST') {
+      const body = ensureObject(await readJson(request, 8 * 1024));
+      const latitude = Number(body.latitude), longitude = Number(body.longitude);
+      if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return sendJson(response, 400, { error: 'That position is not valid.' });
+      const known = readState().settings.location;
+      const moved = !known || Math.abs(known.latitude - latitude) > 0.03 || Math.abs(known.longitude - longitude) > 0.03;
+      const label = moved || !known?.label ? await reverseGeocode(latitude, longitude) : known.label;
+      const location = { enabled: true, latitude: Math.round(latitude * 10000) / 10000, longitude: Math.round(longitude * 10000) / 10000, label, accuracyM: Number.isFinite(Number(body.accuracy)) ? Math.round(Number(body.accuracy)) : undefined, timezone: typeof body.timezone === 'string' ? body.timezone.slice(0, 60) : undefined, savedAt: new Date().toISOString() };
+      await updateState((draft) => { draft.settings.location = location; });
+      if (moved) logActivity('settings', `Location shared: ${label}.`);
+      return sendJson(response, 200, { location });
+    }
+  }
+  if (method === 'GET' && pathname === '/api/weather') {
+    try {
+      const city = String(url.searchParams.get('city') || '').slice(0, 100);
+      return sendJson(response, 200, { weather: await getWeather({ location: city }), shared: Boolean(savedLocation()) });
+    } catch (error) { return sendJson(response, 200, { weather: null, error: error.message || 'Weather is not available right now.' }); }
   }
 
   if (method === 'POST' && pathname === '/api/test-ai') {
@@ -391,6 +416,7 @@ async function handleApi(request, response, url) {
   if (await handleGmailApi(request, response, url, extraHelpers)) return;
   if (await handleWhatsappApi(request, response, url, extraHelpers)) return;
   if (await handleTelegramApi(request, response, url, extraHelpers)) return;
+  if (await handleLibraryApi(request, response, url, extraHelpers)) { if ((request.method || 'GET') !== 'GET') notifyLibrary(); return; }
   if (await handleDeviceApi(request, response, url, extraHelpers)) return;
   if (await handleAuthed(request, response, url, extraHelpers)) return;
   return sendJson(response, 404, { error: 'API route not found.' });
@@ -468,13 +494,24 @@ async function serveStatic(request, response, url) {
 // When APEX_ACCESS_PASSWORD is set, every page and API call requires it (browser
 // login prompt). This stops strangers from using your Groq quota or reading your data.
 const isLoopback = ['127.0.0.1', 'localhost', '::1'].includes(config.host);
-if (!isLoopback && !config.accessPassword && !config.allowPublicWithoutPassword) {
-  console.error('\n  APEX Studio will not start: it is set to accept outside connections but APEX_ACCESS_PASSWORD is empty.');
-  console.error('  Set APEX_ACCESS_PASSWORD to a long password in your hosting dashboard (or .env), then start again.\n');
-  process.exit(1);
+// A hosted copy without a password used to exit at once, which Render shows as a dead service ("backend unreachable").
+// Now it stays up and answers every /api call with a plain explanation, so the web app can tell you what to fix.
+const misconfigured = !isLoopback && !config.accessPassword && !config.allowPublicWithoutPassword;
+if (misconfigured) {
+  console.error('\n  APEX Studio is running in SETUP-NEEDED mode: it accepts outside connections but APEX_ACCESS_PASSWORD is empty.');
+  console.error('  Set APEX_ACCESS_PASSWORD to a long password in your hosting dashboard (or .env), then restart.\n');
 }
+process.on('unhandledRejection', (reason) => { console.error('[apex] unhandled rejection:', reason?.stack || reason); });
+process.on('uncaughtException', (error) => { console.error('[apex] uncaught exception:', error?.stack || error); });
 // CORS: lets your Firebase Hosting website (a different address) call this backend.
-const allowedOrigins = (process.env.APEX_ALLOWED_ORIGINS || '').split(',').map((v) => v.trim().replace(/\/$/, '')).filter(Boolean);
+const firebaseProject = (process.env.APEX_FIREBASE_PROJECT || 'apex-studio---anylink').trim();
+const allowedOrigins = [
+  ...(process.env.APEX_ALLOWED_ORIGINS || '').split(',').map((v) => v.trim().replace(/\/$/, '')).filter(Boolean),
+  `https://${firebaseProject}.web.app`, `https://${firebaseProject}.firebaseapp.com`,
+];
+const escapeRe = (text) => text.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&');
+const firebasePreview = new RegExp('^https://' + escapeRe(firebaseProject) + '--[a-z0-9-]+\\.web\\.app$');
+function originAllowed(origin) { return allowedOrigins.includes(origin) || firebasePreview.test(origin || ''); }
 function isSameOrigin(request) {
   const origin = request.headers.origin;
   if (!origin) return true;
@@ -483,7 +520,7 @@ function isSameOrigin(request) {
 function applyCors(request, response) {
   const origin = request.headers.origin;
   if (isSameOrigin(request)) return true;
-  if (!allowedOrigins.includes(origin)) return false;
+  if (!originAllowed(origin)) return false;
   response.setHeader('Access-Control-Allow-Origin', origin);
   response.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,PUT,DELETE,OPTIONS');
   response.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
@@ -528,8 +565,15 @@ const server = http.createServer(async (request, response) => {
     const url = new URL(request.url || '/', `http://${request.headers.host || 'localhost'}`);
     // Unauthenticated, minimal health check for hosting platforms.
     if (url.pathname === '/healthz') { response.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }); return response.end('ok'); }
+    // /ping: open to any website on purpose (it reveals nothing private) so the web app can tell "server asleep" from "address not allowed".
+    if (url.pathname === '/ping') {
+      const origin = request.headers.origin || '';
+      response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
+      return response.end(JSON.stringify({ ok: true, version: APP_VERSION, originAllowed: !origin || isSameOrigin(request) || originAllowed(origin), origin, hosted: !isLoopback, passwordProtected: Boolean(config.accessPassword), setupNeeded: misconfigured }));
+    }
     if (!applyCors(request, response)) { response.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' }); return response.end('Origin not allowed.'); }
     if (request.method === 'OPTIONS') { response.writeHead(204); return response.end(); }
+    if (misconfigured && url.pathname.startsWith('/api/')) return sendJson(response, 503, { error: 'This server is not set up yet: add the APEX_ACCESS_PASSWORD environment variable in your hosting dashboard (Render > Environment), then redeploy.', setupNeeded: true });
     const isLogin = url.pathname === '/api/auth/login' && request.method === 'POST';
     const isStatic = !url.pathname.startsWith('/api/');
     if (url.pathname === '/mcp') {

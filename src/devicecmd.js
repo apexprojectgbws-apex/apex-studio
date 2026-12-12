@@ -48,11 +48,27 @@ function playCommand(text) {
   return { kind: 'play', query };
 }
 
-// Returns { kind: 'stop' } | { kind: 'volume', op, value? } | { kind: 'play', query } | null
+// ---- Music library commands ("next song", "previous song", "shuffle my library", "play my library") ----------------------------
+const LEAD = '(?:(?:ok|okay|hey)\\s+)?(?:apex\\s+)?(?:please\\s+)?';
+const NEXT = new RegExp(`^${LEAD}(?:play\\s+)?(?:the\\s+)?(?:next|skip)(?:\\s+(?:this|the|a))?(?:\\s+(?:song|track|one|gaana|gana))?(?:\\s+please)?$|^${LEAD}(?:agla|अगला)(?:\\s+(?:gaana|gana|गाना|गीत))?$`);
+const PREVIOUS = new RegExp(`^${LEAD}(?:play\\s+)?(?:the\\s+)?(?:(?:previous|prev)(?:\\s+(?:song|track|one|gaana|gana))?|(?:last|back)\\s+(?:song|track|one|gaana|gana))(?:\\s+please)?$|^${LEAD}go back$|^${LEAD}(?:pichla|पिछला)(?:\\s+(?:gaana|gana|गाना|गीत))?$`);
+const SHUFFLE = new RegExp(`^${LEAD}(?:shuffle|mix)(?:\\s+(?:play|on))?(?:\\s+(?:my|the|all))?(?:\\s+(?:music|library|songs?|playlist|favou?rites?))?(?:\\s+please)?$|^${LEAD}play\\s+(?:my|the)\\s+(?:library|playlist)\\s+(?:on\\s+)?shuffle$`);
+const LIBRARY = new RegExp(`^${LEAD}(?:can you\\s+|could you\\s+)?(?:play|start|put on|open|bajao|chalao)\\s+(?:all\\s+)?(?:of\\s+)?(?:my|the|meri|mera)\\s+(?:saved\\s+)?(?:music\\s+)?(?:library|playlist|songs|saved songs|favou?rites?|gaane|gaana|लाइब्रेरी|प्लेलिस्ट)(?:\\s+please)?$|^${LEAD}(?:play|start)\\s+(?:from\\s+)?(?:my\\s+)?library$|^${LEAD}मेरी\\s+(?:लाइब्रेरी|प्लेलिस्ट)\\s+(?:चलाओ|बजाओ)$`);
+function libraryCommand(text) {
+  if (NEXT.test(text)) return { kind: 'next' };
+  if (PREVIOUS.test(text)) return { kind: 'previous' };
+  if (SHUFFLE.test(text)) return { kind: 'shuffle' };
+  if (LIBRARY.test(text)) return { kind: 'library' };
+  return null;
+}
+
+// Returns { kind: 'stop' } | { kind: 'volume', op, value? } | { kind: 'play', query } | { kind: 'next' | 'previous' | 'shuffle' | 'library' } | null
 export function parseDeviceCommand(rawText) {
   const text = clean(rawText);
   if (!text || text.length > 140) return null;
   if (STOP.test(text) || STOP_SONG.test(text)) return { kind: 'stop' };
+  const library = libraryCommand(text);
+  if (library) return library;
   const volume = volumeCommand(text);
   if (volume && text.split(' ').length <= 8) return volume;
   return playCommand(text);

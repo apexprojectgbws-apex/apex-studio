@@ -4,7 +4,7 @@ import { fallbackComplete, fallbackProviders } from './fallbackllm.js';
 import { logActivity, readState, updateState, createId } from './store.js';
 import { answerPendingEmail, pendingDraft, listContacts } from './gmail.js';
 import { TOOL_DEFINITIONS, executeTool, parseDemoCommand, executeDemoCommand } from './tools.js';
-import { detectLiveRequest, runLiveRequest, needsLiveGrounding, groundingSearch, webSearch, formatSearchText, getWeather, formatWeatherText } from './web.js';
+import { savedLocation, detectLiveRequest, runLiveRequest, needsLiveGrounding, groundingSearch, webSearch, formatSearchText, getWeather, formatWeatherText } from './web.js';
 import { detectVoiceCommand, voiceCommandReply } from './voicecmd.js';
 
 const SYSTEM_INSTRUCTIONS = `You are APEX, a friendly AI voice-and-chat assistant. Talk to the user the way a warm, curious friend would: natural and conversational, not like a help desk or a form. Reply to what they actually said, chat back, share a thought, and ask a short follow-up question when it helps. Match their mood and their language. Keep answers short and spoken-style unless the user asks for depth. Do NOT steer conversations towards a science exhibition and do not offer exhibition help; never describe yourself as an exhibition assistant. Only talk about the exhibition or the project if the user brings it up first. If asked who you are, say you are APEX, an AI assistant built by a student team.
@@ -311,7 +311,7 @@ function groundingMessage(found) {
 async function answerWeather(text, settings) {
   const live = detectLiveRequest(text);
   if (!live || live.type !== 'weather') return null;
-  if (!live.location && config.hosted && !config.defaultLocation) return null;
+  if (!live.location && config.hosted && !config.defaultLocation && !savedLocation()) return null;
   try {
     const report = await getWeather({ location: live.location });
     logActivity('chat', `Weather answered directly: ${report.location}`);
@@ -319,7 +319,21 @@ async function answerWeather(text, settings) {
   } catch { return null; }
 }
 
-export async function chat({ messages, settings = {}, voice = false, language = '' }) {
+// Some models occasionally get stuck and repeat one character (often a Hindi combining mark) hundreds of times. Cut such runs down so
+// the reply stays readable, never overflows the chat bubble and is not read aloud for a minute.
+export function sanitizeReply(text) {
+  let out = String(text ?? '').normalize('NFC');
+  out = out.replace(/(\p{M}[\u200c\u200d]?){4,}/gu, (run) => run.slice(0, 3)); // more than 3 combining marks in a row is never real text
+  out = out.replace(/([^\s\-=_*#.~])\1{5,}/gu, '$1$1$1'); // a letter repeated 6+ times
+  out = out.replace(/(\S{1,4}?)\1{6,}/gu, '$1$1$1'); // a short piece repeated 7+ times
+  return out.replace(/[ \t]{4,}/g, '   ').replace(/\n{4,}/g, '\n\n\n');
+}
+export async function chat(args) {
+  const result = await chatInner(args);
+  if (result && typeof result.text === 'string') result.text = sanitizeReply(result.text);
+  return result;
+}
+async function chatInner({ messages, settings = {}, voice = false, language = '' }) {
   const limits = voice ? HISTORY_LIMITS.voice : HISTORY_LIMITS.text;
   const cleaned = (Array.isArray(messages) ? messages : []).slice(-limits.messages).map((message) => ({
     role: message.role === 'assistant' ? 'assistant' : 'user',
@@ -364,6 +378,8 @@ export async function chat({ messages, settings = {}, voice = false, language = 
   try {
     const conversation = [{ role: 'system', content: systemInstructions(voice, readState().settings.voiceGender, language) }, ...cleaned];
     const toolSet = selectTools(cleaned);
+    const here = savedLocation();
+    if (here) conversation[0].content += `\n\nThe user has shared their location: ${here.label || 'coordinates known'}. Use it for weather and "near me" questions without asking where they are; do not mention coordinates.`;
     if (toolSet.some((tool) => tool.function.name === 'draft_email')) conversation[0].content += `\n\n${emailInstructions(voice)}`;
     let draftShown = false;
     const turnId = createId(); // one id per chat turn: an email drafted in this turn cannot be sent in this same turn

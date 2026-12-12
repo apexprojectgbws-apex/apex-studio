@@ -1,10 +1,12 @@
 // Voice device page: connect the APEX Voice hardware (ESP32 with microphone, speaker and screen) to this server,
 // see its status, send it commands, test its voice and music, and find the wiring and setup steps.
-import { FIRMWARE, PINS, ARDUINO_SETTINGS, WIFI_SETUP, BUTTON_HELP, serverAddress } from './firmware.js?v=2001';
+import { FIRMWARE, PINS, ARDUINO_SETTINGS, WIFI_SETUP, BUTTON_HELP, serverAddress } from './firmware.js?v=2100';
 
 export function initVoicelink(ctx) {
   const { ui, MAIN, api, escapeHtml: esc, notifyToast, askConfirm, formatRelative, pageHead } = ctx;
-  const dv = { status: null, events: [], error: '', timer: null, key: '', showKey: false };
+  const dv = { status: null, events: [], error: '', timer: null, key: '', showKey: false, lib: { items: [], max: 200, configured: true, results: [], q: '', busy: '', note: '', noteBad: false, loaded: false } };
+  const GLYPH = { neutral: '🙂', happy: '😄', laugh: '😂', love: '😍', wink: '😉', cool: '😎', surprised: '😮', sleepy: '😴', music: '🎶', thinking: '🤔', sad: '🙁', cry: '😭', angry: '😠', confused: '😕', listening: '👂', error: '⚠️' };
+  const ZONES = ['Asia/Kolkata', 'UTC', 'Asia/Dubai', 'Asia/Dhaka', 'Asia/Kathmandu', 'Asia/Singapore', 'Asia/Tokyo', 'Europe/London', 'Europe/Paris', 'America/New_York', 'America/Chicago', 'America/Los_Angeles', 'Australia/Sydney'];
   const call = (path, method = 'GET', body) => api.request(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
   const when = (value) => (value ? formatRelative(value) : '—');
 
@@ -46,6 +48,34 @@ export function initVoicelink(ctx) {
       <form id="dvSay" class="dv-form dv-inline"><input id="dvSayText" maxlength="300" placeholder="Make the device say…" autocomplete="off" /><button class="button" type="submit" ${online.length ? '' : 'disabled'}>Say</button></form>
       <form id="dvPlay" class="dv-form dv-inline"><input id="dvPlayText" maxlength="100" placeholder="Play a song or artist…" autocomplete="off" /><button class="button" type="submit" ${online.length ? '' : 'disabled'}>Play</button></form>
       <div class="dv-inline"><label for="dvVol">Volume <b id="dvVolNum">${Number(s.volume) || 0}</b></label><input id="dvVol" type="range" min="0" max="100" value="${Number(s.volume) || 0}" /><button class="button small" data-dv="stop" type="button" ${online.length ? '' : 'disabled'}>Stop sound</button></div></section>`;
+
+    const cfg = s.config || {};
+    const emojis = s.emojis || [];
+    const canSend = online.length > 0;
+    const tick = (key, label, hint) => `<label class="dv-check"><input type="checkbox" data-dvcfg="${key}" ${cfg[key] ? 'checked' : ''} /><span><b>${esc(label)}</b>${hint ? `<small>${esc(hint)}</small>` : ''}</span></label>`;
+    const zones = ZONES.includes(cfg.timezone) || !cfg.timezone ? ZONES : [cfg.timezone, ...ZONES];
+    const screenPanel = `<section class="panel dv-screen"><div class="panel-head"><div><h2 class="panel-title">Screen, emoji and standby</h2><span class="panel-meta">WHAT THE DEVICE SHOWS WHEN IT IS WAITING</span></div></div>
+      <h3 class="dv-sub">Standby face</h3><p class="muted dv-hint">The face shown next to the clock while the device waits for “Apex”.</p>
+      <div class="dv-emojis" role="group" aria-label="Standby face">${emojis.filter((e) => e.pick).map((e) => `<button type="button" class="dv-emoji ${cfg.standbyEmoji === e.id ? 'on' : ''}" data-dv="standby" data-name="${esc(e.id)}" aria-pressed="${cfg.standbyEmoji === e.id}" title="${esc(e.label)}"><span>${GLYPH[e.id] || '🙂'}</span><small>${esc(e.label)}</small></button>`).join('')}</div>
+      <h3 class="dv-sub">Show a face now</h3><p class="muted dv-hint">Try any face on the device screen for a few seconds.</p>
+      <div class="dv-emojis" role="group" aria-label="Show a face now">${emojis.map((e) => `<button type="button" class="dv-emoji" data-dv="emoji-show" data-name="${esc(e.id)}" ${canSend ? '' : 'disabled'} title="${esc(e.label)}"><span>${GLYPH[e.id] || '🙂'}</span><small>${esc(e.label)}</small></button>`).join('')}</div>
+      <div class="dv-checks">${tick('autoEmoji', 'Faces that follow the conversation', 'Laughing at a joke, sleepy at good night, thinking while it works.')}${tick('wakeEnabled', 'Wake word “Apex”', 'Say Apex while the device is idle and it starts listening.')}${tick('showClock', 'Show the time in standby', '')}${tick('clock24', '24-hour clock', '')}</div>
+      <div class="dv-selects"><label>Time zone<select data-dvcfg="timezone">${zones.map((z) => `<option value="${esc(z)}" ${cfg.timezone === z ? 'selected' : ''}>${esc(z)}</option>`).join('')}</select></label>
+      <label>Dim the screen after<select data-dvcfg="dimSeconds">${[[0, 'Never'], [30, '30 seconds'], [60, '1 minute'], [120, '2 minutes'], [300, '5 minutes']].map(([v, l]) => `<option value="${v}" ${Number(cfg.dimSeconds) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
+      <p class="muted dv-hint">${s.wakeReady ? 'Hearing “Apex” needs the device to be on Wi-Fi with this server running, and it uses a little of your free speech-to-text allowance. The button always works, also while music plays.' : 'The wake word needs a Groq key and a working voice on this server (see Server check above). The button works without it.'}</p></section>`;
+    const L = dv.lib;
+    const playing = online.find((d) => d.nowPlaying)?.nowPlaying;
+    const libraryPanel = `<section class="panel dv-library"><div class="panel-head"><div><h2 class="panel-title">Music library</h2><span class="panel-meta">${L.items.length} OF ${L.max} SONGS · SYNCED WITH THE DEVICE</span></div></div>
+      ${playing ? `<p class="dv-now"><b>Now playing:</b> ${esc(playing.title)}${playing.total > 1 ? ` <small>(song ${playing.pos} of ${playing.total})</small>` : ''}</p>` : ''}
+      <div class="button-row dv-actions"><button class="button small" data-dv="lib-play" type="button" ${canSend && L.items.length ? '' : 'disabled'}>Play library</button><button class="button small" data-dv="lib-shuffle" type="button" ${canSend && L.items.length ? '' : 'disabled'}>Shuffle</button><button class="button small" data-dv="prev" type="button" ${canSend ? '' : 'disabled'}>Previous</button><button class="button small" data-dv="next" type="button" ${canSend ? '' : 'disabled'}>Next</button><button class="button small" data-dv="stop" type="button" ${canSend ? '' : 'disabled'}>Stop</button></div>
+      ${L.configured ? `<form id="dvLibSearch" class="dv-form dv-inline"><input id="dvLibQ" type="text" maxlength="120" placeholder="Search YouTube for a song or artist…" value="${esc(L.q)}" autocomplete="off" /><button class="button" type="submit" ${L.busy ? 'disabled' : ''}>${L.busy === 'search' ? 'Searching…' : 'Search'}</button></form>
+      <form id="dvLibImport" class="dv-form dv-inline"><input id="dvLibList" type="text" maxlength="200" placeholder="Or paste a public YouTube playlist link…" autocomplete="off" /><button class="button" type="submit" ${L.busy ? 'disabled' : ''}>${L.busy === 'import' ? 'Adding…' : 'Add playlist'}</button></form>`
+      : '<p class="dv-error">YouTube search is not set up. Add <code>YOUTUBE_API_KEY=your-key</code> to the server settings (the same key as in the Connections tab), then restart. Songs already in the library still play.</p>'}
+      ${L.note ? `<p class="${L.noteBad ? 'dv-error' : 'muted'}" role="status">${esc(L.note)}</p>` : ''}
+      ${L.results.length ? `<h3 class="dv-sub">Search results</h3><ul class="dv-songs">${L.results.map((r, i) => `<li><div><strong>${esc(r.title)}</strong><small>${esc(r.channel || '')}</small></div><button class="button small" data-dv="lib-add" data-i="${i}" type="button" ${r.inLibrary ? 'disabled' : ''}>${r.inLibrary ? 'Added' : 'Add'}</button></li>`).join('')}</ul>` : ''}
+      <h3 class="dv-sub">Your library</h3>
+      ${L.items.length ? `<ul class="dv-songs">${L.items.map((r, i) => `<li><div><strong>${i + 1}. ${esc(r.title)}</strong><small>${esc(r.channel || '')}</small></div><span class="dv-song-actions"><button class="button small" data-dv="lib-one" data-id="${esc(r.id)}" type="button" ${canSend ? '' : 'disabled'} aria-label="Play ${esc(r.title)}">Play</button><button class="button small danger" data-dv="lib-del" data-id="${esc(r.id)}" type="button" aria-label="Remove ${esc(r.title)}">Remove</button></span></li>`).join('')}</ul><div class="button-row dv-actions"><button class="button small danger" data-dv="lib-clear" type="button">Clear library</button></div>` : '<p class="dv-empty">No songs yet. Search above and press Add. You can also say “Apex, play my library”.</p>'}
+    </section>`;
     const metrics = `<section class="dv-metrics" aria-label="Voice device numbers">${[['Questions', m.turns ?? 0], ['Last 24 h', m.turnsLast24h ?? 0], ['Songs', m.songs ?? 0], ['Errors', m.errors ?? 0], ['Hearing', `${m.avgSttMs ?? 0} ms`], ['AI', `${m.avgAiMs ?? 0} ms`], ['To first sound', `${m.avgFirstAudioMs ?? 0} ms`]].map(([k, v]) => `<div><b>${esc(String(v))}</b><span>${k}</span></div>`).join('')}</section>`;
     const rows = dv.events.length ? dv.events.map((e) => {
       if (e.kind === 'turn') return `<li class="dv-row ${e.ok === false ? 'bad' : ''}"><span class="dv-kind">TALK</span><div><p><b>You:</b> ${esc(e.user || '')}</p><p><b>APEX:</b> ${esc(e.assistant || '')}</p>${e.error ? `<p class="dv-error">${esc(e.error)}</p>` : ''}</div><time>${when(e.at)}</time></li>`;
@@ -53,7 +83,7 @@ export function initVoicelink(ctx) {
       return `<li class="dv-row ${e.ok === false || e.kind === 'error' ? 'bad' : ''}"><span class="dv-kind">${esc(String(e.kind || 'LINK').toUpperCase())}</span><div><p>${esc(e.text || e.error || e.message || '')}</p></div><time>${when(e.at)}</time></li>`;
     }).join('') : '<li class="dv-empty">Nothing yet. When the device hears you, it shows up here.</li>';
     const log = `<section class="panel"><div class="panel-head"><div><h2 class="panel-title">Conversations and events</h2><span class="panel-meta">NEWEST FIRST</span></div><button class="button small" data-dv="clear" type="button">Clear</button></div><ul class="dv-log">${rows}</ul></section>`;
-    return `${status}${devices}${checks}${control}${metrics}${log}`;
+    return `${status}${devices}${checks}${control}${screenPanel}${libraryPanel}${metrics}${log}`;
   }
 
   function firmwareHtml() {
@@ -70,8 +100,9 @@ export function initVoicelink(ctx) {
 
   async function load() {
     try {
-      const [status, events] = await Promise.all([call('/api/device/status'), call('/api/device/events?limit=60')]);
+      const [status, events, lib] = await Promise.all([call('/api/device/status'), call('/api/device/events?limit=60'), call('/api/library').catch(() => null)]);
       dv.status = status; dv.events = events.events || []; dv.error = '';
+      if (lib) { dv.lib.items = lib.items || []; dv.lib.max = lib.max || 200; dv.lib.configured = lib.configured !== false; dv.lib.loaded = true; }
     } catch (error) { dv.error = error.message || 'Could not load the voice device status.'; }
     paint();
   }
@@ -105,12 +136,43 @@ export function initVoicelink(ctx) {
         case 'stop': await call('/api/device/command', 'POST', { command: 'stop' }); notifyToast('Stopped.'); break;
         case 'test-speech': { result('Testing the voice…'); const r = await call('/api/device/test-speech', 'POST', {}); result(r.ok ? `The voice works (${r.seconds} s of speech made in ${r.ms} ms).` : `The voice failed: ${r.error}`, !r.ok); break; }
         case 'test-music': { result('Searching for a song…'); const r = await call('/api/device/test-music', 'POST', { query: 'Kesariya' }); result(r.ok ? `Music works: “${r.title}” (${r.ms} ms).` : `Music failed: ${r.error}`, !r.ok); break; }
+        case 'standby': await call('/api/device/config', 'PATCH', { standbyEmoji: t.dataset.name }); notifyToast('Standby face changed.'); await load(); break;
+        case 'emoji-show': await call('/api/device/command', 'POST', { command: 'emoji', name: t.dataset.name, ms: 6000 }); break;
+        case 'next': case 'prev': await call('/api/device/command', 'POST', { command: t.dataset.dv }); break;
+        case 'lib-play': case 'lib-shuffle': { const r = await call('/api/device/command', 'POST', { command: 'library', shuffle: t.dataset.dv === 'lib-shuffle' }); notifyToast(r.started === false ? 'The library is empty.' : 'Playing your library on the device.'); break; }
+        case 'lib-one': { await call('/api/device/command', 'POST', { command: 'library', id: t.dataset.id }); notifyToast('Playing on the device.'); break; }
+        case 'lib-add': {
+          const item = dv.lib.results[Number(t.dataset.i)]; if (!item) break;
+          const r = await call('/api/library', 'POST', { id: item.id, title: item.title, channel: item.channel });
+          dv.lib.items = r.items || dv.lib.items; item.inLibrary = true; dv.lib.note = `Added “${item.title}”. The device now knows ${dv.lib.items.length} song${dv.lib.items.length === 1 ? '' : 's'}.`; dv.lib.noteBad = false; paint(); break;
+        }
+        case 'lib-del': { const r = await call(`/api/library/${encodeURIComponent(t.dataset.id)}`, 'DELETE'); dv.lib.items = r.items || []; dv.lib.results.forEach((x) => { if (x.id === t.dataset.id) x.inLibrary = false; }); paint(); break; }
+        case 'lib-clear': if (await askConfirm('Remove every song from the library?')) { const r = await call('/api/library?all=true', 'DELETE'); dv.lib.items = r.items || []; dv.lib.results.forEach((x) => { x.inLibrary = false; }); paint(); } break;
         default: break;
       }
     } catch (error) { notifyToast(error.message, 'error'); }
   });
+  MAIN.addEventListener('change', async (event) => {
+    const key = event.target.dataset?.dvcfg; if (!key) return;
+    const el = event.target;
+    const value = el.type === 'checkbox' ? el.checked : (key === 'dimSeconds' ? Number(el.value) : el.value);
+    try { await call('/api/device/config', 'PATCH', { [key]: value }); notifyToast('Saved. The device updates by itself.'); await load(); }
+    catch (error) { notifyToast(error.message, 'error'); await load(); }
+  });
   MAIN.addEventListener('submit', async (event) => {
     const id = event.target.id;
+    if (id === 'dvLibSearch' || id === 'dvLibImport') {
+      event.preventDefault();
+      const L = dv.lib; const input = event.target.querySelector('input'); const text = input.value.trim(); if (!text || L.busy) return;
+      L.busy = id === 'dvLibSearch' ? 'search' : 'import'; L.note = ''; if (id === 'dvLibSearch') L.q = text;
+      paint();
+      try {
+        if (id === 'dvLibSearch') { const r = await call(`/api/library/search?q=${encodeURIComponent(text)}`); L.results = r.items || []; L.note = L.results.length ? '' : 'Nothing found. Try other words.'; L.noteBad = false; }
+        else { const r = await call('/api/library/import', 'POST', { playlist: text }); L.items = r.items || L.items; L.note = `Added ${r.added ?? 0} song${r.added === 1 ? '' : 's'} from the playlist.`; L.noteBad = false; input.value = ''; }
+      } catch (error) { L.note = /quota/i.test(error.message) ? 'YouTube\u2019s free search limit for today is used up. It works again tomorrow, or add another key.' : error.message; L.noteBad = true; }
+      finally { L.busy = ''; document.activeElement?.blur?.(); paint(); }
+      return;
+    }
     if (id !== 'dvSay' && id !== 'dvPlay') return;
     event.preventDefault();
     const input = event.target.querySelector('input'); const text = input.value.trim();

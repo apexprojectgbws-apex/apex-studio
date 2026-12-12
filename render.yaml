@@ -12,7 +12,7 @@ services:
       - key: APEX_ACCESS_PASSWORD
         sync: false          # choose a long password; this is the app's login
       - key: APEX_ALLOWED_ORIGINS
-        sync: false          # Firebase site address(es), see docs/FIREBASE_DEPLOYMENT.md (leave blank if not using Firebase)
+        sync: false          # optional: EXTRA website addresses. The Firebase project addresses are allowed by default (see docs/FIREBASE_DEPLOYMENT.md)
       - key: TAVILY_API_KEY
         sync: false          # optional: free key from app.tavily.com for better web search (news and weather work without it)
       - key: APEX_DEFAULT_LOCATION

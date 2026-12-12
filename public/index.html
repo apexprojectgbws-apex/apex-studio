@@ -112,7 +112,7 @@
         <div class="device-progress"><span></span></div>
         <a class="text-action" href="#connections" data-page="connections">View system status <span aria-hidden="true">↗</span></a>
       </div>
-      <div class="sidebar-footer"><span class="status-ring"></span><span id="sidebarStatus">All systems local</span><button class="sound-toggle" id="soundToggle" type="button" aria-label="Turn interface sounds off" aria-pressed="true" title="Interface sounds on"></button><span class="footer-version">v2.0.1</span></div>
+      <div class="sidebar-footer"><span class="status-ring"></span><span id="sidebarStatus">All systems local</span><button class="sound-toggle" id="soundToggle" type="button" aria-label="Turn interface sounds off" aria-pressed="true" title="Interface sounds on"></button><span class="footer-version">v2.1.0</span></div>
     </aside>
 
     <div class="main-column">
@@ -120,8 +120,8 @@
         <button class="mobile-menu icon-button" id="mobileMenu" type="button" aria-label="Open navigation" aria-controls="sidebar" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
         <nav class="breadcrumb" aria-label="Breadcrumb"><span>APEX</span><span class="breadcrumb-slash" aria-hidden="true">/</span><strong id="breadcrumbCurrent" aria-current="page">Overview</strong></nav>
         <div class="topbar-actions">
-          <div class="system-pill" id="systemPill"><span class="system-dot"></span><span id="systemPillText">DEMO MODE</span></div>
-          <div class="topbar-date" id="topbarDate">SAT, OCT 24</div>
+          <div class="system-pill" id="systemPill"><span class="system-dot"></span><span id="systemPillText">CONNECTING</span></div>
+          <div class="topbar-date" id="topbarDate">&nbsp;</div>
           <button class="avatar-button" id="profileButton" type="button" title="Workspace profile" aria-label="Workspace profile" aria-haspopup="dialog">A<span></span></button>
         </div>
       </header>
@@ -150,7 +150,7 @@
     box.addEventListener('scroll', queue, { passive: true }); window.addEventListener('resize', queue); window.addEventListener('load', queue);
     if (window.ResizeObserver) { var ro = new ResizeObserver(queue); ro.observe(box); if (box.firstElementChild) ro.observe(box.firstElementChild); }
     queue(); setTimeout(queue, 300); })();</script>
-  <script src="/config.js"></script>
+  <script src="/config.js?v=2100"></script>
   <script type="module" src="/js/app.js?v=20261211-v2001-001"></script>
 </body>
 </html>

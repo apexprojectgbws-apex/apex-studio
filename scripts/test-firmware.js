@@ -13,7 +13,7 @@ function test(name, fn) {
 
 test('firmware facts match the sketch', () => {
   assert.equal(FIRMWARE.name, 'APEX Voice');
-  assert.equal(FIRMWARE.version, '1.0.0');
+  assert.equal(FIRMWARE.version, '1.1.0');
   assert.match(FIRMWARE.chip, /ESP32-S3/);
   assert.match(FIRMWARE.display, /SH1106/);
 });

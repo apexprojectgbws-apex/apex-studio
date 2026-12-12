@@ -166,7 +166,9 @@ export function setMusicSourceForTests(fn) { sourceOverride = fn; }
 // Returns { id, title, channel, chunks, stop } where chunks is an async iterator of raw audio Buffers (whole 16-bit samples) and
 // stop() ends ffmpeg. The caller paces the chunks so the speaker is fed in real time.
 export async function openTrack(query, { chunkBytes = 4800 } = {}) {
-  const text = String(query || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  // `query` is search text, or a library song { id, title, channel } whose YouTube id is already known (no search needed).
+  const known = query && typeof query === 'object' && /^[\w-]{11}$/.test(String(query.id)) ? { id: String(query.id), title: String(query.title || '').slice(0, 140), channel: String(query.channel || '').slice(0, 80) } : null;
+  const text = known ? (known.title || known.id) : String(query || '').replace(/\s+/g, ' ').trim().slice(0, 120);
   if (text.length < 2) throw fail('Tell me which song or artist to play.', 400);
   if (!ffmpegStatus().available) throw fail(NO_FFMPEG, 503);
   if (!sourceOverride && !ytdlpStatus().available) await ensureYtdlp();
@@ -175,10 +177,10 @@ export async function openTrack(query, { chunkBytes = 4800 } = {}) {
   try {
     if (sourceOverride) {
       const found = await sourceOverride(text);
-      track = { id: found.id || 'test', title: found.title || text, channel: found.channel || '' };
+      track = { id: found.id || known?.id || 'test', title: found.title || text, channel: found.channel || known?.channel || '' };
       source = found.source;
     } else {
-      track = await searchTrack(text);
+      track = known || await searchTrack(text);
       source = await audioUrl(track.id);
     }
   } catch (error) {

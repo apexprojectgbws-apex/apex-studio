@@ -1,13 +1,14 @@
-import { api } from './api.js?v=186';
-import { initExtras } from './extras.js?v=183';
-import { initVoicelink } from './voicelink.js?v=2001';
+import { api } from './api.js?v=2100';
+import { initExtras } from './extras.js?v=2100';
+import { initVoicelink } from './voicelink.js?v=2100';
 import { initGmail } from './gmail.js?v=194';
 import { initWhatsapp } from './whatsapp.js?v=1110';
 import { initTelegram } from './telegram.js?v=1110';
+import { initPlace } from './place.js?v=2100';
 import { initDoctor } from './doctor.js?v=1120';
 import { initLive } from './live.js?v=186';
-import { pickBrowserVoice, tuneUtterance, warmVoices, allowBrowserVoice, listVoices, describeVoice, getSavedVoiceName, saveVoiceName } from './voicepick.js?v=2001';
-const PAGE_VERSION = '2.0.1'; // must match package.json; used to spot old/new files mixed together
+import { pickBrowserVoice, tuneUtterance, warmVoices, allowBrowserVoice, listVoices, describeVoice, getSavedVoiceName, saveVoiceName } from './voicepick.js?v=2100';
+const PAGE_VERSION = '2.1.0'; // must match package.json; used to spot old/new files mixed together
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -316,6 +317,7 @@ function renderOverview() {
     <article class="stat-card"><div class="stat-top"><span>Project notes</span><span class="stat-icon">${svgIcon('notes', 18)}</span></div><div class="stat-number">${String(notes.length).padStart(2, '0')}</div><div class="stat-caption">Saved in this workspace</div></article>
     <article class="stat-card"><div class="stat-top"><span>Saved memories</span><span class="stat-icon">${svgIcon('shield', 18)}</span></div><div class="stat-number">${String(memories.length).padStart(2, '0')}</div><div class="stat-caption">${state().settings.memoryEnabled ? 'Opt-in memory is on' : 'Memory is switched off'}</div></article>
   </section>
+  <section class="place-row">${place.weatherCardHtml()}</section>
   <section class="dashboard-grid">
     <article class="panel"><div class="panel-head"><div><h2 class="panel-title">Next up</h2><span class="panel-meta">TASK QUEUE / ${String(tasks.length).padStart(2, '0')} OPEN</span></div><button class="link-button" data-page="tasks">View all ${svgIcon('arrow', 15)}</button></div><div class="panel-body">${nextActions.length ? `<div class="task-preview-list">${nextActions.map(renderTaskPreview).join('')}</div>` : emptyState(svgIcon('tasks', 22), 'Nothing pending', 'Add your next step to keep the APEX build moving.', '<button class="button small" data-action="quick-add-task">Create a task +</button>')}</div></article>
     <article class="panel"><div class="panel-head"><div><h2 class="panel-title">Quick actions</h2><span class="panel-meta">SHORTCUTS / 04</span></div><span class="panel-meta kbd-hint">⌘ A</span></div><div class="panel-body"><div class="quick-actions-grid"><button class="quick-action" data-page="assistant"><span class="qa-top"><span class="qa-chip"><span class="qa-icon">${svgIcon('assistant', 20)}</span></span><span class="qa-arrow" aria-hidden="true">${svgIcon('upright', 13)}</span></span><span class="qa-text"><strong>Ask APEX</strong><small>Think through an idea</small></span></button><button class="quick-action" data-action="quick-add-task"><span class="qa-top"><span class="qa-chip"><span class="qa-icon">${svgIcon('plus', 20)}</span></span><span class="qa-arrow" aria-hidden="true">${svgIcon('upright', 13)}</span></span><span class="qa-text"><strong>Add a task</strong><small>Make the next step clear</small></span></button><button class="quick-action" data-action="quick-add-reminder"><span class="qa-top"><span class="qa-chip"><span class="qa-icon">${svgIcon('reminders', 20)}</span></span><span class="qa-arrow" aria-hidden="true">${svgIcon('upright', 13)}</span></span><span class="qa-text"><strong>Set a reminder</strong><small>Remember it later</small></span></button><button class="quick-action" data-action="quick-add-note"><span class="qa-top"><span class="qa-chip"><span class="qa-icon">${svgIcon('notes', 20)}</span></span><span class="qa-arrow" aria-hidden="true">${svgIcon('upright', 13)}</span></span><span class="qa-text"><strong>Capture a note</strong><small>Keep a useful detail</small></span></button></div></div></article>
@@ -323,10 +325,14 @@ function renderOverview() {
   <section class="panel" style="margin-top:17px"><div class="panel-head"><div><h2 class="panel-title">Recent activity</h2><span class="panel-meta">LOCAL WORKSPACE / LAST ACTIONS</span></div><button class="link-button" data-page="connections">System status ${svgIcon('arrow', 15)}</button></div><div class="panel-body">${renderActivity(state().activity || [], 4)}</div></section>`;
 }
 
+// Old saved replies may contain a runaway repeated character; cut it so the bubble stays readable.
+function tidyRuns(text) {
+  return String(text ?? '').replace(/(\p{M}[\u200c\u200d]?){4,}/gu, (run) => run.slice(0, 3)).replace(/([^\s\-=_*#.~])\1{5,}/gu, '$1$1$1');
+}
 function renderChatMessage(message) {
   const isUser = message.role === 'user';
   const time = message.at ? formatDate(message.at, { hour: '2-digit', minute: '2-digit' }) : '';
-  const text = String(message.content || '');
+  const text = tidyRuns(message.content || '');
   const paragraphs = text.split('\n').map((line) => `<p>${line ? renderRichText(line) : '&nbsp;'}</p>`).join('');
   const chips = !isUser && Array.isArray(message.toolsUsed) && message.toolsUsed.length ? `<div class="message-tools">${message.toolsUsed.map((tool) => `<span class="message-tool-chip">TOOL / ${escapeHtml(tool.replaceAll('_', ' ').toUpperCase())}</span>`).join('')}</div>` : '';
   return `<article class="message ${isUser ? 'user' : 'assistant'}"><div class="message-avatar">${isUser ? 'Y' : '<img src="/assets/apex-logo-white.png" alt="APEX" />'}</div><div class="message-body"><div class="message-author">${isUser ? 'YOU' : 'APEX'} ${time ? `<time>${escapeHtml(time)}</time>` : ''}</div><div class="message-content">${paragraphs}</div>${chips}</div></article>`;
@@ -609,6 +615,7 @@ function renderSettings() {
   <section class="settings-card"><span class="eyebrow">04 / SYSTEM</span><h3>Runtime status</h3><p>This instance runs on your own computer and is bound to the local address by default.</p><div class="side-stat-row"><span>Web server</span><strong>ONLINE</strong></div><div class="side-stat-row"><span>AI key</span><strong>${aiReady ? 'CONFIGURED' : 'MISSING'}</strong></div><div class="side-stat-row"><span>Mode</span><strong>${aiReady ? 'LIVE API' : 'DEMO'}</strong></div><div class="side-stat-row"><span>Data storage</span><strong>LOCAL JSON</strong></div><button class="button full-width" style="margin-top:16px" data-page="connections">View all connections ${svgIcon('external', 14)}</button></section>
   <section class="settings-card"><span class="eyebrow">05 / SAFETY</span><h3>Actions APEX can take</h3><p>Available actions are intentionally limited in this first version.</p><div class="setting-row"><div><div class="setting-row-label">Local tasks, notes, reminders</div><div class="setting-row-hint">Can be created or changed in this workspace.</div></div><span class="status-pill">ENABLED</span></div><div class="setting-row"><div><div class="setting-row-label">Web search, news, weather, places</div><div class="setting-row-hint">Read-only lookups on the internet. Results can be wrong or out of date, so APEX names its sources.</div></div><span class="status-pill">ENABLED</span></div><div class="setting-row"><div><div class="setting-row-label">Orders, purchases, transfers, phone calls</div><div class="setting-row-hint">No connected tools exist for these actions. APEX should never pretend they succeeded.</div></div><span class="status-pill">NOT BUILT</span></div><div class="setting-row"><div><div class="setting-row-label">API key in firmware</div><div class="setting-row-hint">Keep the secret on the Node.js backend, not in the browser or ESP32.</div></div><span class="status-pill">BLOCKED</span></div></section>
   <section class="settings-card"><span class="eyebrow">06 / INTERFACE</span><h3>Motion and sound</h3><p>Small animations and synthesised interface sounds can be switched on or off from the sidebar. The preference is remembered in this browser.</p><div class="setting-row"><div><div class="setting-row-label">Interface sounds</div><div class="setting-row-hint">Use the music-note toggle at the bottom of the sidebar.</div></div><button class="button small" data-action="toggle-sounds-from-settings">${soundEnabled ? 'Mute sounds' : 'Enable sounds'}</button></div><div class="setting-row"><div><div class="setting-row-label">Reduce motion</div><div class="setting-row-hint">Turn off animations and transitions. Remembered in this browser.</div></div><button class="switch-btn" role="switch" aria-checked="${motionReduced()}" aria-label="Reduce motion" data-action="toggle-motion"></button></div></section>
+  ${place.settingsCardHtml()}
   ${extras.backupCard()}
   <section class="settings-card" id="installCard">${installCardInner()}</section>
   </div>`;
@@ -620,6 +627,7 @@ function renderCurrentPage() {
   else {
     MAIN.innerHTML = renderer();
     extras.mountSlots();
+    place.mountSlots();
     voicelink.mountSlots();
     gmail.mountSlots();
     telegram.mountSlots();
@@ -1442,22 +1450,71 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
+function startupPanel(eyebrow, title, body, extra = '') {
+  MAIN.innerHTML = `<section class="panel startup-panel"><span class="eyebrow">${eyebrow}</span><h1 class="page-title">${title}</h1><div class="page-subtitle">${body}</div>${extra}</section>`;
+}
+// Works out why the backend cannot be used and shows a plain-language answer with the exact fix.
+function showStartupProblem(info, error) {
+  const base = api.base();
+  const where = base ? `<code>${escapeHtml(base)}</code>` : 'this computer';
+  const addressForm = `<form class="startup-form" id="backendForm"><label for="backendInput">Backend address</label><div class="startup-row"><input id="backendInput" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://your-backend.onrender.com" value="${escapeHtml(base || api.defaultBase())}" /><button class="button" type="submit">Save and retry</button></div><button class="link-button" type="button" id="backendReset">Use the default address</button></form>`;
+  let eyebrow = 'APEX / STARTUP ERROR', title = 'Cannot reach the backend.', body;
+  if (info?.ok && info.originAllowed === false) {
+    title = 'The backend is awake, but it blocks this website.';
+    body = `<p>The server at ${where} answered, but it has not been told that <code>${escapeHtml(location.origin)}</code> may use it.</p><p><strong>Fix:</strong> open Render → your service → <em>Environment</em>, and set <code>APEX_ALLOWED_ORIGINS</code> to <code>${escapeHtml(location.origin)}</code> (separate several addresses with commas), then let it redeploy and press Try again.</p>`;
+  } else if (info?.ok && info.setupNeeded) {
+    title = 'The backend needs one more setting.';
+    body = `<p>The server is running but has no <code>APEX_ACCESS_PASSWORD</code>, so it refuses to serve the app.</p><p><strong>Fix:</strong> open Render → your service → <em>Environment</em>, add <code>APEX_ACCESS_PASSWORD</code> with a long password, redeploy, and press Try again.</p>`;
+  } else if (info?.ok) {
+    body = `<p>The server at ${where} is awake, but this request failed: ${escapeHtml(error?.message || 'unknown error')}</p><p>Press Try again. If it keeps failing, check the Render logs.</p>`;
+  } else {
+    body = `<p>${escapeHtml(error?.message || 'No answer.')} Your internet connection is fine if other sites open; the problem is the server at ${where}.</p><ul class="startup-list"><li>On Render's free plan the server sleeps and needs up to a minute to wake: press Try again.</li><li>Check the address below is your real backend address (Render → your service → the URL at the top).</li><li>Open <code>${escapeHtml((base || location.origin) + '/ping')}</code> in a new tab. If it does not show <code>{"ok":true…}</code>, the server is not running: check the Render logs.</li></ul>`;
+  }
+  startupPanel(eyebrow, title, body, `<div class="button-row"><button class="button primary" id="retryStartup">Try again ${svgIcon('upright', 13)}</button></div>${addressForm}`);
+  $('#retryStartup')?.addEventListener('click', boot);
+  $('#backendForm')?.addEventListener('submit', (event) => { event.preventDefault(); const value = $('#backendInput').value.trim(); if (value && !/^https?:\/\//i.test(value)) { notifyToast('Start the address with https://', 'error'); return; } api.setBase(value); location.reload(); });
+  $('#backendReset')?.addEventListener('click', () => { api.setBase(''); location.reload(); });
+}
+let booting = false;
 async function boot() {
+  if (booting) return;
+  booting = true;
+  // The page ships with placeholder labels ("DEMO MODE", an old date). Show the truth while connecting instead of a wrong state.
+  try {
+    $('#topbarDate').textContent = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: '2-digit' }).format(new Date()).toUpperCase();
+    $('#systemPillText').textContent = 'CONNECTING';
+    $('#sidebarModeLabel').textContent = '…';
+    $('#sidebarStatus').textContent = 'Connecting to the backend';
+  } catch { /* labels are cosmetic */ }
   loadChat();
   if (ui.page === 'assistant' && !ui.chat.length) ui.chat = [];
+  const started = Date.now();
+  const WAIT_LIMIT_MS = 150000; // a sleeping free-tier server can take 1–2 minutes
   try {
-    const [health, workspace] = await Promise.all([api.health(), api.state()]);
-    ui.health = health;
-    api.noteServerVoice(health?.tts);
-    checkVersion(health);
-    ui.state = workspace;
-    setHealthLabels();
-    setPage(ui.page, { updateHash: false });
-    void checkInstallRequest();
-  } catch (error) {
-    MAIN.innerHTML = `<section class="panel" style="padding:28px;max-width:700px;margin:10vh auto"><span class="eyebrow">APEX / STARTUP ERROR</span><h1 class="page-title">Cannot reach the backend.</h1><p class="page-subtitle">${escapeHtml(error.message)} Make sure you started APEX Studio with Node.js and opened the local URL printed in the terminal.</p><button class="button primary" id="retryStartup">Try again ${svgIcon('upright', 13)}</button></section>`;
-    $('#retryStartup')?.addEventListener('click', boot);
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        const [health, workspace] = await Promise.all([api.health(), api.state()]);
+        ui.health = health;
+        api.noteServerVoice(health?.tts);
+        checkVersion(health);
+        ui.state = workspace;
+        setHealthLabels();
+        setPage(ui.page, { updateHash: false });
+        void checkInstallRequest();
+        void place.autoRefresh();
+        return;
+      } catch (error) {
+        const info = await api.ping(12000);
+        const definite = info.ok && (info.originAllowed === false || info.setupNeeded);
+        if (definite || Date.now() - started > WAIT_LIMIT_MS || (info.ok && attempt >= 4)) { showStartupProblem(info, error); return; }
+        const seconds = Math.round((Date.now() - started) / 1000);
+        startupPanel('APEX / CONNECTING', info.ok ? 'Almost there…' : 'Waking up the server…', `<p>${info.ok ? 'The server answered; loading your workspace.' : 'The backend is not answering yet. On a free hosting plan it sleeps when idle and takes up to a minute or two to wake. Keep this page open; it connects by itself.'}</p><p class="startup-wait">Waiting ${seconds}s · attempt ${attempt}</p><div class="startup-bar"><i></i></div>`);
+        try { window.apexSplashHide?.(); } catch { /* splash already gone */ }
+        await api.sleep(info.ok ? 1500 : 3500);
+      }
+    }
   } finally {
+    booting = false;
     try { window.apexSplashHide?.(); } catch { /* splash already gone */ }
   }
 }
@@ -1514,6 +1571,7 @@ function showInstallRequestBanner(request) {
 window.addEventListener('apex-installed', () => { void finishInstallRequest(); });
 
 const extras = initExtras({ ui, MAIN, api, escapeHtml, svgIcon, notifyToast, askConfirm, formatDate, formatRelative, pageHead, setPage, state, refreshWorkspace, showModal, sendChat });
+const place = initPlace({ ui, MAIN, api, escapeHtml, notifyToast, svgIcon });
 const voicelink = initVoicelink({ ui, MAIN, api, escapeHtml, notifyToast, askConfirm, formatRelative, pageHead });
 const gmail = initGmail({ MAIN, api, escapeHtml, notifyToast, askConfirm, formatRelative });
 const whatsapp = initWhatsapp({ MAIN, api, escapeHtml, notifyToast, formatRelative });

@@ -3,7 +3,7 @@
 // notices when you start and stop talking, the clip is transcribed on the server, APEX answers,
 // speaks the answer, and then goes straight back to listening. No mic button clicks in between.
 import { createOrb } from './live-orb.js?v=174';
-import { allowBrowserVoice } from './voicepick.js?v=2001';
+import { allowBrowserVoice } from './voicepick.js?v=2100';
 
 const PREROLL_MS = 450;       // audio kept from just before speech was noticed, so the first word is not clipped
 const BARGE_PREROLL_MS = 1400; // audio kept while APEX is talking, so an interruption keeps its first words

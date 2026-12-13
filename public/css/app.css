@@ -913,7 +913,7 @@ a {
 }
 
 .link-button:hover {
-  color: #111
+  color: var(--ink)
 }
 
 .task-preview-list {
@@ -1364,7 +1364,7 @@ a {
 .suggestion-chip:hover {
   background: #f3f3ef;
   border-color: #b9bab3;
-  color: #111
+  color: var(--ink)
 }
 
 .chat-composer-wrap {
@@ -1719,7 +1719,7 @@ a {
 .row-icon-button:hover {
   background: #f2f2ee;
   border-color: #e2e2dc;
-  color: #111
+  color: var(--ink)
 }
 
 .task-side-panel {
@@ -6603,7 +6603,7 @@ html[data-theme="dark"] .overview-hero .hero-kicker {
 
 .mic-button:hover {
   background: #f0f0ec;
-  color: #111
+  color: var(--ink)
 }
 
 .mic-button:disabled {
@@ -7553,3 +7553,38 @@ html[data-theme="dark"] .x-music-form input:focus { border-color: #383835; }
 .dv-emoji .face-icon { width: 34px; height: 34px; }
 .dv-emoji > span { width: 36px; height: 36px; }
 .dv-emoji { gap: 4px; }
+
+/* v2.3 minimal checkbox: thin rounded square, ink fill + tick when on */
+input[type="checkbox"]:not(.memory-toggle):not([role="switch"]) {
+  -webkit-appearance: none; appearance: none; flex: none;
+  width: 18px; height: 18px; margin: 0; padding: 0; border: 1.5px solid var(--muted, #8a8a8a); border-radius: 6px;
+  background: transparent; display: inline-grid; place-content: center; cursor: pointer; outline: none; box-shadow: none;
+  transition: background .15s, border-color .15s;
+}
+input[type="checkbox"]:not(.memory-toggle):not([role="switch"])::after {
+  content: ""; width: 9px; height: 5px; border: solid transparent; border-width: 0 0 2px 2px; border-radius: 1px;
+  transform: translateY(-1px) rotate(-45deg) scale(0); transition: transform .12s;
+}
+input[type="checkbox"]:not(.memory-toggle):not([role="switch"]):hover { border-color: currentColor; }
+input[type="checkbox"]:not(.memory-toggle):not([role="switch"]):checked { background: currentColor; border-color: currentColor; }
+input[type="checkbox"]:not(.memory-toggle):not([role="switch"]):checked::after { border-color: var(--bg, #fff); transform: translateY(-1px) rotate(-45deg) scale(1); }
+html[data-theme="dark"] input[type="checkbox"]:not(.memory-toggle):not([role="switch"]):checked::after { border-color: #0a0a0a; }
+input[type="checkbox"]:not(.memory-toggle):not([role="switch"]):focus-visible { box-shadow: 0 0 0 2px rgba(127,127,127,.45); }
+
+/* v2.3 hover text must never fade: ink follows the theme, and links get an underline cue instead of a colour swap */
+.link-button, .text-action { color: var(--muted); }
+.link-button:hover, .text-action:hover, .place-card a:hover, .place-card .link-button:hover { color: var(--ink) !important; opacity: 1; }
+html[data-theme="dark"] .link-button:hover, html[data-theme="dark"] .text-action:hover, html[data-theme="dark"] .suggestion-chip:hover, html[data-theme="dark"] .row-icon-button:hover, html[data-theme="dark"] .mic-button:hover { color: #f2f2ee !important; }
+
+/* v2.3 weather icons + city box */
+.place-icon { font-size: 0; display: grid; place-items: center; }
+.place-icon .wx-icon, .place-day .wx-icon { stroke-width: 1.5; }
+.place-day span { font-size: 0; display: grid; place-items: center; }
+.place-city { display: flex; gap: 8px; margin-top: 14px; }
+.place-city input { flex: 1; min-width: 0; }
+.dv-emoji .face-icon{width:42px;height:42px}
+
+/* v2.3 empty reminder box: no white wash on the dark theme */
+.reminder-empty { background: transparent; border-color: var(--line-strong); color: var(--muted); }
+html[data-theme="dark"] .reminder-empty { background: transparent; border-color: rgba(255,255,255,.18); }
+html[data-theme="dark"] .reminder-empty .empty-state p, html[data-theme="dark"] .reminder-empty p { color: var(--muted); }

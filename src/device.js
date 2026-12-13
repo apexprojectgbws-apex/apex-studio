@@ -1,3 +1,4 @@
+import os from 'node:os';
 // The APEX voice device hub: everything the ESP32 hardware talks to. No third-party voice service is involved.
 //
 //   device  --(WebSocket /device/ws)-->  this file  -->  Groq speech-to-text -> APEX assistant (web search, tasks...) -> voice
@@ -511,6 +512,18 @@ const maskKey = (key) => (key ? `${key.slice(0, 4)}-••••-••••-${
 function describe(session) {
   return { id: session.id, name: session.name, fw: session.fw, ip: session.ip, state: session.state, online: true, connectedAt: new Date(session.connectedAt).toISOString(), lastSeenAt: new Date(session.lastSeenAt).toISOString(), nowPlaying: session.state === 'playing' ? session.nowPlaying || null : null, queueActive: Boolean(session.queue?.active), ...session.status };
 }
+// The device-only door: when Studio listens on this computer only, a second small listener lets the ESP32 reach /device/ws over Wi-Fi.
+export const deviceDoor = { port: 0, active: false, error: '' };
+export function lanAddresses() {
+  const out = [];
+  for (const [name, list] of Object.entries(os.networkInterfaces())) {
+    for (const item of list || []) {
+      if (item.family !== 'IPv4' || item.internal || /^169\.254\./.test(item.address)) continue;
+      out.push({ name, address: item.address, virtual: /vethernet|virtualbox|vmware|vbox|docker|wsl|hyper-v|loopback|tailscale|zerotier/i.test(name) });
+    }
+  }
+  return out.sort((a, b) => Number(a.virtual) - Number(b.virtual));
+}
 export function deviceStatus(request) {
   const online = [...sessions.values()].map(describe);
   const offline = [...recent.values()].filter((item) => !sessions.has(item.id)).map((item) => ({ ...item, online: false }));
@@ -519,6 +532,7 @@ export function deviceStatus(request) {
     devices: [...online, ...offline], onlineCount: online.length, totalConnections,
     speech: speechStatus(), music: musicStatus(), ffmpeg: ffmpegStatus(), volume: volumeNow(),
     config: deviceConfig(), emojis: EMOJIS, library: { count: getLibrary().length }, wakeReady: Boolean(config.apiKey) && speechStatus().usable,
+    lan: { addresses: lanAddresses(), door: { ...deviceDoor }, mainPort: config.port, loopbackOnly: /^(127\.|localhost|::1)/.test(String(config.host)) },
     ai: Boolean(config.apiKey), hosted: Boolean(config.hosted), keepAwake: Boolean(keepTimer), metrics: deviceMetrics(),
   };
 }

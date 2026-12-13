@@ -1,14 +1,14 @@
-import { api } from './api.js?v=2202';
-import { initExtras } from './extras.js?v=2202';
-import { initVoicelink } from './voicelink.js?v=2202';
+import { api } from './api.js?v=2300';
+import { initExtras } from './extras.js?v=2300';
+import { initVoicelink } from './voicelink.js?v=2300';
 import { initGmail } from './gmail.js?v=194';
 import { initWhatsapp } from './whatsapp.js?v=1110';
 import { initTelegram } from './telegram.js?v=1110';
-import { initPlace } from './place.js?v=2202';
+import { initPlace } from './place.js?v=2300';
 import { initDoctor } from './doctor.js?v=1120';
 import { initLive } from './live.js?v=186';
-import { pickBrowserVoice, tuneUtterance, warmVoices, allowBrowserVoice, listVoices, describeVoice, getSavedVoiceName, saveVoiceName } from './voicepick.js?v=2202';
-const PAGE_VERSION = '2.2.2'; // must match package.json; used to spot old/new files mixed together
+import { pickBrowserVoice, tuneUtterance, warmVoices, allowBrowserVoice, listVoices, describeVoice, getSavedVoiceName, saveVoiceName } from './voicepick.js?v=2300';
+const PAGE_VERSION = '2.3.0'; // must match package.json; used to spot old/new files mixed together
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -704,6 +704,7 @@ async function refreshWorkspace({ quiet = true, preserveFocus = false } = {}) {
   if (liveApi?.isActive()) { liveDirty = true; return; } // redraw once live voice closes, so the animation never stutters
   const editorFocused = MAIN.contains(document.activeElement);
   if (preserveFocus && (unchanged || ui.noteDirty)) return;
+  if (preserveFocus && document.querySelector('.ap-select.open, .ap-select-list.open')) { return; } // never close a dropdown the person is using
   if (!preserveFocus || (!editorFocused && ui.page !== 'assistant')) {
     if (ui.page !== 'assistant' || !ui.chatSending) renderCurrentPage();
   }

@@ -12,9 +12,9 @@ import { transcribeAudio } from './src/transcribe.js';
 import { synthesize, ttsStatus } from './src/tts.js';
 import { handleAuthed } from './src/extras.js';
 import { handleMcpRequest } from './src/mcp.js';
-import { diagnoseSearch, getWeather, savedLocation, reverseGeocode } from './src/web.js';
+import { diagnoseSearch, getWeather, savedLocation, reverseGeocode, findPlace } from './src/web.js';
 import { handleLibraryApi } from './src/library.js';
-import { notifyLibrary, handleDeviceApi, handleDeviceUpgrade, isDeviceUpgrade, startKeepAlive, ensureDeviceKey } from './src/device.js';
+import { notifyLibrary, handleDeviceApi, handleDeviceUpgrade, isDeviceUpgrade, startKeepAlive, ensureDeviceKey, deviceDoor, lanAddresses } from './src/device.js';
 import { speechStatus } from './src/speech.js';
 import { musicStatus, ensureYtdlp } from './src/music.js';
 import { handleGmailApi, handleGmailCallback } from './src/gmail.js';
@@ -205,6 +205,16 @@ async function handleApi(request, response, url) {
     if (method === 'DELETE') { await updateState((draft) => { delete draft.settings.location; }); logActivity('settings', 'Saved location removed.'); return sendJson(response, 200, { location: null }); }
     if (method === 'POST') {
       const body = ensureObject(await readJson(request, 8 * 1024));
+      if (typeof body.city === 'string' && body.city.trim()) {
+        // The person typed a place: the first match becomes the saved location.
+        try {
+          const found = (await findPlace({ query: body.city })).places[0];
+          const location = { enabled: true, latitude: found.latitude, longitude: found.longitude, label: found.name, typed: true, timezone: found.timezone, savedAt: new Date().toISOString() };
+          await updateState((draft) => { draft.settings.location = location; });
+          logActivity('settings', `Location set to ${found.name}.`);
+          return sendJson(response, 200, { location });
+        } catch (error) { return sendJson(response, 400, { error: error.message || 'That place was not found.' }); }
+      }
       const latitude = Number(body.latitude), longitude = Number(body.longitude);
       if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return sendJson(response, 400, { error: 'That position is not valid.' });
       const known = readState().settings.location;
@@ -635,6 +645,24 @@ server.on('upgrade', (request, socket, head) => {
   if (isDeviceUpgrade(request)) handleDeviceUpgrade(request, socket, head);
   else socket.destroy();
 });
+// Studio on a computer listens to that computer only. The ESP32 is a different device on Wi-Fi, so a second small listener
+// accepts ONLY the device link (/device/ws, which needs the device key). Nothing else is served there.
+const loopbackOnly = /^(127\.|localhost|::1)/.test(String(config.host));
+if (loopbackOnly && process.env.APEX_DEVICE_LISTEN !== 'false') {
+  deviceDoor.port = Number.parseInt(process.env.APEX_DEVICE_PORT || String(config.port + 1), 10);
+  const door = http.createServer((request, response) => {
+    if ((request.url || '').startsWith('/healthz')) { response.writeHead(200, { 'Content-Type': 'text/plain' }); return response.end('ok'); }
+    response.writeHead(404, { 'Content-Type': 'text/plain' }); response.end('APEX device link. Open Studio on the computer itself.');
+  });
+  door.on('upgrade', (request, socket, head) => { if (isDeviceUpgrade(request)) handleDeviceUpgrade(request, socket, head); else socket.destroy(); });
+  door.on('clientError', (error, socket) => { if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\n\r\n'); else socket.destroy(); });
+  door.on('error', (error) => { deviceDoor.active = false; deviceDoor.error = error.code === 'EADDRINUSE' ? `port ${deviceDoor.port} is already used` : error.message; console.log(`  Device link: not started (${deviceDoor.error}).`); });
+  door.listen(deviceDoor.port, '0.0.0.0', () => {
+    deviceDoor.active = true;
+    const ips = lanAddresses().filter((a) => !a.virtual);
+    console.log(`  Device link (for the ESP32 on Wi-Fi): ${ips.length ? ips.map((a) => `http://${a.address}:${deviceDoor.port}`).join('  or  ') : `port ${deviceDoor.port} (connect this computer to Wi-Fi to get an address)`}`);
+  });
+}
 server.on('clientError', (error, socket) => { if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\n\r\n'); else socket.destroy(); });
 
 setInterval(() => { checkDueReminders().then((due) => { if (due?.length) void pushReminders(due); }).catch(() => {}); }, 15000).unref();

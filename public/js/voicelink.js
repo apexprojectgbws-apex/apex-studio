@@ -1,7 +1,7 @@
 // Voice device page: connect the APEX Voice hardware (ESP32 with microphone, speaker and screen) to this server,
 // see its status, send it commands, test its voice and music, and find the wiring and setup steps.
-import { faceIcon } from './faceicons.js?v=2202';
-import { FIRMWARE, PINS, ARDUINO_SETTINGS, WIFI_SETUP, BUTTON_HELP, serverAddress } from './firmware.js?v=2202';
+import { faceIcon } from './faceicons.js?v=2300';
+import { FIRMWARE, PINS, ARDUINO_SETTINGS, WIFI_SETUP, BUTTON_HELP, serverAddress } from './firmware.js?v=2300';
 
 export function initVoicelink(ctx) {
   const { ui, MAIN, api, escapeHtml: esc, notifyToast, askConfirm, formatRelative, pageHead } = ctx;
@@ -22,19 +22,29 @@ export function initVoicelink(ctx) {
   }
   const health = (ok, label, detail) => `<div class="dv-health ${ok ? 'ok' : 'bad'}"><b>${ok ? '✓' : '✕'} ${esc(label)}</b><span>${esc(detail)}</span></div>`;
 
+  function deviceAddress(s) {
+    const lan = s?.lan || {};
+    const ip = (lan.addresses || []).find((a) => !a.virtual) || (lan.addresses || [])[0];
+    if (/^(localhost|127\.|\[?::1)/.test(location.hostname) && lan.loopbackOnly && lan.door?.active && ip) return `http://${ip.address}:${lan.door.port}`;
+    return serverAddress(s?.wsUrl);
+  }
   function liveHtml() {
     if (dv.error) return `<section class="panel"><p class="dv-error dv-live-msg">${esc(dv.error)}</p></section>`;
     const s = dv.status;
     if (!s) return '<section class="panel"><p class="muted dv-live-msg">Loading…</p></section>';
     const online = s.devices.filter((d) => d.online);
     const m = s.metrics || {};
-    const address = serverAddress(s.wsUrl);
+    const lan = s.lan || {};
+    const onThisPc = /^(localhost|127\.|\[?::1)/.test(location.hostname);
+    const lanIps = (lan.addresses || []).filter((a) => !a.virtual);
+    const address = deviceAddress(s);
     const shownKey = dv.showKey && dv.key ? dv.key : s.key;
     const voices = s.speech?.voices || [];
     const readyVoice = voices.find((v) => v.ready);
     const status = `<section class="panel dv-status"><div class="panel-head"><div><h2 class="panel-title">Connect your device</h2><span class="panel-meta">TYPE THESE TWO THINGS ON THE DEVICE'S SETUP PAGE</span></div><span class="connection-state ${online.length ? 'connected' : ''}">${online.length ? `${online.length} ONLINE` : 'NO DEVICE ONLINE'}</span></div>
       <dl class="dv-facts"><div><dt>Server address</dt><dd><code>${esc(address)}</code> <button class="button small" data-dv="copy-address" type="button">Copy</button></dd></div>
       <div><dt>Device key</dt><dd><code id="dvKey">${esc(shownKey)}</code> <button class="button small" data-dv="show-key" type="button">${dv.showKey ? 'Hide' : 'Show'}</button> <button class="button small" data-dv="copy-key" type="button">Copy</button> <button class="button small" data-dv="rotate" type="button" ${s.keySource === 'env' ? 'disabled title="The key is set by APEX_DEVICE_KEY in your host settings."' : ''}>New key</button></dd></div></dl>
+      ${onThisPc && lan.loopbackOnly ? (lan.door?.active && lanIps.length ? `<p class="muted">This is your computer's Wi-Fi address, so the device can find it. Keep the computer and the device on the same Wi-Fi, keep this Studio window open, and if Windows asks, press <b>Allow</b> (Private networks).${lanIps.length > 1 ? ` Other addresses of this computer: ${lanIps.slice(1).map((a) => `<code>http://${esc(a.address)}:${lan.door.port}</code>`).join(', ')}.` : ''}</p>` : `<p class="dv-error">${lan.door?.active ? 'This computer has no Wi-Fi or network address right now, so the device cannot reach it. Connect the computer to Wi-Fi, then press Refresh.' : `The device link did not start${lan.door?.error ? ` (${esc(lan.door.error)})` : ''}. Close other copies of Studio and start it again.`}</p>`) : ''}
       ${s.hosted && address.startsWith('http://') ? '<p class="dv-error">This server is not using https. A hosted server should be reached over https so the key travels safely.</p>' : ''}
       ${s.hosted && s.keySource !== 'env' ? '<p class="muted">Tip: on a free host the saved key is erased on restart. Add the key once as the environment variable <b>APEX_DEVICE_KEY</b> so it never changes.</p>' : ''}</section>`;
     const devices = `<section class="panel"><div class="panel-head"><div><h2 class="panel-title">Devices</h2><span class="panel-meta">${s.devices.length} SEEN</span></div></div>${s.devices.length ? `<ul class="dv-log">${s.devices.map((d) => `<li class="dv-row ${d.online ? '' : 'off'}"><span class="dv-kind">${d.online ? 'ONLINE' : 'OFFLINE'}</span><div><strong>${esc(d.name || d.id)}</strong> <small>${esc(d.id)} · firmware ${esc(d.fw || '?')}${d.online ? ` · ${esc(d.state || 'idle')}` : ''}</small>${d.online ? `<p>${d.rssi != null ? `Wi-Fi ${esc(String(d.rssi))} dBm · ` : ''}${d.heap != null ? `memory ${Math.round(d.heap / 1024)} KB free · ` : ''}${d.uptime != null ? `up ${Math.round(d.uptime / 60)} min` : ''}</p>` : ''}</div><time>${when(d.lastSeenAt)}</time></li>`).join('')}</ul>` : '<p class="dv-empty">No device has connected yet. Follow “Set up the device” below.</p>'}</section>`;
@@ -111,6 +121,8 @@ export function initVoicelink(ctx) {
     const active = document.activeElement;   // do not wipe what is being typed while the page refreshes
     if (active && slot.contains(active) && /INPUT/.test(active.tagName) && active.type !== 'range') return;
     if (active && active.id === 'dvVol') return;
+    if (active && active.tagName === 'SELECT' && slot.contains(active)) return;
+    if (MAIN.querySelector('.ap-select.open')) return;   // a dropdown is open: leave it alone until it closes
     slot.innerHTML = liveHtml();
   }
   function mountSlots() {
@@ -128,7 +140,7 @@ export function initVoicelink(ctx) {
     try {
       switch (t.dataset.dv) {
         case 'refresh': await load(); break;
-        case 'copy-address': await copy(serverAddress(dv.status?.wsUrl), 'Server address copied.'); break;
+        case 'copy-address': await copy(deviceAddress(dv.status), 'Server address copied.'); break;
         case 'show-key': if (!dv.showKey) dv.key = (await call('/api/device/key')).key; dv.showKey = !dv.showKey; paint(); break;
         case 'copy-key': dv.key = dv.key || (await call('/api/device/key')).key; await copy(dv.key, 'Device key copied.'); break;
         case 'rotate': if (await askConfirm('Make a new device key? Every device must be set up again with the new key.')) { const r = await call('/api/device/key/rotate', 'POST', {}); dv.key = r.key; dv.showKey = true; notifyToast('New key made. Update your device.'); await load(); } break;

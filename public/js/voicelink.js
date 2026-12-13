@@ -1,11 +1,11 @@
 // Voice device page: connect the APEX Voice hardware (ESP32 with microphone, speaker and screen) to this server,
 // see its status, send it commands, test its voice and music, and find the wiring and setup steps.
-import { FIRMWARE, PINS, ARDUINO_SETTINGS, WIFI_SETUP, BUTTON_HELP, serverAddress } from './firmware.js?v=2100';
+import { faceIcon } from './faceicons.js?v=2200';
+import { FIRMWARE, PINS, ARDUINO_SETTINGS, WIFI_SETUP, BUTTON_HELP, serverAddress } from './firmware.js?v=2200';
 
 export function initVoicelink(ctx) {
   const { ui, MAIN, api, escapeHtml: esc, notifyToast, askConfirm, formatRelative, pageHead } = ctx;
   const dv = { status: null, events: [], error: '', timer: null, key: '', showKey: false, lib: { items: [], max: 200, configured: true, results: [], q: '', busy: '', note: '', noteBad: false, loaded: false } };
-  const GLYPH = { neutral: '🙂', happy: '😄', laugh: '😂', love: '😍', wink: '😉', cool: '😎', surprised: '😮', sleepy: '😴', music: '🎶', thinking: '🤔', sad: '🙁', cry: '😭', angry: '😠', confused: '😕', listening: '👂', error: '⚠️' };
   const ZONES = ['Asia/Kolkata', 'UTC', 'Asia/Dubai', 'Asia/Dhaka', 'Asia/Kathmandu', 'Asia/Singapore', 'Asia/Tokyo', 'Europe/London', 'Europe/Paris', 'America/New_York', 'America/Chicago', 'America/Los_Angeles', 'Australia/Sydney'];
   const call = (path, method = 'GET', body) => api.request(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
   const when = (value) => (value ? formatRelative(value) : '—');
@@ -56,9 +56,9 @@ export function initVoicelink(ctx) {
     const zones = ZONES.includes(cfg.timezone) || !cfg.timezone ? ZONES : [cfg.timezone, ...ZONES];
     const screenPanel = `<section class="panel dv-screen"><div class="panel-head"><div><h2 class="panel-title">Screen, emoji and standby</h2><span class="panel-meta">WHAT THE DEVICE SHOWS WHEN IT IS WAITING</span></div></div>
       <h3 class="dv-sub">Standby face</h3><p class="muted dv-hint">The face shown next to the clock while the device waits for “Apex”.</p>
-      <div class="dv-emojis" role="group" aria-label="Standby face">${emojis.filter((e) => e.pick).map((e) => `<button type="button" class="dv-emoji ${cfg.standbyEmoji === e.id ? 'on' : ''}" data-dv="standby" data-name="${esc(e.id)}" aria-pressed="${cfg.standbyEmoji === e.id}" title="${esc(e.label)}"><span>${GLYPH[e.id] || '🙂'}</span><small>${esc(e.label)}</small></button>`).join('')}</div>
+      <div class="dv-emojis" role="group" aria-label="Standby face">${emojis.filter((e) => e.pick).map((e) => `<button type="button" class="dv-emoji ${cfg.standbyEmoji === e.id ? 'on' : ''}" data-dv="standby" data-name="${esc(e.id)}" aria-pressed="${cfg.standbyEmoji === e.id}" title="${esc(e.label)}"><span>${faceIcon(e.id, 28)}</span><small>${esc(e.label)}</small></button>`).join('')}</div>
       <h3 class="dv-sub">Show a face now</h3><p class="muted dv-hint">Try any face on the device screen for a few seconds.</p>
-      <div class="dv-emojis" role="group" aria-label="Show a face now">${emojis.map((e) => `<button type="button" class="dv-emoji" data-dv="emoji-show" data-name="${esc(e.id)}" ${canSend ? '' : 'disabled'} title="${esc(e.label)}"><span>${GLYPH[e.id] || '🙂'}</span><small>${esc(e.label)}</small></button>`).join('')}</div>
+      <div class="dv-emojis" role="group" aria-label="Show a face now">${emojis.map((e) => `<button type="button" class="dv-emoji" data-dv="emoji-show" data-name="${esc(e.id)}" ${canSend ? '' : 'disabled'} title="${esc(e.label)}"><span>${faceIcon(e.id, 28)}</span><small>${esc(e.label)}</small></button>`).join('')}</div>
       <div class="dv-checks">${tick('autoEmoji', 'Faces that follow the conversation', 'Laughing at a joke, sleepy at good night, thinking while it works.')}${tick('wakeEnabled', 'Wake word “Apex”', 'Say Apex while the device is idle and it starts listening.')}${tick('showClock', 'Show the time in standby', '')}${tick('clock24', '24-hour clock', '')}</div>
       <div class="dv-selects"><label>Time zone<select data-dvcfg="timezone">${zones.map((z) => `<option value="${esc(z)}" ${cfg.timezone === z ? 'selected' : ''}>${esc(z)}</option>`).join('')}</select></label>
       <label>Dim the screen after<select data-dvcfg="dimSeconds">${[[0, 'Never'], [30, '30 seconds'], [60, '1 minute'], [120, '2 minutes'], [300, '5 minutes']].map(([v, l]) => `<option value="${v}" ${Number(cfg.dimSeconds) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>

@@ -1,4 +1,4 @@
-// Tests for the 2.1.0 voice-device features: emoji, standby and clock settings, the wake word, the music library,
+// Tests for the voice-device features: emoji, standby and clock settings, the wake word, the music library,
 // the new spoken commands, and the cleaner for runaway text in AI answers.
 //
 //   node scripts/test-device-features.js
@@ -19,10 +19,10 @@ async function test(name, fn) {
   catch (error) { failed += 1; console.log(`✗ ${name}\n    ${error.stack?.split('\n').slice(0, 4).join('\n    ') || error}`); }
 }
 
-await test('there are 16 faces and the standby ones are a calm subset', () => {
-  assert.equal(EMOJIS.length, 16);
+await test('there are 17 faces and the standby ones are a calm subset', () => {
+  assert.equal(EMOJIS.length, 17);
   assert.ok(isEmoji('laugh') && !isEmoji('nonsense'));
-  assert.ok(isStandbyEmoji('cool') && !isStandbyEmoji('angry'));
+  assert.ok(isStandbyEmoji('cool') && isStandbyEmoji('kiss') && !isStandbyEmoji('angry'));
 });
 await test('device settings are cleaned', () => {
   const c = cleanDeviceConfig({ standbyEmoji: 'angry', timezone: 'Nowhere/Land', dimSeconds: 99999, autoEmoji: false, clock24: true });
@@ -44,6 +44,7 @@ await test('the face follows the conversation', () => {
   assert.equal(pickEmotion('hi', 'Hello!'), 'wink');
   assert.equal(pickEmotion('good night', 'Sleep well'), 'sleepy');
   assert.equal(pickEmotion('what is 2+2', 'It is 4.'), 'neutral');
+  assert.equal(pickEmotion('send me a kiss', 'Mwah! 😘'), 'kiss');
   assert.ok(emotionMs('short') >= 3500 && emotionMs('x'.repeat(10000)) <= 20000);
 });
 await test('the wake word', () => {

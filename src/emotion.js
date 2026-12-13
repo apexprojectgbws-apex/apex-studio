@@ -4,7 +4,7 @@
 // The faces the firmware can draw (firmware/Emoji.h draws the same names). `pick` marks the ones that can be chosen for standby.
 export const EMOJIS = [
   { id: 'neutral', label: 'Calm', pick: true }, { id: 'happy', label: 'Happy', pick: true }, { id: 'laugh', label: 'Laughing', pick: true },
-  { id: 'love', label: 'Love', pick: true }, { id: 'wink', label: 'Wink', pick: true }, { id: 'cool', label: 'Cool', pick: true },
+  { id: 'love', label: 'Love', pick: true }, { id: 'kiss', label: 'Kiss', pick: true }, { id: 'wink', label: 'Wink', pick: true }, { id: 'cool', label: 'Cool', pick: true },
   { id: 'surprised', label: 'Surprised', pick: true }, { id: 'sleepy', label: 'Sleepy', pick: true }, { id: 'music', label: 'Music', pick: true },
   { id: 'thinking', label: 'Thinking', pick: false }, { id: 'sad', label: 'Sad', pick: false }, { id: 'cry', label: 'Crying', pick: false },
   { id: 'angry', label: 'Angry', pick: false }, { id: 'confused', label: 'Confused', pick: false }, { id: 'listening', label: 'Listening', pick: false },
@@ -68,6 +68,7 @@ export function deviceConfigMessage(cfg) {
 
 // ---- Choosing a face for what was said --------------------------------------------------------------------------------------
 const RULES = [
+  ['kiss', /\b(kiss(?:es|ing)?|mwah|muah|xoxo|flying\s+kiss|blow\s+(?:me\s+)?a\s+kiss)\b|😘|😗|😙|😚|चुम्मा|चुम्मी|पप्पी/i],
   ['sleepy', /\b(good\s*night|sleep|sleepy|tired|bedtime|nighty)\b|शुभ\s*रात्रि|सो\s*जा|नींद|थक/i],
   ['love', /\b(i\s*love\s*you|love\s*you|i\s*like\s*you|you(?:'|’)?re\s+the\s+best|so\s+sweet|pyaar|pyar)\b|❤|♥|प्यार|दिल/i],
   ['laugh', /\b(ha\s*ha|haha+|lol|joke|funny|hilarious|laugh|chutkula)\b|हा\s*हा|हँस|हंस|चुटकुल|मज़ेदार|मजेदार/i],
@@ -84,7 +85,7 @@ export function pickEmotion(user = '', reply = '') {
   const answer = String(reply || '').slice(0, 600);
   const question = String(user || '').slice(0, 300);
   for (const [name, pattern] of RULES) if (pattern.test(answer)) return name;
-  for (const [name, pattern] of RULES) if (['love', 'laugh', 'sleepy', 'angry', 'wink'].includes(name) && pattern.test(question)) return name;
+  for (const [name, pattern] of RULES) if (['kiss', 'love', 'laugh', 'sleepy', 'angry', 'wink'].includes(name) && pattern.test(question)) return name;
   return 'neutral';
 }
 // How long a face stays, from how long the answer takes to say (about 14 characters per second).

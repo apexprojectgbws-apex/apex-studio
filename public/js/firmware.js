@@ -2,7 +2,7 @@
 // Plain data and pure functions, so they can be tested without a browser.
 export const FIRMWARE = {
   name: 'APEX Voice',
-  version: '1.1.0',
+  version: '1.2.0',
   protocol: 1,
   board: 'ESP32-S3 DevKit N16R8',
   chip: 'ESP32-S3 (16 MB flash, 8 MB PSRAM)',

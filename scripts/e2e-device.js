@@ -182,7 +182,7 @@ try {
   const badEmoji = await api('/api/device/command', { method: 'POST', body: JSON.stringify({ command: 'emoji', name: 'nonsense' }) });
   check(badEmoji.status === 400, 'an unknown emoji is refused');
   await api('/api/device/config', { method: 'PATCH', body: JSON.stringify({ standbyEmoji: 'cool', clock24: true }) });
-  await until(async () => Number((await sim.stat()).standby) === 5, 5000, 'standby emoji');
+  await until(async () => Number((await sim.stat()).standby) === 6, 5000, 'standby emoji');
   check(true, 'the standby emoji changed from Studio reaches the device');
   const cfg = (await api('/api/device/config')).data.config;
   check(cfg.standbyEmoji === 'cool' && cfg.clock24 === true && cfg.autoEmoji === true, 'the settings are saved on the server', JSON.stringify(cfg));

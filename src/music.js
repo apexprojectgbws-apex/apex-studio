@@ -25,10 +25,11 @@ const URL_TTL_MS = 25 * 60 * 1000;
 
 let statusCache = null;
 export function ytdlpStatus(force = false) {
-  if (statusCache && !force && Date.now() - statusCache.at < 60000) return statusCache.value;
+  // A working yt-dlp is remembered for 10 minutes: the Windows .exe needs several seconds just to start, and this check blocks the server while it runs.
+  if (statusCache && !force && Date.now() - statusCache.at < (statusCache.value.available ? 600000 : 60000)) return statusCache.value;
   let value = { available: false, version: '' };
   try {
-    const run = spawnSync(ytdlpExe(), ['--version'], { timeout: 8000, windowsHide: true, encoding: 'utf8' });
+    const run = spawnSync(ytdlpExe(), ['--version'], { timeout: 45000, windowsHide: true, encoding: 'utf8' });
     if (run.status === 0) value = { available: true, version: String(run.stdout || '').trim().slice(0, 30) };
   } catch { /* not installed */ }
   statusCache = { at: Date.now(), value };
@@ -150,7 +151,7 @@ async function audioUrl(id) {
     }
   }
   if (!/^https?:\/\//.test(url)) {
-    if (!ytdlpStatus().available && !pipedServers().length) throw fail('Music needs yt-dlp. Install it (Windows: winget install yt-dlp.yt-dlp), then restart APEX Studio.', 503);
+    if (!ytdlpStatus().available && !pipedServers().length) throw fail('Music needs yt-dlp. Put yt-dlp.exe in a folder and set YTDLP_PATH in the .env file (or Windows: winget install yt-dlp.yt-dlp), then restart APEX Studio.', 503);
     throw fail(`I could not get the audio from YouTube (${errors.join('; ').slice(0, 220) || 'no stream'}). If APEX runs on a free host, YouTube may block it; see docs/DEVICE.md.`, 502);
   }
   urlCache.set(id, { url, at: Date.now() });

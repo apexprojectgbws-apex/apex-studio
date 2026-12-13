@@ -10,7 +10,7 @@ export function initPlace(ctx) {
   const saved = () => ui.state?.settings?.location || null;
   const sharing = () => Boolean(saved() && saved().enabled !== false);
 
-  const ICONS = [[/thunder/i, '⛈️'], [/snow/i, '🌨️'], [/rain|drizzle|shower/i, '🌧️'], [/fog/i, '🌫️'], [/overcast/i, '☁️'], [/partly|mainly/i, '⛅'], [/clear/i, '☀️']];
+  const ICONS = [[/thunder/i, '⛈️'], [/snow/i, '🌨️'], [/rain|drizzle|shower/i, '🌧️'], [/fog/i, '🌫️'], [/overcast/i, '☁️'], [/partly|mainly/i, '⛅'], [/clear|sunny/i, '☀️']];
   const iconFor = (text) => (ICONS.find(([re]) => re.test(text || '')) || [0, '🌡️'])[1];
   const dayName = (iso, i) => (i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : new Date(`${iso}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short' }));
 
@@ -28,7 +28,8 @@ export function initPlace(ctx) {
   function weatherCardHtml() {
     const where = p.weather?.location || saved()?.label || '';
     const note = sharing() ? 'YOUR LOCATION' : 'APPROXIMATE';
-    return `<article class="panel place-card" id="placeWeatherSlot"><div class="panel-head"><div><h2 class="panel-title">Weather${where ? ` · ${esc(where)}` : ''}</h2><span class="panel-meta">${note} / OPEN-METEO</span></div><div class="button-row"><button class="icon-button tiny" data-place="refresh" aria-label="Refresh weather" title="Refresh">${svgIcon('refresh', 16)}</button></div></div><div class="panel-body" data-place-body>${weatherBody()}${sharing() || !p.weather ? '' : '<div class="place-hint">This place is a guess from the internet connection. <button class="link-button" data-place="share">Use my exact location</button></div>'}</div></article>`;
+    const via = String(p.weather?.source || 'weather').toUpperCase();
+    return `<article class="panel place-card" id="placeWeatherSlot"><div class="panel-head"><div><h2 class="panel-title">Weather${where ? ` · ${esc(where)}` : ''}</h2><span class="panel-meta">${note} / ${esc(via)}</span></div><div class="button-row"><button class="icon-button tiny" data-place="refresh" aria-label="Refresh weather" title="Refresh">${svgIcon('refresh', 16)}</button></div></div><div class="panel-body" data-place-body>${weatherBody()}${sharing() || !p.weather ? '' : '<div class="place-hint">This place is a guess from the internet connection. <button class="link-button" data-place="share">Use my exact location</button></div>'}</div></article>`;
   }
   function settingsCardHtml() {
     const loc = saved();

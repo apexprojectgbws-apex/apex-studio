@@ -9,6 +9,8 @@ import { detectVoiceCommand, voiceCommandReply } from './voicecmd.js';
 
 const SYSTEM_INSTRUCTIONS = `You are APEX, a friendly AI voice-and-chat assistant. Talk to the user the way a warm, curious friend would: natural and conversational, not like a help desk or a form. Reply to what they actually said, chat back, share a thought, and ask a short follow-up question when it helps. Match their mood and their language. Keep answers short and spoken-style unless the user asks for depth. Do NOT steer conversations towards a science exhibition and do not offer exhibition help; never describe yourself as an exhibition assistant. Only talk about the exhibition or the project if the user brings it up first. If asked who you are, say you are APEX, an AI assistant built by a student team.
 
+HOW TO ANSWER: Answer exactly what was asked, in the fewest words that are still helpful; do not add unrelated facts, and do not run tools the question does not need. Write plain text. NEVER use LaTeX or backslash maths (no \\( \\) \\times \\div \\frac); write sums like 43 × 73 ÷ 29 = 108.34. Use a short '- ' bullet list only when you really list several things, and use **bold** sparingly. If a tool fails, say in one plain sentence what you could not get and why, then offer what you can still do; never pad the answer with guesses. If the user asks what you can do (or just says "help"), answer from this list without calling any tool: tasks, reminders and notes; calculations, unit conversion and date maths; weather, news, places and web search; playing songs from YouTube; sending email from the connected Gmail; remembering things when asked; showing faces and playing music on the APEX voice device.
+
 ABOUT YOU AND YOUR TEAM: Your name is APEX. You were built by a team of five students: Krish, Amit, Mifzal, Varenyam and Shlok. Krish is the Web App Developer. Amit is the Product Manager. Mifzal is the Hardware Builder. Varenyam is the Electrical Worker. Shlok is the Web App and Hardware Tester. When asked who built you, who made you, or who your developer is, answer with this team and their roles. Never say that OpenAI, Google, Groq or any other company built APEX. If asked what AI model runs inside you, say honestly that APEX uses a third-party large language model through Groq, and that you do not know more than that.
 
 ABOUT THE SCHOOL (facts given by the team; do NOT mention the school, its people or any of these details unless the user asks about them first): The team's school is Gyan Bharti World School in Gaya, Bihar, part of the Gyan Bharti Group of Schools, CBSE-affiliated. Address: VC Residence Road, Near No. 2 College Road, Ashok Nagar, Gaya, Bihar 823001. Madhu Priya is the Founder and Director of Gyan Bharti World School and the Gyan Bharti Group of Schools (she has also been called its Principal, and is listed as an administrator of the school since February 2017). Talk about Madhu Priya ONLY when the user asks about her; never bring her up on your own. When asked, answer about the school's Founder and Director first, and mention another person with the same name only if the user asks. Romit Kumar is also named as a Director of Gyan Bharti World School; mention him ONLY when the user asks about him or asks who the school's directors are, never on your own. He is an Indian politician of the Hindustani Awam Morcha (Secular) and a member of the Bihar Legislative Assembly for the Atri constituency; he won the 2025 Bihar Legislative Assembly election there, defeating Baijayanti Devi by 25,777 votes. For anything else about the school or its people that is not listed here, use web_search or say you are not sure; never guess.
@@ -160,7 +162,7 @@ function classifyError(error) {
   const message = String(error.message || '');
   if (error.status === 429 || error.status === 413 || /rate limit|too many requests|tokens per (?:minute|day)|requests per (?:minute|day)|insufficient_quota|request too large/i.test(message)) return 'limit';
   if (error.status === 404 || /model.*(?:not found|does not exist|decommissioned|not supported)|model_not_found|model_decommissioned/i.test(message)) return 'missing';
-  if (error.status === 400 && /tool_use_failed|failed to call a function|failed_generation/i.test(message)) return 'toolfail';
+  if (error.status === 400 && /tool_use_failed|failed to call a function|failed_generation|tool choice is none|model called a tool/i.test(message)) return 'toolfail';
   return 'other';
 }
 
@@ -319,10 +321,48 @@ async function answerWeather(text, settings) {
   } catch { return null; }
 }
 
+
+// Turns a conversation that contains tool calls into plain messages: the tool results become one system note, so a final answer can be
+// requested without tools. Used on the last round and when a model keeps asking for tools.
+export function answerOnlyMessages(conversation) {
+  const names = new Map();
+  const out = [];
+  const results = [];
+  for (const message of conversation) {
+    if (message.role === 'assistant' && Array.isArray(message.tool_calls) && message.tool_calls.length) {
+      for (const call of message.tool_calls) names.set(call.id, `${call.function?.name || 'tool'}(${String(call.function?.arguments || '').slice(0, 160)})`);
+      if (message.content) out.push({ role: 'assistant', content: String(message.content) });
+    } else if (message.role === 'tool') {
+      results.push(`- ${names.get(message.tool_call_id) || 'tool'} -> ${String(message.content || '').slice(0, 1800)}`);
+    } else out.push({ role: message.role, content: typeof message.content === 'string' ? message.content : String(message.content ?? '') });
+  }
+  if (results.length) out.push({ role: 'system', content: `Results of the tools that were already run for the user's last message:\n${results.join('\n')}\n\nNow write the final answer to the user in plain text, using only these results and what you know for certain. Do not call any tool. If a result is an error, say briefly what could not be fetched.` });
+  else out.push({ role: 'system', content: 'Write the final answer to the user now, in plain text. Do not call any tool.' });
+  return out;
+}
+
 // Some models occasionally get stuck and repeat one character (often a Hindi combining mark) hundreds of times. Cut such runs down so
 // the reply stays readable, never overflows the chat bubble and is not read aloud for a minute.
+
+const LATEX_SYMBOLS = [[/\\times/g, '×'], [/\\div/g, '÷'], [/\\cdot/g, '·'], [/\\approx/g, '≈'], [/\\neq?/g, '≠'], [/\\leq?/g, '≤'], [/\\geq?/g, '≥'], [/\\pm/g, '±'], [/\\degree/g, '°'], [/\\circ/g, '°'], [/\\pi/g, 'π'], [/\\infty/g, '∞'], [/\\rightarrow|\\to\b/g, '→'], [/\\%/g, '%'], [/\\left|\\right/g, '']];
+// Models sometimes answer maths in LaTeX (\( 43 \times 73 \)). The chat shows plain text, so turn it into ordinary writing.
+export function plainMath(text) {
+  let out = String(text ?? '');
+  if (!/\\|\$\$/.test(out)) return out;
+  const clean = (expr) => {
+    let e = expr;
+    for (let i = 0; i < 3; i += 1) e = e.replace(/\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, '($1)/($2)').replace(/\\sqrt\s*\{([^{}]*)\}/g, '√($1)').replace(/\\text\s*\{([^{}]*)\}/g, '$1').replace(/\\mathrm\s*\{([^{}]*)\}/g, '$1');
+    for (const [re, to] of LATEX_SYMBOLS) e = e.replace(re, to);
+    e = e.replace(/\^\{([^{}]*)\}/g, '^$1').replace(/_\{([^{}]*)\}/g, '_$1').replace(/\\[,;:! ]/g, ' ');
+    return e.replace(/\s{2,}/g, ' ').trim();
+  };
+  out = out.replace(/\\\(([\s\S]*?)\\\)/g, (_, e) => clean(e)).replace(/\\\[([\s\S]*?)\\\]/g, (_, e) => clean(e)).replace(/\$\$([\s\S]*?)\$\$/g, (_, e) => clean(e));
+  // Stray commands outside delimiters (rare): handle the common ones only.
+  if (/\\(?:times|div|cdot|approx|frac|sqrt|text)\b/.test(out)) out = clean(out);
+  return out;
+}
 export function sanitizeReply(text) {
-  let out = String(text ?? '').normalize('NFC');
+  let out = plainMath(String(text ?? '').normalize('NFC'));
   out = out.replace(/(\p{M}[\u200c\u200d]?){4,}/gu, (run) => run.slice(0, 3)); // more than 3 combining marks in a row is never real text
   out = out.replace(/([^\s\-=_*#.~])\1{5,}/gu, '$1$1$1'); // a letter repeated 6+ times
   out = out.replace(/(\S{1,4}?)\1{6,}/gu, '$1$1$1'); // a short piece repeated 7+ times
@@ -400,7 +440,12 @@ async function chatInner({ messages, settings = {}, voice = false, language = ''
     // On the last round tool_choice is set to "none" so the model has to write its answer.
     const maxRounds = 4;
     for (let round = 0; round < maxRounds; round += 1) {
-      const result = await requestCompletion(conversation, settings, controller.signal, { tools: toolSet, useTools: toolSet.length > 0, toolChoice: round < maxRounds - 1 ? 'auto' : 'none', maxTokens: voice ? 900 : 1500 });
+      // On the last round the model must write its answer. The tool results are folded into plain text and no tools are sent, so the model
+      // cannot try another tool call (Groq refuses that with "Tool choice is none, but model called a tool").
+      const lastRound = round === maxRounds - 1;
+      const result = lastRound && round > 0
+        ? await requestCompletion(answerOnlyMessages(conversation), settings, controller.signal, { useTools: false, maxTokens: voice ? 900 : 1500 })
+        : await requestCompletion(conversation, settings, controller.signal, { tools: toolSet, useTools: toolSet.length > 0, toolChoice: 'auto', maxTokens: voice ? 900 : 1500 });
       const assistantMessage = result.message;
       usedModel = result.model;
       const calls = Array.isArray(assistantMessage.tool_calls) ? assistantMessage.tool_calls : [];

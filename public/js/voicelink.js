@@ -1,7 +1,7 @@
 // Voice device page: connect the APEX Voice hardware (ESP32 with microphone, speaker and screen) to this server,
 // see its status, send it commands, test its voice and music, and find the wiring and setup steps.
-import { faceIcon } from './faceicons.js?v=2200';
-import { FIRMWARE, PINS, ARDUINO_SETTINGS, WIFI_SETUP, BUTTON_HELP, serverAddress } from './firmware.js?v=2200';
+import { faceIcon } from './faceicons.js?v=2202';
+import { FIRMWARE, PINS, ARDUINO_SETTINGS, WIFI_SETUP, BUTTON_HELP, serverAddress } from './firmware.js?v=2202';
 
 export function initVoicelink(ctx) {
   const { ui, MAIN, api, escapeHtml: esc, notifyToast, askConfirm, formatRelative, pageHead } = ctx;
@@ -13,10 +13,10 @@ export function initVoicelink(ctx) {
   const musicBlocked = (m) => /sign in|not a bot|confirm you|HTTP Error 429|403|blocked|cookies/i.test(String(m?.lastError || '')) && m?.lastOk === false;
   function musicText(s) {
     const m = s.music || {};
-    if (!m.ffmpeg) return 'ffmpeg is missing. Windows: winget install Gyan.FFmpeg';
+    if (!m.ffmpeg) return 'ffmpeg is missing. Download the ffmpeg "essentials" build and set FFMPEG_PATH in the .env file, then restart Studio.';
     if (!m.ytdlp && !m.pipedServers) return s.hosted
       ? `yt-dlp is not installed on this server. Studio tries to download it by itself when it starts${m.installError ? ` (last problem: ${m.installError})` : ''}. Wait a minute and press Refresh. If it stays like this, see "Music" below.`
-      : 'yt-dlp is not installed. Windows: winget install yt-dlp.yt-dlp, then restart Studio.';
+      : 'yt-dlp is not installed. Save yt-dlp.exe in a folder, set YTDLP_PATH in the .env file, then restart Studio.';
     if (musicBlocked(m)) return `YouTube refused this server (${m.lastError}). Free hosting servers are often blocked. Run Studio on your computer, or see "Music" below.`;
     return `yt-dlp ${m.ytdlpVersion || ''} is ready${m.youtubeKey ? ', with a YouTube search key' : ''}.`;
   }

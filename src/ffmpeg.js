@@ -10,14 +10,14 @@ export function ffmpegStatus(force = false) {
   if (checked && !force && Date.now() - checked.at < 60000) return checked.value;
   let value;
   try {
-    const run = spawnSync(exe(), ['-version'], { timeout: 6000, windowsHide: true, encoding: 'utf8' });
+    const run = spawnSync(exe(), ['-version'], { timeout: 30000, windowsHide: true, encoding: 'utf8' });
     value = run.status === 0 ? { available: true, version: String(run.stdout || '').split('\n')[0].replace(/^ffmpeg version\s+/i, '').slice(0, 60) } : { available: false, version: '' };
   } catch { value = { available: false, version: '' }; }
   checked = { at: Date.now(), value };
   return value;
 }
 
-export const NO_FFMPEG = 'ffmpeg is not installed on the computer that runs APEX Studio. Install it (Windows: winget install Gyan.FFmpeg), then restart APEX Studio.';
+export const NO_FFMPEG = 'ffmpeg is not installed on the computer that runs APEX Studio. Install it (download the ffmpeg "essentials" build and set FFMPEG_PATH in the .env file, or Windows: winget install Gyan.FFmpeg), then restart APEX Studio.';
 
 const baseArgs = ['-hide_banner', '-loglevel', 'error', '-nostdin'];
 const outArgs = ['-vn', '-ac', '1', '-ar', String(OUT_RATE), '-f', 's16le', 'pipe:1'];

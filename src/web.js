@@ -836,6 +836,18 @@ const uniqueLabel = (parts) => {
   const seen = new Set();
   return parts.filter((part) => { const key = String(part || '').toLowerCase(); if (!key || seen.has(key)) return false; seen.add(key); return true; }).join(', ');
 };
+async function nominatimSearch(name, count) {
+  const params = new URLSearchParams({ q: name, format: 'jsonv2', limit: String(count), addressdetails: '1', 'accept-language': 'en' });
+  const response = await httpRequest(`https://nominatim.openstreetmap.org/search?${params}`, { timeoutMs: 7000, headers: { 'User-Agent': NO_KEY_UA } });
+  if (!response.ok) throw new WebError(`the backup place lookup failed (HTTP ${response.status})`);
+  const parsed = JSON.parse(response.text || '[]');
+  const rows = Array.isArray(parsed) ? parsed : [];
+  return rows.filter((row) => ['place', 'boundary'].includes(row.category) || row.type === 'administrative' || row.addresstype).map((row) => {
+    const a = row.address || {};
+    return { name: a.city || a.town || a.village || a.municipality || a.county || row.name || name, admin1: a.state || undefined, country: a.country || undefined, country_code: String(a.country_code || '').toUpperCase() || undefined, latitude: Number(row.lat), longitude: Number(row.lon) };
+  });
+}
+
 async function geocode(name, count = 5) {
   const raw = clip(name, 100);
   const parts = raw.split(',').map((part) => part.trim()).filter(Boolean);
@@ -844,10 +856,17 @@ async function geocode(name, count = 5) {
   const key = `geo|${head.toLowerCase()}|${hints.join('|')}|${count}`;
   const cached = cacheGet(key);
   if (cached) return cached;
-  const response = await httpRequest(`https://geocoding-api.open-meteo.com/v1/search?${new URLSearchParams({ name: head, count: String(count), language: 'en', format: 'json' })}`, { timeoutMs: 6000 });
-  if (!response.ok) throw new WebError(`the place lookup failed (HTTP ${response.status})`);
-  const found = safeJson(response.text).results;
-  let list = Array.isArray(found) ? found : [];
+  let list;
+  try {
+    const response = await httpRequest(`https://geocoding-api.open-meteo.com/v1/search?${new URLSearchParams({ name: head, count: String(count), language: 'en', format: 'json' })}`, { timeoutMs: 6000 });
+    if (!response.ok) throw new WebError(`the place lookup failed (HTTP ${response.status})`);
+    const found = safeJson(response.text).results;
+    list = Array.isArray(found) ? found : [];
+  } catch (primaryError) {
+    // Open-Meteo's place search is rate-limited on shared hosting too: OpenStreetMap's search is the backup.
+    try { list = await nominatimSearch(head, count); }
+    catch { throw primaryError; }
+  }
   if (hints.length) {
     const matching = list.filter((place) => hints.some((hint) => [place.country, place.country_code, place.admin1, place.admin2].some((value) => value && String(value).toLowerCase() === hint)));
     if (matching.length) list = matching;
@@ -924,17 +943,34 @@ export function savedLocation() {
 // Turns coordinates into a place name (free service, no key). Falls back to the coordinates themselves.
 export async function reverseGeocode(latitude, longitude) {
   const fallback = `${round(latitude, 2)}, ${round(longitude, 2)}`;
-  try {
-    const params = new URLSearchParams({ latitude: String(latitude), longitude: String(longitude), localityLanguage: 'en' });
-    const response = await httpRequest(`https://api.bigdatacloud.net/data/reverse-geocode-client?${params}`, { timeoutMs: 5000 });
-    const data = safeJson(response.text);
-    const label = uniqueLabel([data.city || data.locality, data.principalSubdivision, data.countryName]);
-    return label || fallback;
-  } catch { return fallback; }
+  const known = cacheGet(`rev|${round(latitude, 2)}|${round(longitude, 2)}`);
+  if (known) return known;
+  const attempts = [
+    async () => {
+      const params = new URLSearchParams({ latitude: String(latitude), longitude: String(longitude), localityLanguage: 'en' });
+      const response = await httpRequest(`https://api.bigdatacloud.net/data/reverse-geocode-client?${params}`, { timeoutMs: 5000 });
+      const data = safeJson(response.text);
+      return uniqueLabel([data.city || data.locality, data.principalSubdivision, data.countryName]);
+    },
+    async () => {
+      const params = new URLSearchParams({ format: 'jsonv2', lat: String(latitude), lon: String(longitude), zoom: '10', 'accept-language': 'en' });
+      const response = await httpRequest(`https://nominatim.openstreetmap.org/reverse?${params}`, { timeoutMs: 6000, headers: { 'User-Agent': NO_KEY_UA } });
+      const a = safeJson(response.text).address || {};
+      return uniqueLabel([a.city || a.town || a.village || a.suburb || a.county || a.state_district, a.state, a.country]);
+    },
+  ];
+  for (const attempt of attempts) {
+    try { const label = await attempt(); if (label) { cacheSet(`rev|${round(latitude, 2)}|${round(longitude, 2)}`, label, 24 * 3600 * 1000); return label; } } catch { /* try the next service */ }
+  }
+  return fallback;
 }
 
 async function homeLocation() {
   const saved = savedLocation();
+  if (saved) {
+    // A label that is only numbers means the place name could not be found earlier: try again now.
+    if (!saved.label || /^-?\d+(?:\.\d+)?,\s*-?\d+(?:\.\d+)?$/.test(String(saved.label))) saved.label = await reverseGeocode(saved.latitude, saved.longitude);
+  }
   if (saved) return { label: saved.label || `${round(saved.latitude, 2)}, ${round(saved.longitude, 2)}`, latitude: saved.latitude, longitude: saved.longitude, timezone: saved.timezone, source: 'the location you shared from your browser or phone', approximate: false };
   if (config.defaultLocation) {
     const found = await geocode(config.defaultLocation, 3);
@@ -971,6 +1007,129 @@ const WEATHER_CODES = {
 const describeWeather = (code) => WEATHER_CODES[Number(code)] || 'Unknown conditions';
 const SELF_LOCATION = /^(?:here|my\s+(?:current\s+)?(?:location|city|area|place)|(?:the\s+)?current\s+location|near\s+me|me|home|where\s+i\s+am|local|my\s+place)$/i;
 
+
+// ---- Weather providers --------------------------------------------------------------------------------------
+// Open-Meteo is free but shared hosting (Render, school Wi-Fi) is often rate-limited (HTTP 429). So MET Norway and wttr.in are tried
+// next, and the last good forecast is kept for 12 hours as a final fallback. All three are turned into the Open-Meteo shape.
+const NO_KEY_UA = 'APEX-Studio/2.2 (school science-exhibition voice assistant; educational use) Node.js';
+const staleWeather = new Map();
+const wmoFromSymbol = (symbol) => {
+  const base = String(symbol || '').replace(/_(?:day|night|polartwilight)$/, '');
+  if (/thunder/.test(base)) return 95;
+  const table = { clearsky: 0, fair: 1, partlycloudy: 2, cloudy: 3, fog: 45, lightrain: 61, rain: 63, heavyrain: 65, lightrainshowers: 80, rainshowers: 81, heavyrainshowers: 82,
+    lightsleet: 66, sleet: 67, heavysleet: 67, lightsleetshowers: 66, sleetshowers: 67, heavysleetshowers: 67, lightsnow: 71, snow: 73, heavysnow: 75, lightsnowshowers: 85, snowshowers: 85, heavysnowshowers: 86 };
+  return table[base] ?? 3;
+};
+const localDate = (isoTime, timezone) => {
+  if (typeof timezone === 'number') return new Date(new Date(isoTime).getTime() + timezone * 3600000).toISOString().slice(0, 10);
+  try { return new Intl.DateTimeFormat('en-CA', { timeZone: timezone || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(isoTime)); }
+  catch { return String(isoTime).slice(0, 10); }
+};
+const localHour = (isoTime, timezone) => {
+  if (typeof timezone === 'number') return new Date(new Date(isoTime).getTime() + timezone * 3600000).getUTCHours();
+  try { return Number(new Intl.DateTimeFormat('en-GB', { timeZone: timezone || 'UTC', hour: '2-digit', hourCycle: 'h23' }).format(new Date(isoTime))); }
+  catch { return new Date(isoTime).getUTCHours(); }
+};
+
+export function normalizeMetNo(data, timezone) {
+  const series = data?.properties?.timeseries;
+  if (!Array.isArray(series) || !series.length) throw new WebError('MET Norway sent an unreadable answer');
+  const now = series[0];
+  const d = now.data?.instant?.details || {};
+  if (!Number.isFinite(d.air_temperature)) throw new WebError('MET Norway sent an unreadable answer');
+  const hour = now.data?.next_1_hours || now.data?.next_6_hours;
+  const days = new Map();
+  for (const entry of series) {
+    const t = entry.data?.instant?.details?.air_temperature;
+    if (!Number.isFinite(t)) continue;
+    const date = localDate(entry.time, timezone);
+    const day = days.get(date) || { max: -Infinity, min: Infinity, symbol: null, symbolGap: 99, rain: 0 };
+    day.max = Math.max(day.max, t); day.min = Math.min(day.min, t);
+    const gap = Math.abs(localHour(entry.time, timezone) - 13);
+    const symbol = entry.data?.next_6_hours?.summary?.symbol_code || entry.data?.next_1_hours?.summary?.symbol_code;
+    if (symbol && gap < day.symbolGap) { day.symbol = symbol; day.symbolGap = gap; }
+    day.rain += Number(entry.data?.next_1_hours?.details?.precipitation_amount || 0);
+    days.set(date, day);
+  }
+  const dates = [...days.keys()].sort().slice(0, 3);
+  return {
+    source: 'MET Norway', timezone: typeof timezone === 'string' ? timezone : undefined,
+    current: {
+      time: now.time, temperature_2m: d.air_temperature, apparent_temperature: d.air_temperature, relative_humidity_2m: d.relative_humidity,
+      precipitation: now.data?.next_1_hours?.details?.precipitation_amount ?? 0, weather_code: wmoFromSymbol(hour?.summary?.symbol_code), wind_speed_10m: Number.isFinite(d.wind_speed) ? d.wind_speed * 3.6 : null,
+    },
+    daily: {
+      time: dates, weather_code: dates.map((date) => wmoFromSymbol(days.get(date).symbol)),
+      temperature_2m_max: dates.map((date) => days.get(date).max), temperature_2m_min: dates.map((date) => days.get(date).min),
+      precipitation_probability_max: dates.map(() => null),
+    },
+  };
+}
+
+export function normalizeWttr(data, timezone) {
+  const now = data?.current_condition?.[0];
+  const list = Array.isArray(data?.weather) ? data.weather : [];
+  if (!now || !Number.isFinite(Number(now.temp_C))) throw new WebError('wttr.in sent an unreadable answer');
+  const text = (node) => clip(node?.[0]?.value, 60) || undefined;
+  const rain = (day) => { const values = (day.hourly || []).map((h) => Number(h.chanceofrain)).filter(Number.isFinite); return values.length ? Math.max(...values) : null; };
+  const noon = (day) => (day.hourly || []).find((h) => String(h.time) === '1200') || (day.hourly || [])[4] || {};
+  return {
+    source: 'wttr.in', timezone,
+    current: { time: now.localObsDateTime || '', temperature_2m: Number(now.temp_C), apparent_temperature: Number(now.FeelsLikeC), relative_humidity_2m: Number(now.humidity), precipitation: Number(now.precipMM), wind_speed_10m: Number(now.windspeedKmph), weather_code: -1, condition_text: text(now.weatherDesc) },
+    daily: {
+      time: list.slice(0, 3).map((day) => day.date), weather_code: list.slice(0, 3).map(() => -1), condition_text: list.slice(0, 3).map((day) => text(noon(day).weatherDesc)),
+      temperature_2m_max: list.slice(0, 3).map((day) => Number(day.maxtempC)), temperature_2m_min: list.slice(0, 3).map((day) => Number(day.mintempC)), precipitation_probability_max: list.slice(0, 3).map(rain),
+    },
+  };
+}
+
+async function fetchOpenMeteo(place) {
+  const params = new URLSearchParams({
+    latitude: String(place.latitude), longitude: String(place.longitude),
+    current: 'temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m',
+    daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max',
+    timezone: 'auto', forecast_days: '3',
+  });
+  const response = await httpRequest(`https://api.open-meteo.com/v1/forecast?${params}`, { timeoutMs: 8000 });
+  if (!response.ok) throw new WebError(`Open-Meteo returned HTTP ${response.status}`);
+  const data = safeJson(response.text);
+  if (!data.current || typeof data.current !== 'object') throw new WebError('Open-Meteo sent an unreadable answer');
+  return { ...data, source: 'Open-Meteo' };
+}
+async function fetchMetNo(place) {
+  const url = `https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${Number(place.latitude).toFixed(4)}&lon=${Number(place.longitude).toFixed(4)}`;
+  const response = await httpRequest(url, { timeoutMs: 8000, headers: { 'User-Agent': NO_KEY_UA } });
+  if (!response.ok) throw new WebError(`MET Norway returned HTTP ${response.status}`);
+  // Without a time zone name (the backup place search has none) the day boundaries come from the longitude.
+  return normalizeMetNo(safeJson(response.text), place.timezone || Math.round(Number(place.longitude) / 15));
+}
+async function fetchWttr(place) {
+  const response = await httpRequest(`https://wttr.in/${Number(place.latitude).toFixed(3)},${Number(place.longitude).toFixed(3)}?format=j1`, { timeoutMs: 9000, headers: { 'User-Agent': 'curl/8.5.0' } });
+  if (!response.ok) throw new WebError(`wttr.in returned HTTP ${response.status}`);
+  return normalizeWttr(safeJson(response.text), place.timezone);
+}
+
+/** Forgets the last good forecasts kept as the final fallback (used by tests). */
+export function clearWeatherHistory() { staleWeather.clear(); }
+
+async function loadForecast(place) {
+  const key = `weather|${Number(place.latitude).toFixed(2)}|${Number(place.longitude).toFixed(2)}`;
+  const fresh = cacheGet(key);
+  if (fresh) return fresh;
+  const failures = [];
+  for (const provider of [fetchOpenMeteo, fetchMetNo, fetchWttr]) {
+    try {
+      const data = await provider(place);
+      cacheSet(key, data, 15 * 60 * 1000);
+      staleWeather.set(key, { data, at: Date.now() });
+      return data;
+    } catch (error) { failures.push(error instanceof WebError ? error.message : 'a weather service failed'); }
+  }
+  const old = staleWeather.get(key);
+  if (old && Date.now() - old.at < 12 * 3600 * 1000) return { ...old.data, stale: true };
+  throw new WebError(`no weather service answered (${failures.join('; ')})`);
+}
+
 export async function getWeather({ location } = {}) {
   const asked = clip(location, 100);
   let place;
@@ -980,21 +1139,7 @@ export async function getWeather({ location } = {}) {
     if (!found.length) throw new WebError(`I couldn't find a place called "${asked}". Try the city name with its country.`);
     place = found[0];
   }
-  const key = `weather|${place.latitude}|${place.longitude}`;
-  let data = cacheGet(key);
-  if (!data) {
-    const params = new URLSearchParams({
-      latitude: String(place.latitude), longitude: String(place.longitude),
-      current: 'temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m',
-      daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max',
-      timezone: 'auto', forecast_days: '3',
-    });
-    const response = await httpRequest(`https://api.open-meteo.com/v1/forecast?${params}`, { timeoutMs: 8000 });
-    if (!response.ok) throw new WebError(`the weather service returned HTTP ${response.status}`);
-    data = safeJson(response.text);
-    if (!data.current || typeof data.current !== 'object') throw new WebError('the weather service sent an unreadable answer');
-    cacheSet(key, data, 10 * 60 * 1000);
-  }
+  const data = await loadForecast(place);
   const current = data.current;
   const daily = data.daily && typeof data.daily === 'object' ? data.daily : {};
   const days = Array.isArray(daily.time) ? daily.time : [];
@@ -1004,15 +1149,16 @@ export async function getWeather({ location } = {}) {
     timezone: data.timezone || place.timezone,
     local_time: current.time,
     current: {
-      condition: describeWeather(current.weather_code),
+      condition: current.condition_text || describeWeather(current.weather_code),
       temperature_c: round(current.temperature_2m, 1), feels_like_c: round(current.apparent_temperature, 1),
       humidity_percent: round(current.relative_humidity_2m), wind_kmh: round(current.wind_speed_10m), precipitation_mm: round(current.precipitation, 1),
     },
     forecast: days.slice(0, 3).map((date, i) => ({
-      date, condition: describeWeather(daily.weather_code?.[i]),
+      date, condition: daily.condition_text?.[i] || describeWeather(daily.weather_code?.[i]),
       max_c: round(daily.temperature_2m_max?.[i]), min_c: round(daily.temperature_2m_min?.[i]), rain_chance_percent: round(daily.precipitation_probability_max?.[i]),
     })),
-    source: 'Open-Meteo',
+    source: data.source || 'Open-Meteo',
+    ...(data.stale ? { stale: true, note: 'The weather services did not answer just now, so this is the last forecast APEX saved.' } : {}),
   };
 }
 
@@ -1076,12 +1222,16 @@ const NOT_FACT_LOOKUP = /\b(?:remind(?:er)?|task|note|notes|memory|remember|play
 const FACT_QUESTION = /^(?:hey |ok |okay |so |and )?(?:apex[, ]+)?(?:(?:can|could|would) you (?:please )?(?:tell|say) (?:me )?)?(?:who(?:'s| is| was| are| were| won| became| plays| played)?\b|whose\b|where(?:'s| is| was)\b|do you know\b|you know\b|tell me about\b|what do you know about\b|what(?:'s| is| was| are)\s+(?:the )?(?:latest|current|new|price|score|net worth|age|real name|full name)\b|search\b|google\b|look up\b|find out\b|information (?:about|on)\b|info (?:about|on)\b|kaun\b|कौन)/i;
 const NAME_COMMAND = /^(?:hi|hello|hey|hii|yo|ok|okay|yes|no|yeah|thanks|thank you|thx|bye|good\s+\w+|stop|start|open|close|set|add|create|make|change|switch|turn|call|send|show|tell|please|help|what|how|why|are|is|do|does|did|can|could|will|would|should|i|my|me|we|you|it)\b/i;
 
+// Rankings and records change all the time (the most-subscribed channel, the richest person, the best-selling phone): never answer them from memory.
+const CHANGING_SUPERLATIVE = /\b(?:most[- ](?:subscribed|viewed|followed|liked|watched|popular|streamed|downloaded)|richest|highest[- ]grossing|best[- ]selling|top[- ]?(?:\d+|ten|five|three)|number\s*(?:one|1)|no\.?\s*1|world record|ranking|ranked|how many (?:subscribers|followers|views))\b/i;
+
 export function needsLiveGrounding(rawText) {
   const text = String(rawText || '').trim().replace(/\s+/g, ' ');
   if (!text || text.length > 220) return false;
   const plain = text.replace(/[?!.,;:।]+$/g, '').trim();
   if (!plain || NOT_FACT_LOOKUP.test(plain)) return false;
   if (/^[\d\s+\-*/().%^=x×÷]+$/.test(plain)) return false; // arithmetic
+  if (CHANGING_SUPERLATIVE.test(plain)) return true;
   // "what is photosynthesis" is general knowledge; only searched when it also asks for something current or names a person or place.
   const properNoun = plain.split(/\s+/).slice(1).some((word) => /^[A-Z][a-z]|^[ऀ-ॿ]/.test(word)) || /[ऀ-ॿ]/.test(plain);
   if (isCurrentFactQuery(plain) && (FACT_QUESTION.test(plain) || OFFICE_WORDS.test(plain) || /\?$/.test(text))) return true;

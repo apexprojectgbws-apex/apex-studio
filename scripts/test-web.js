@@ -355,8 +355,9 @@ await test('getWeather: second IP service is used when the first fails', async (
   assert.equal(p.approximate, true);
 });
 await test('getWeather: weather service errors become readable errors', async () => {
-  reset((url) => (url.startsWith('https://api.open-meteo.com/') ? reply('down', 500) : defaultHandler(url)));
-  await assert.rejects(() => web.getWeather({ location: 'Delhi' }), /weather service returned HTTP 500/);
+  web.clearWeatherHistory();
+  reset((url) => (url.startsWith('https://api.open-meteo.com/') || url.includes('api.met.no') || url.includes('wttr.in') ? reply('down', 500) : defaultHandler(url)));
+  await assert.rejects(() => web.getWeather({ location: 'Delhi' }), /no weather service answered \(Open-Meteo returned HTTP 500; MET Norway returned HTTP 500; wttr\.in returned HTTP 500\)/);
 });
 await test('findPlace: returns candidates with country, coordinates and timezone', async () => {
   reset();
@@ -486,27 +487,30 @@ await test('transcribe: a looping "hello hello hello ..." is collapsed, real rep
 });
 await test('assistant: a failing search is reported to the model, not thrown', async () => {
   let step = 0;
+  web.clearWeatherHistory();
   reset((url, init) => {
     if (url.includes('api.groq.com')) { step += 1; return step === 1 ? completion(toolCall('c1', 'get_weather', { location: 'Delhi' })) : completion({ role: 'assistant', content: 'The weather service is down right now.' }); }
-    if (url.startsWith('https://api.open-meteo.com/')) return reply('down', 500);
+    if (url.startsWith('https://api.open-meteo.com/') || url.includes('api.met.no') || url.includes('wttr.in')) return reply('down', 500);
     return defaultHandler(url, init);
   });
   const result = await assistant.chat({ messages: [{ role: 'user', content: 'weather in Delhi' }], settings: {} });
   assert.equal(result.text, 'The weather service is down right now.');
   assert.deepEqual(result.toolsUsed, [], 'a failed tool must not be listed as used');
-  assert.match(groqBodies()[1].messages.find((m) => m.role === 'tool').content, /weather service returned HTTP 500/);
+  assert.match(groqBodies()[1].messages.find((m) => m.role === 'tool').content, /no weather service answered/);
 });
 await test('assistant: a model that keeps calling tools is stopped and made to answer', async () => {
   reset((url, init) => {
     if (!url.includes('api.groq.com')) return defaultHandler(url, init);
     const body = JSON.parse(init.body);
-    return body.tool_choice === 'none' ? completion({ role: 'assistant', content: 'Here is what I found.' }) : completion(toolCall(`c${calls.length}`, 'web_search', { query: 'loop', topic: 'general', time_range: 'any' }));
+    return !body.tools ? completion({ role: 'assistant', content: 'Here is what I found.' }) : completion(toolCall(`c${calls.length}`, 'web_search', { query: 'loop', topic: 'general', time_range: 'any' }));
   });
   const result = await assistant.chat({ messages: [{ role: 'user', content: 'keep searching' }], settings: {} });
   assert.equal(result.text, 'Here is what I found.');
   const bodies = groqBodies();
   assert.equal(bodies.length, 4); // the tool loop is capped at 4 rounds to save Groq tokens
-  assert.equal(bodies.at(-1).tool_choice, 'none');
+  assert.equal(bodies.at(-1).tools, undefined, 'the last round sends no tools');
+  assert.ok(bodies.at(-1).messages.every((m) => m.role !== 'tool' && !m.tool_calls), 'tool results are folded into plain text');
+  assert.match(bodies.at(-1).messages.at(-1).content, /Do not call any tool/);
 });
 await test('assistant: demo mode (no AI key) answers weather and news by itself', async () => {
   reset();

@@ -1,14 +1,14 @@
-import { api } from './api.js?v=2200';
-import { initExtras } from './extras.js?v=2200';
-import { initVoicelink } from './voicelink.js?v=2200';
+import { api } from './api.js?v=2202';
+import { initExtras } from './extras.js?v=2202';
+import { initVoicelink } from './voicelink.js?v=2202';
 import { initGmail } from './gmail.js?v=194';
 import { initWhatsapp } from './whatsapp.js?v=1110';
 import { initTelegram } from './telegram.js?v=1110';
-import { initPlace } from './place.js?v=2200';
+import { initPlace } from './place.js?v=2202';
 import { initDoctor } from './doctor.js?v=1120';
 import { initLive } from './live.js?v=186';
-import { pickBrowserVoice, tuneUtterance, warmVoices, allowBrowserVoice, listVoices, describeVoice, getSavedVoiceName, saveVoiceName } from './voicepick.js?v=2200';
-const PAGE_VERSION = '2.2.0'; // must match package.json; used to spot old/new files mixed together
+import { pickBrowserVoice, tuneUtterance, warmVoices, allowBrowserVoice, listVoices, describeVoice, getSavedVoiceName, saveVoiceName } from './voicepick.js?v=2202';
+const PAGE_VERSION = '2.2.2'; // must match package.json; used to spot old/new files mixed together
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -150,7 +150,31 @@ function renderRichText(text = '') {
   let safe = escapeHtml(text);
   safe = safe.replace(/`([^`]+)`/g, '<code>$1</code>');
   safe = safe.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  safe = safe.replace(/\[([^\]\n]{1,120})\]\((https?:\/\/[^\s)]{1,300})\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
   return safe;
+}
+// Chat text -> paragraphs and tidy lists ("- item", "* item", "1. item"); blank lines only separate blocks, they never make big gaps.
+function renderChatBody(text = '') {
+  const out = [];
+  let list = null;
+  const close = () => { if (list) { out.push(`<${list.tag}>${list.items.join('')}</${list.tag}>`); list = null; } };
+  for (const raw of String(text).split('\n')) {
+    const line = raw.replace(/\s+$/, '');
+    if (!line.trim()) { close(); continue; }
+    const bullet = /^\s*(?:[*\-•])\s+(.+)$/.exec(line);
+    const numbered = /^\s*\d{1,2}[.)]\s+(.+)$/.exec(line);
+    const heading = /^\s{0,3}#{1,4}\s+(.+)$/.exec(line);
+    if (bullet || numbered) {
+      const tag = bullet ? 'ul' : 'ol';
+      if (!list || list.tag !== tag) { close(); list = { tag, items: [] }; }
+      list.items.push(`<li>${renderRichText((bullet || numbered)[1])}</li>`);
+      continue;
+    }
+    close();
+    out.push(heading ? `<p><strong>${renderRichText(heading[1])}</strong></p>` : `<p>${renderRichText(line.trim())}</p>`);
+  }
+  close();
+  return out.join('') || '<p>&nbsp;</p>';
 }
 
 function formatDate(date, options = { dateStyle: 'medium' }) {
@@ -333,12 +357,12 @@ function renderChatMessage(message) {
   const isUser = message.role === 'user';
   const time = message.at ? formatDate(message.at, { hour: '2-digit', minute: '2-digit' }) : '';
   const text = tidyRuns(message.content || '');
-  const paragraphs = text.split('\n').map((line) => `<p>${line ? renderRichText(line) : '&nbsp;'}</p>`).join('');
+  const paragraphs = renderChatBody(text);
   const chips = !isUser && Array.isArray(message.toolsUsed) && message.toolsUsed.length ? `<div class="message-tools">${message.toolsUsed.map((tool) => `<span class="message-tool-chip">TOOL / ${escapeHtml(tool.replaceAll('_', ' ').toUpperCase())}</span>`).join('')}</div>` : '';
   return `<article class="message ${isUser ? 'user' : 'assistant'}"><div class="message-avatar">${isUser ? 'Y' : '<img src="/assets/apex-logo-white.png" alt="APEX" />'}</div><div class="message-body"><div class="message-author">${isUser ? 'YOU' : 'APEX'} ${time ? `<time>${escapeHtml(time)}</time>` : ''}</div><div class="message-content">${paragraphs}</div>${chips}</div></article>`;
 }
 function chatSuggestions() {
-  return `<div class="suggestion-row"><button class="suggestion-chip" data-prompt="Help me plan the next three steps for APEX.">Plan the APEX build</button><button class="suggestion-chip" data-prompt="Add a task to test the ESP32-S3 microphone wiring">Create a task</button><button class="suggestion-chip" data-prompt="Calculate (12 + 8) / 4">Try a calculation</button><button class="suggestion-chip" data-prompt="What is the latest news today?">Today’s news</button><button class="suggestion-chip" data-prompt="What is the weather like today?">Weather</button><button class="suggestion-chip" data-prompt="help">Show demo commands</button></div>`;
+  return `<div class="suggestion-row"><button class="suggestion-chip" data-prompt="Help me plan the next three steps for APEX.">Plan the APEX build</button><button class="suggestion-chip" data-prompt="Add a task to test the ESP32-S3 microphone wiring">Create a task</button><button class="suggestion-chip" data-prompt="Calculate (12 + 8) / 4">Try a calculation</button><button class="suggestion-chip" data-prompt="What is the latest news today?">Today’s news</button><button class="suggestion-chip" data-prompt="What is the weather like today?">Weather</button><button class="suggestion-chip" data-prompt="What can you do?">What can you do?</button></div>`;
 }
 const mic = { auto: false, heard: false, lastVoice: 0, floor: 0, state: 'idle', stream: null, recorder: null, chunks: [], ctx: null, raf: 0, tick: 0, startedAt: 0, peak: 0, cancelled: false, mime: '', epoch: 0 };
 function renderAssistant() {

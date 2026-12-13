@@ -7533,3 +7533,23 @@ html[data-theme="dark"] .field input:focus, html[data-theme="dark"] .field texta
 html[data-theme="dark"] .x-music-form input:focus { border-color: #383835; }
 .apex-auth-card input:focus { border-color: var(--line, #444); outline: none !important; box-shadow: none !important; }
 .dv-inline input:focus, html[data-theme="dark"] .dv-inline input:focus { outline: none !important; }
+
+/* ===== 2.2.1: spacing under the weather card, tidy chat lists, lighter bold ===== */
+.place-row { margin: 17px 0; }
+.place-row + .dashboard-grid { margin-top: 0; }
+.place-card .panel-body { padding-bottom: 18px; }
+.place-empty .button-row { margin-top: 4px; }
+
+.message-content ul, .message-content ol { margin: 0 0 9px; padding-left: 20px; white-space: normal; }
+.message-content li { margin: 0 0 5px; padding-left: 2px; }
+.message-content li:last-child { margin-bottom: 0; }
+.message-content ul:last-child, .message-content ol:last-child { margin-bottom: 0; }
+.message-content strong { font-weight: 560; font-family: inherit; letter-spacing: 0; }
+.message-content a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+
+/* Face icons have no circle now, so they can be a little larger. */
+.dv-emoji .face-icon { width: 28px; height: 28px; }
+.dv-emoji > span { width: 30px; height: 30px; }
+.dv-emoji .face-icon { width: 34px; height: 34px; }
+.dv-emoji > span { width: 36px; height: 36px; }
+.dv-emoji { gap: 4px; }

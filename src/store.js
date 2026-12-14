@@ -102,6 +102,7 @@ if (!Array.isArray(state.hardware)) state.hardware = structuredClone(DEFAULT_HAR
 if (!state.demo || typeof state.demo !== 'object') state.demo = structuredClone(DEFAULT_DEMO);
 if (!state.spotify || typeof state.spotify !== 'object') state.spotify = null;
 if (!Array.isArray(state.contacts)) state.contacts = [];   // people the assistant can email by name
+if (!Array.isArray(state.telegramContacts)) state.telegramContacts = []; // people the assistant can message on Telegram by name
 if (!state.gmail || typeof state.gmail !== 'object') state.gmail = null; // saved Gmail sign-in (never sent to the browser)
 if (!state.settings) state.settings = { model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b', reasoningEffort: 'low', memoryEnabled: false };
 if (!['male', 'female'].includes(state.settings.voiceGender)) state.settings.voiceGender = 'male'; // spoken voice: male unless the user asks for female

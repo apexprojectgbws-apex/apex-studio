@@ -3,6 +3,7 @@ import { groqFetch } from './groqKeys.js';
 import { fallbackComplete, fallbackProviders } from './fallbackllm.js';
 import { logActivity, readState, updateState, createId } from './store.js';
 import { answerPendingEmail, pendingDraft, listContacts } from './gmail.js';
+import { answerPendingTelegram, pendingTelegramDraft } from './telegram-send.js';
 import { TOOL_DEFINITIONS, executeTool, parseDemoCommand, executeDemoCommand } from './tools.js';
 import { savedLocation, detectLiveRequest, runLiveRequest, needsLiveGrounding, groundingSearch, webSearch, formatSearchText, getWeather, formatWeatherText } from './web.js';
 import { detectVoiceCommand, voiceCommandReply } from './voicecmd.js';
@@ -23,6 +24,9 @@ LIVE INFORMATION: You have web_search, get_weather, find_place and get_my_locati
 
 // Added only when email tools are in use (keeps ordinary chats small).
 const emailInstructions = (voice) => `EMAIL: APEX CAN send email from the user's connected Gmail, with these tools. You can only DRAFT; APEX itself sends the draft when the user's next message is a yes. Steps: (1) get who it is for (an email address or a saved contact name), what it is about and what it should say; ask one short question only if something essential is missing. (2) ALWAYS call draft_email with a clear subject and a complete, polite message that you write yourself from what the user wants, in the language they use. Never write an email draft as plain text without calling draft_email, and never say you cannot send email. (3) ${voice ? 'Then say in one or two short sentences who it goes to and the gist, and ask "Shall I send it?".' : 'Then say in one short sentence who it goes to. The exact draft and the line "Say yes to send it" are added under your reply automatically, so do not repeat the message.'} (4) If the user wants changes, call draft_email again with the full updated email (it replaces the old draft). If they say send it but you made no draft yet, call draft_email with the message you showed. You never send, and you never say it was sent: APEX confirms that itself.`;
+
+// Added only when Telegram tools are in use.
+const telegramInstructions = (voice) => `TELEGRAM: APEX CAN send Telegram messages from its own bot, with the send_telegram tool. Never say you cannot send Telegram messages. (1) Work out who it is for: "me" (the user themselves; sent at once) or a saved contact name (then it is only DRAFTED, and APEX sends it when the user's next message is a yes). If a name is not saved, ask for the person's Telegram ID once (they get it by pressing Start on the bot) and offer to save it with save_telegram_contact. (2) ALWAYS call send_telegram with a clear, complete message that you write yourself from what the user wants, in the language they use. ${voice ? 'Then say in one short sentence what you did, or for a draft ask "Shall I send it?".' : 'For a message to the user, say in one short sentence that it was sent. For a draft, say who it goes to; the exact message and the line "Say yes to send it" are added under your reply automatically, so do not retype the message.'} Do not use the email tools for Telegram.`;
 
 // Added only when the user spoke their message: the answer will be read aloud by the voice.
 const VOICE_INSTRUCTIONS = `VOICE MODE: the user spoke to you and your answer will be read aloud by a text-to-speech voice. Reply in one to three short, plain spoken sentences (about 40 words at most); this overrides any earlier length guidance. Use no markdown, tables, lists, headings, emojis or web addresses. For news, say the top two or three items in one short sentence each, naming the source. Say numbers and times the way a person would say them aloud. Reply in the language the user spoke; if that is Hindi, write the reply in Devanagari script so the Hindi voice can read it. Sound like a warm, relaxed person chatting, not a manual: use everyday spoken words and short sentences, contractions in English ("it's", "I'll"), and simple spoken Hindi (say "ठीक है", "बिल्कुल", "अच्छा" rather than formal or Sanskritised words). Start straight with the answer, never repeat the question back, and add a natural touch such as "sure", "of course" or "देखिए" only now and then.`;
@@ -70,6 +74,8 @@ const TOOL_GROUPS = [
   [/\b(?:devices?|esp32|hardware|connected)\b/i, ['list_devices']],
 ];
 const EMAIL_TOOL_NAMES = ['draft_email', 'save_contact', 'list_contacts'];
+const TELEGRAM_TOOL_NAMES = ['send_telegram', 'save_telegram_contact', 'list_telegram_contacts'];
+const TELEGRAM_WORD = /\btelegram\b|\btele?gram\b|टेलीग्राम|टेलिग्राम|\btg\b/i;
 const EMAIL_DIRECT = /\b(?:e-?mails?|mails?|gmail|inbox|contacts?)\b|ईमेल|मेल|जीमेल/i;
 const MESSAGE_VERB = /\b(?:send|sent|write|tell|inform|notify|message|msg|text|let|bhej\w*|likh\w*|batao|bata)\b|भेज|लिख|संदेश|मैसेज|बता/i;
 const EMAIL_ADDRESS = /[^\s@]+@[^\s@]+\.[^\s@]+/;
@@ -78,6 +84,7 @@ const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export function emailIntent(messages) {
   const list = Array.isArray(messages) ? messages : [];
   const user = list.filter((item) => item.role === 'user').slice(-2).map((item) => String(item.content ?? '')).join(' \n ');
+  if (TELEGRAM_WORD.test(user) && !EMAIL_DIRECT.test(user)) return false; // "message Amit on Telegram" is not an email
   if (EMAIL_DIRECT.test(user)) return true;
   if (MESSAGE_VERB.test(user)) {
     if (EMAIL_ADDRESS.test(user)) return true;
@@ -89,11 +96,20 @@ export function emailIntent(messages) {
   const lastAssistant = [...list].reverse().find((item) => item.role === 'assistant');
   return Boolean(lastAssistant && /\bSubject:|\bShall I send it\b|\bdraft(?:ed)?\b[^.]{0,30}\be-?mail|\be-?mail\b[^.]{0,40}\bdraft/i.test(String(lastAssistant.content ?? '')));
 }
+// "Send me this on Telegram", "message Amit on Telegram", or a follow-up to a Telegram draft.
+export function telegramIntent(messages) {
+  const list = Array.isArray(messages) ? messages : [];
+  const user = list.filter((item) => item.role === 'user').slice(-2).map((item) => String(item.content ?? '')).join(' \n ');
+  if (TELEGRAM_WORD.test(user)) return true;
+  const lastAssistant = [...list].reverse().find((item) => item.role === 'assistant');
+  return Boolean(lastAssistant && /\bTelegram message\b|\bon Telegram\b/i.test(String(lastAssistant.content ?? '')) && /\bSay yes to send it\b|\bShall I send it\b/i.test(String(lastAssistant.content ?? '')));
+}
 export function selectTools(messages) {
   const text = (Array.isArray(messages) ? messages : []).filter((item) => item.role === 'user').slice(-2).map((item) => item.content).join(' \n ');
   const names = new Set();
   for (const [pattern, list] of TOOL_GROUPS) if (pattern.test(text)) list.forEach((name) => names.add(name));
   if (emailIntent(messages)) EMAIL_TOOL_NAMES.forEach((name) => names.add(name));
+  if (telegramIntent(messages)) TELEGRAM_TOOL_NAMES.forEach((name) => names.add(name));
   return GROQ_TOOLS.filter((tool) => names.has(tool.function.name));
 }
 
@@ -104,7 +120,9 @@ const MUSIC_REFUSAL = /\b(?:can(?:'|’)?t|cannot|can not|not able to|unable to|
 const EXHIBITION_INTRO = /\b(?:science[- ]exhibition|exhibition) assistant\b/i;
 // Old replies like "I don't have the ability to send email" would teach the model to refuse again, so they are left out too.
 const EMAIL_REFUSAL = /\b(?:can(?:'|’)?t|cannot|can not|not able to|unable to|don(?:'|’)?t have (?:the ability|a way|access)|do not have (?:the ability|a way|access))\b[^.]{0,80}\b(?:send|sending)\b[^.]{0,50}\b(?:e-?mails?|mails?|messages?)\b|paste the draft into your (?:gmail|email)/i;
-const isLiveRefusal = (text) => text.length < 700 && (LIVE_REFUSAL.test(text) || MUSIC_REFUSAL.test(text) || EMAIL_REFUSAL.test(text) || EXHIBITION_INTRO.test(text));
+// Old replies like "I can't send Telegram messages" are left out as well.
+const TELEGRAM_REFUSAL = /\b(?:can(?:'|’)?t|cannot|can not|not able to|unable to|don(?:'|’)?t have (?:the ability|a way|access)|do not have (?:the ability|a way|access)|no (?:way|ability|tool))\b[^.]{0,90}\btelegram\b|\btelegram\b[^.]{0,80}\b(?:not (?:supported|available|possible)|isn(?:'|’)?t (?:supported|available))\b/i;
+const isLiveRefusal = (text) => text.length < 700 && (LIVE_REFUSAL.test(text) || MUSIC_REFUSAL.test(text) || EMAIL_REFUSAL.test(text) || TELEGRAM_REFUSAL.test(text) || EXHIBITION_INTRO.test(text));
 
 function extractMessageText(message) {
   if (typeof message?.content === 'string') return message.content.trim();
@@ -386,6 +404,11 @@ async function chatInner({ messages, settings = {}, voice = false, language = ''
 
   // A drafted email is waiting: "yes" sends exactly that draft (no AI involved), "no" drops it, and anything else (changes, a new topic)
   // makes the old draft out of date, so it is thrown away. This is what stops an old or rejected draft from being sent.
+  const telegramReply = await answerPendingTelegram(cleaned.at(-1).content);
+  if (telegramReply) {
+    logActivity('chat', telegramReply.sent ? 'A drafted Telegram message was sent after the user said yes.' : telegramReply.cancelled ? 'A drafted Telegram message was cancelled by the user.' : 'A drafted Telegram message could not be sent.');
+    return { text: telegramReply.text, mode: 'local', toolsUsed: telegramReply.toolsUsed, settings: { model: settings.model || config.model }, voiceGender: readState().settings.voiceGender };
+  }
   const emailReply = await answerPendingEmail(cleaned.at(-1).content, { voice });
   if (emailReply) {
     logActivity('chat', emailReply.sent ? 'A drafted email was sent after the user said yes.' : emailReply.cancelled ? 'A drafted email was cancelled by the user.' : 'A drafted email could not be sent.');
@@ -421,7 +444,9 @@ async function chatInner({ messages, settings = {}, voice = false, language = ''
     const here = savedLocation();
     if (here) conversation[0].content += `\n\nThe user has shared their location: ${here.label || 'coordinates known'}. Use it for weather and "near me" questions without asking where they are; do not mention coordinates.`;
     if (toolSet.some((tool) => tool.function.name === 'draft_email')) conversation[0].content += `\n\n${emailInstructions(voice)}`;
+    if (toolSet.some((tool) => tool.function.name === 'send_telegram')) conversation[0].content += `\n\n${telegramInstructions(voice)}`;
     let draftShown = false;
+    let telegramDraftShown = false;
     const turnId = createId(); // one id per chat turn: an email drafted in this turn cannot be sent in this same turn
     const toolsUsed = [];
     // Questions about real people, office holders and "current / latest" things are searched on the server FIRST, so the model
@@ -473,7 +498,8 @@ async function chatInner({ messages, settings = {}, voice = false, language = ''
             ? JSON.parse(call.function.arguments || '{}')
             : (call.function?.arguments || {});
           output = await executeTool(name, args, { turnId });
-          if (name === 'draft_email' && output?.status) draftShown = true;
+          if (name === 'draft_email' && output?.status) { draftShown = true; telegramDraftShown = false; }
+          if (name === 'send_telegram' && output?.status === 'draft_saved_not_sent') { telegramDraftShown = true; draftShown = false; }
           toolsUsed.push(name);
           if (name === 'play_music' && output?.success && output.query) actions.push({ type: 'play_music', query: output.query });
         } catch (error) {
@@ -490,6 +516,11 @@ async function chatInner({ messages, settings = {}, voice = false, language = ''
     if (waiting) {
       if (voice) { if (!/[?？]/.test(finalText)) finalText = `${finalText.trim()} ${/[\u0900-\u097F]/.test(finalText) ? 'क्या मैं इसे भेज दूँ?' : 'Shall I send it?'}`; }
       else finalText = `${finalText.trim()}\n\n**Draft: this exact email is what will be sent**\nTo: ${waiting.to.join(', ')}\nSubject: ${waiting.subject}\n\n${waiting.body}\n\nSay **yes** to send it, or tell me what to change.`;
+    }
+    const waitingTelegram = telegramDraftShown ? pendingTelegramDraft() : null;
+    if (waitingTelegram) {
+      if (voice) { if (!/[?？]/.test(finalText)) finalText = `${finalText.trim()} ${/[\u0900-\u097F]/.test(finalText) ? 'क्या मैं इसे भेज दूँ?' : 'Shall I send it?'}`; }
+      else finalText = `${finalText.trim()}\n\n**Draft: this exact Telegram message is what will be sent**\nTo: ${waitingTelegram.to.join(', ')}\n\n${waitingTelegram.text}\n\nSay **yes** to send it, or tell me what to change.`;
     }
     logActivity('chat', `Groq AI conversation turn completed${toolsUsed.length ? ` (tools: ${toolsUsed.join(', ')})` : ''}.`);
     return { text: finalText, mode: 'live', toolsUsed, ...(actions.length ? { actions: actions.slice(0, 1) } : {}), settings: { model: usedModel }, voiceGender: readState().settings.voiceGender };

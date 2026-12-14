@@ -18,7 +18,7 @@ import { answerChannelMessage, clearHistory, rateLimited, splitText } from './ch
 const env = (name) => String(process.env[name] || '').trim();
 const BASE = () => (env('APEX_TELEGRAM_API_BASE') || 'https://api.telegram.org').replace(/\/+$/, '');
 const token = () => env('TELEGRAM_BOT_TOKEN');
-const allowedIds = () => [...new Set(env('TELEGRAM_ALLOWED').split(/[\s,;]+/).map((v) => v.replace(/\D+/g, '')).filter(Boolean))];
+export const allowedIds = () => [...new Set(env('TELEGRAM_ALLOWED').split(/[\s,;]+/).map((v) => v.replace(/\D+/g, '')).filter(Boolean))];
 
 export const MAX_TG_TEXT = 4000;      // Telegram's limit is 4096 characters
 const MAX_VOICE_SECONDS = 180;

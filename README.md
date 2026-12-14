@@ -6,6 +6,8 @@ This is a working **first software milestone**, not a claim that the ESP32 voice
 
 ## What works in this version
 
+**New in 2.3.3:** the assistant can now send Telegram messages (to you at once, to teammates after your yes). See `docs/TELEGRAM.md`.
+
 **New in 2.3.2:** new app icon, moon in the weather card at night, and the Male voice now sounds male.
 
 **New in 2.3.1:** WhatsApp has been removed completely. Telegram stays.

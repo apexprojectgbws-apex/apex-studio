@@ -43,6 +43,8 @@ services:
         sync: false          # Telegram bot token from @BotFather, see docs/TELEGRAM.md
       - key: TELEGRAM_ALLOWED
         sync: false          # your numeric Telegram ID(s), comma separated
+      - key: TELEGRAM_CONTACTS
+        sync: false          # optional names for those IDs, e.g. Amit=987654321;Krish=555666777
       - key: APEX_ACCESS_USER
         value: apex
       - key: GROQ_MODEL

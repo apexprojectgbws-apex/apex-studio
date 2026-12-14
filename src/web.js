@@ -1020,6 +1020,23 @@ const wmoFromSymbol = (symbol) => {
     lightsleet: 66, sleet: 67, heavysleet: 67, lightsleetshowers: 66, sleetshowers: 67, heavysleetshowers: 67, lightsnow: 71, snow: 73, heavysnow: 75, lightsnowshowers: 85, snowshowers: 85, heavysnowshowers: 86 };
   return table[base] ?? 3;
 };
+/** True when the sun is above the horizon at a place (NOAA sun-position formulas). Used so the weather card can show a moon at night. */
+export function isDaytime(latitude, longitude, when = new Date()) {
+  const lat = Number(latitude), lon = Number(longitude);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || !(when instanceof Date) || Number.isNaN(when.getTime())) return true;
+  const rad = Math.PI / 180;
+  const n = when.getTime() / 86400000 + 2440587.5 - 2451545.0; // days since J2000
+  const g = (357.529 + 0.98560028 * n) % 360;
+  const q = (280.459 + 0.98564736 * n) % 360;
+  const lambda = (q + 1.915 * Math.sin(g * rad) + 0.02 * Math.sin(2 * g * rad)) * rad;
+  const eps = (23.439 - 0.00000036 * n) * rad;
+  const declination = Math.asin(Math.sin(eps) * Math.sin(lambda));
+  const rightAscensionHours = (((Math.atan2(Math.cos(eps) * Math.sin(lambda), Math.cos(lambda)) / rad) % 360) + 360) % 360 / 15;
+  const gmstHours = ((18.697374558 + 24.06570982441908 * n) % 24 + 24) % 24;
+  const hourAngle = (gmstHours + lon / 15 - rightAscensionHours) * 15 * rad;
+  const elevation = Math.asin(Math.sin(lat * rad) * Math.sin(declination) + Math.cos(lat * rad) * Math.cos(declination) * Math.cos(hourAngle)) / rad;
+  return elevation > -0.833;
+}
 const localDate = (isoTime, timezone) => {
   if (typeof timezone === 'number') return new Date(new Date(isoTime).getTime() + timezone * 3600000).toISOString().slice(0, 10);
   try { return new Intl.DateTimeFormat('en-CA', { timeZone: timezone || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(isoTime)); }
@@ -1143,13 +1160,17 @@ export async function getWeather({ location } = {}) {
   const current = data.current;
   const daily = data.daily && typeof data.daily === 'object' ? data.daily : {};
   const days = Array.isArray(daily.time) ? daily.time : [];
+  const daytime = isDaytime(place.latitude, place.longitude, new Date());
+  const rawCondition = current.condition_text || describeWeather(current.weather_code);
+  // At night "Clear sky" and "Sunny" would be wrong words.
+  const condition = daytime ? rawCondition : rawCondition.replace(/^clear sky$/i, 'Clear night').replace(/^(?:sunny|clear)$/i, 'Clear night');
   return {
     location: place.label,
     ...(place.approximate ? { location_source: place.source } : {}),
     timezone: data.timezone || place.timezone,
     local_time: current.time,
     current: {
-      condition: current.condition_text || describeWeather(current.weather_code),
+      condition, is_day: daytime,
       temperature_c: round(current.temperature_2m, 1), feels_like_c: round(current.apparent_temperature, 1),
       humidity_percent: round(current.relative_humidity_2m), wind_kmh: round(current.wind_speed_10m), precipitation_mm: round(current.precipitation, 1),
     },

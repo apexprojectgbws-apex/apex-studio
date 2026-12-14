@@ -6,6 +6,10 @@ This is a working **first software milestone**, not a claim that the ESP32 voice
 
 ## What works in this version
 
+**New in 2.3.2:** new app icon, moon in the weather card at night, and the Male voice now sounds male.
+
+**New in 2.3.1:** WhatsApp has been removed completely. Telegram stays.
+
 **New in 2.0.0:** APEX now has its own voice-device system, with no outside voice service. The ESP32 device connects straight to this server: it listens, answers aloud (with the same AI and tools as the Assistant, including web search), plays music from YouTube and has its own Wi-Fi setup page. New **Voice device** page and new firmware (`APEX_Voice_Firmware`). Also: in Settings, the assistant voice defaults to *Google US English (en-US)* in Chrome. Setup: `docs/DEVICE.md`; details: `CHANGELOG-2.0.0.md`.
 
 
@@ -14,7 +18,7 @@ This is a working **first software milestone**, not a claim that the ESP32 voice
 
 **New in 1.10.0:** chat with APEX on **Telegram** (free, no business account): type or send **voice notes**, and due **reminders are pushed to your phone**. Owner-only. Setup: `docs/TELEGRAM.md`.
 
-**New in 1.9.5:** chat with APEX on **WhatsApp** (free Meta test number). Only the numbers you allow get answers; emails still need your yes. Setup: `docs/WHATSAPP.md`.
+**1.9.5 (removed in 2.3.1):** WhatsApp support was removed. Use Telegram instead (`docs/TELEGRAM.md`).
 
 **New in 1.9.4:** email fixes. APEX itself sends a draft when you say yes (no AI involved), and an old or rejected draft can never be sent: any reply other than a clear yes or no throws the draft away. "Send a message to Krish…" now finds the email tools without the word email.
 

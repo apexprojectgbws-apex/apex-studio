@@ -1,14 +1,13 @@
-import { api } from './api.js?v=2300';
-import { initExtras } from './extras.js?v=2300';
-import { initVoicelink } from './voicelink.js?v=2300';
+import { api } from './api.js?v=2302';
+import { initExtras } from './extras.js?v=2302';
+import { initVoicelink } from './voicelink.js?v=2302';
 import { initGmail } from './gmail.js?v=194';
-import { initWhatsapp } from './whatsapp.js?v=1110';
 import { initTelegram } from './telegram.js?v=1110';
-import { initPlace } from './place.js?v=2300';
+import { initPlace } from './place.js?v=2302';
 import { initDoctor } from './doctor.js?v=1120';
 import { initLive } from './live.js?v=186';
-import { pickBrowserVoice, tuneUtterance, warmVoices, allowBrowserVoice, listVoices, describeVoice, getSavedVoiceName, saveVoiceName } from './voicepick.js?v=2300';
-const PAGE_VERSION = '2.3.0'; // must match package.json; used to spot old/new files mixed together
+import { pickBrowserVoice, tuneUtterance, warmVoices, allowBrowserVoice, listVoices, describeVoice, getSavedVoiceName, saveVoiceName } from './voicepick.js?v=2302';
+const PAGE_VERSION = '2.3.2'; // must match package.json; used to spot old/new files mixed together
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -408,7 +407,7 @@ function renderReminders() {
   const reminders = state().reminders.filter((item) => item.status !== 'complete').sort((a, b) => new Date(a.dueAt) - new Date(b.dueAt));
   const completed = state().reminders.filter((item) => item.status === 'complete');
   const body = `<section class="panel"><div class="panel-head"><div><h2 class="panel-title">Create a reminder</h2><span class="panel-meta">LOCAL TIME / YOUR BROWSER</span></div></div><div class="reminder-form-panel"><form id="reminderForm" data-form="reminder"><div class="field"><label for="reminderTitle">What should APEX remind you about?</label><input id="reminderTitle" name="title" maxlength="160" placeholder="e.g. Test the speaker amplifier" required /></div><div class="field"><label for="reminderDueAt">Date and time</label><input id="reminderDueAt" name="dueAt" type="datetime-local" min="${dateForInput(new Date(Date.now() + 60000))}" value="${dateForInput(new Date(Date.now() + 60 * 60 * 1000))}" required /></div><div class="field"><label for="reminderNotes">Extra detail <span class="muted">(optional)</span></label><textarea id="reminderNotes" name="notes" maxlength="1000" placeholder="A short note to help future-you."></textarea></div><button class="button primary full-width" type="submit"><span class="button-icon">${svgIcon('plus', 15)}</span> Save reminder</button></form><div class="divider"></div><div class="notice"><span>${svgIcon('reminders', 16)}</span><div><strong>How alerts work</strong><br>APEX checks due reminders while its server is running. Keep this app open to see the in-app alert. It does not send phone notifications when the browser is closed.</div></div></div></section>`;
-  return `${pageHead('reminders', `<button class="button" data-action="enable-notifications">Enable browser alerts ${svgIcon('upright', 13)}</button>`)}<div class="reminders-grid"><section><div class="section-toolbar"><div><span class="eyebrow">SCHEDULE</span><div class="panel-title">Upcoming reminders <span class="panel-meta">/ ${String(reminders.length).padStart(2, '0')}</span></div></div><span class="panel-meta">SORTED BY TIME</span></div><div class="reminder-list">${reminders.length ? reminders.map(renderReminderCard).join('') : `<div class="reminder-empty">${emptyState(svgIcon('reminders', 22), 'No reminders yet', 'Schedule something you want to remember. You can also ask APEX: “Remind me to test audio in 10 minutes.”')}</div>`}</div>${completed.length ? `<section class="panel" style="margin-top:16px"><div class="panel-head"><h2 class="panel-title">Completed</h2><span class="panel-meta">${completed.length} DONE</span></div><div class="panel-body">${completed.slice(0, 4).map((item) => `<div class="task-preview"><span class="status-pill">DONE</span><div><div class="task-preview-title is-done">${escapeHtml(item.title)}</div><div class="task-preview-description">${escapeHtml(formatDate(item.dueAt))}</div></div><button class="row-icon-button" data-action="delete-reminder" data-id="${item.id}" aria-label="Delete reminder">${svgIcon('x', 14)}</button></div>`).join('')}</div></section>` : ''}</section><aside>${body}</aside></div>`;
+  return `${pageHead('reminders', `<button class="button" data-action="enable-notifications">Enable browser alerts ${svgIcon('upright', 13)}</button>`)}<div class="reminders-grid"><section><div class="section-toolbar"><div><span class="eyebrow">SCHEDULE</span><div class="panel-title">Upcoming reminders <span class="panel-meta">/ ${String(reminders.length).padStart(2, '0')}</span></div></div><span class="panel-meta">SORTED BY TIME</span></div><div class="reminder-list">${reminders.length ? reminders.map(renderReminderCard).join('') : `<div class="reminder-empty">${emptyState(svgIcon('reminders', 22), 'No reminders yet', 'Schedule something you want to remember. You can also ask APEX: “Remind me to test audio in 10 minutes.”')}</div>`}</div>${completed.length ? `<section class="panel" style="margin-top:16px"><div class="panel-head"><h2 class="panel-title">Completed</h2><span class="panel-meta">${completed.length} DONE</span></div><div class="panel-body">${completed.slice(0, 4).map((item) => `<div class="task-preview reminder-done-row"><span class="status-pill">DONE</span><div><div class="task-preview-title is-done">${escapeHtml(item.title)}</div><div class="task-preview-description">${escapeHtml(formatDate(item.dueAt))}</div></div><button class="row-icon-button" data-action="delete-reminder" data-id="${item.id}" aria-label="Delete reminder">${svgIcon('x', 14)}</button></div>`).join('')}</div></section>` : ''}</section><aside>${body}</aside></div>`;
 }
 
 function renderNoteListItem(note) {
@@ -457,7 +456,6 @@ function renderConnections() {
   ${extras.musicCardHtml ?? extras.spotifyCardHtml ?? ''}
   ${gmail.cardHtml}
   ${telegram.cardHtml}
-  ${whatsapp.cardHtml}
   <article class="connection-card"><div class="connection-top"><div class="connection-icon">${svgIcon('database', 21)}</div><span class="connection-state connected">LOCAL ONLY</span></div><h3>Workspace data</h3><p>Tasks, reminders, notes, settings, and opt-in memory are saved to the local JSON store on this computer. No cloud sync is used.</p><div class="connection-card-footer"><span class="connection-meta">STORE / data/state.json</span><button class="button small" data-action="export-data">Export workspace ${svgIcon('external', 13)}</button></div></article></div>
   ${doctor.panelHtml}
   <section class="panel model-settings-panel"><div class="panel-head"><div><h2 class="panel-title">AI runtime settings</h2><span class="panel-meta">EFFECTIVE AFTER SAVE</span></div><span class="panel-meta">GROQ CHAT API</span></div><form id="modelForm" data-form="model"><div class="model-settings-content"><div><div class="field"><label for="modelSelect">Model ID</label><select id="modelSelect" name="model"><option value="openai/gpt-oss-120b" ${model === 'openai/gpt-oss-120b' ? 'selected' : ''}>GPT-OSS 120B — recommended</option><option value="openai/gpt-oss-20b" ${model === 'openai/gpt-oss-20b' ? 'selected' : ''}>GPT-OSS 20B — smaller</option><option value="qwen/qwen3.8-27b" ${model === 'qwen/qwen3.8-27b' ? 'selected' : ''}>Qwen 3.8 27B — alternative</option></select></div><div class="field"><label for="modelReasoning">Reasoning effort</label><select id="modelReasoning" name="reasoningEffort"><option value="low" ${(settings.reasoningEffort || 'low') === 'low' ? 'selected' : ''}>Low — faster replies</option><option value="medium" ${settings.reasoningEffort === 'medium' ? 'selected' : ''}>Medium — balanced</option><option value="high" ${settings.reasoningEffort === 'high' ? 'selected' : ''}>High — deeper reasoning</option></select></div><button class="button primary" type="submit">Save runtime settings ${svgIcon('check', 14)}</button><p class="settings-footnote">Model availability depends on your Groq account. These settings apply on the next assistant turn.</p></div><div><div class="eyebrow">CONNECT THE API</div><div class="api-key-steps"><div class="api-key-step"><div><strong>Create a private backend file</strong><span>Copy <code>.env.example</code> to a new file named <code>.env</code> inside the project folder.</span></div></div><div class="api-key-step"><div><strong>Add your Groq key</strong><span>Set <code>GROQ_API_KEY=your_key</code>. Keep it out of browser code and firmware.</span></div></div><div class="api-key-step"><div><strong>Restart and test</strong><span>Restart APEX Studio, return here, and select “Test connection”. APEX will not store the key in workspace data.</span></div></div><button class="button small" type="button" data-action="show-api-setup">Open setup guide ${svgIcon('external', 13)}</button></div></div></div></form></section>`;
@@ -595,8 +593,10 @@ function voiceCardHtml() {
     const defaultName = !saved && base === 'en' && info.voice && /^google us english$/i.test(info.voice.name) ? info.voice.name : '';
     const options = [`<option value="" ${saved || defaultName ? '' : 'selected'}>Automatic (best ${gender} match)</option>`]
       .concat(voices.map((voice) => `<option value="${escapeHtml(voice.name)}" ${saved === voice.name || defaultName === voice.name ? 'selected' : ''}>${escapeHtml(voice.name)} (${escapeHtml(String(voice.lang || '').replace('_', '-'))})</option>`)).join('');
-    const status = info.chosen ? `Using your pick: ${info.voice.name}.`
-      : defaultName ? `Default in Chrome: ${info.voice.name}. Pick another voice here any time.`
+    const lowered = `${wantMale ? 'lowers' : 'raises'} its pitch to sound ${gender}`;
+    const status = info.chosen ? (info.knownGender ? `Using your pick: ${info.voice.name}, a ${gender} voice.` : `Using your pick: ${info.voice.name}. Its name does not say ${gender}, so APEX ${lowered}.`)
+      : defaultName && info.knownGender ? `Default in Chrome: ${info.voice.name}. Pick another voice here any time.`
+      : defaultName ? `Using ${info.voice.name}; APEX ${lowered}. Pick another voice here any time.`
       : info.knownGender ? `Using ${info.voice.name}, a ${gender} voice.`
         : `No ${gender} voice was found on this device, so APEX uses ${info.voice.name} with a ${wantMale ? 'lower' : 'higher'} pitch. Some phone voices ignore pitch: pick another voice from the list, or install a ${gender} voice in the device speech settings.`;
     return `<div class="field"><label for="voicePick-${base}">${label}</label><select id="voicePick-${base}" data-action="pick-voice" data-lang="${base}">${options}</select><p class="voice-hint">${escapeHtml(status)}</p></div>`;
@@ -656,7 +656,6 @@ function renderCurrentPage() {
     gmail.mountSlots();
     telegram.mountSlots();
     doctor.mountSlots();
-    whatsapp.mountSlots();
     if (ui.page === 'settings') void loadInstallDevices();
   }
   $('#breadcrumbCurrent').textContent = pages[ui.page]?.title || 'Overview';
@@ -1599,7 +1598,6 @@ const extras = initExtras({ ui, MAIN, api, escapeHtml, svgIcon, notifyToast, ask
 const place = initPlace({ ui, MAIN, api, escapeHtml, notifyToast, svgIcon });
 const voicelink = initVoicelink({ ui, MAIN, api, escapeHtml, notifyToast, askConfirm, formatRelative, pageHead });
 const gmail = initGmail({ MAIN, api, escapeHtml, notifyToast, askConfirm, formatRelative });
-const whatsapp = initWhatsapp({ MAIN, api, escapeHtml, notifyToast, formatRelative });
 const telegram = initTelegram({ MAIN, api, escapeHtml, notifyToast, formatRelative });
 const doctor = initDoctor({ MAIN, api, escapeHtml });
 

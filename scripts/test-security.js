@@ -40,7 +40,7 @@ await test('the right password signs in and the token opens protected routes', a
 });
 
 await test('protected routes refuse visitors without a token', async () => {
-  for (const p of ['/api/doctor', '/api/telegram/status', '/api/whatsapp/status', '/api/gmail/status', '/api/tasks']) assert.equal((await fetch(`${base}${p}`)).status, 401, p);
+  for (const p of ['/api/doctor', '/api/telegram/status', '/api/gmail/status', '/api/tasks']) assert.equal((await fetch(`${base}${p}`)).status, 401, p);
 });
 
 await test('8 wrong passwords are answered 401, then the address is locked out', async () => {

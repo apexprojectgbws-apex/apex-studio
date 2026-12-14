@@ -18,7 +18,6 @@ import { notifyLibrary, handleDeviceApi, handleDeviceUpgrade, isDeviceUpgrade, s
 import { speechStatus } from './src/speech.js';
 import { musicStatus, ensureYtdlp } from './src/music.js';
 import { handleGmailApi, handleGmailCallback } from './src/gmail.js';
-import { handleWhatsappApi, handleWhatsappWebhook } from './src/whatsapp.js';
 import { handleTelegramApi, handleTelegramWebhook, startTelegram, pushReminders } from './src/telegram.js';
 
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -424,7 +423,6 @@ async function handleApi(request, response, url) {
 
   if (method === 'GET' && pathname === '/api/doctor') return sendJson(response, 200, runDoctor(request));
   if (await handleGmailApi(request, response, url, extraHelpers)) return;
-  if (await handleWhatsappApi(request, response, url, extraHelpers)) return;
   if (await handleTelegramApi(request, response, url, extraHelpers)) return;
   if (await handleLibraryApi(request, response, url, extraHelpers)) { if ((request.method || 'GET') !== 'GET') notifyLibrary(); return; }
   if (await handleDeviceApi(request, response, url, extraHelpers)) return;
@@ -594,12 +592,6 @@ const server = http.createServer(async (request, response) => {
     // `state` value that APEX created when the signed-in user pressed Connect is what proves the request is genuine.
     if (url.pathname === '/api/gmail/callback' && request.method === 'GET') {
       await handleGmailCallback(request, response, url);
-      return;
-    }
-    // Meta calls this to verify the webhook (GET) and to deliver WhatsApp messages (POST). It has no APEX token; the verify word and
-    // Meta's signature protect it.
-    if (url.pathname === '/api/whatsapp/webhook') {
-      await handleWhatsappWebhook(request, response, url);
       return;
     }
     // Telegram calls this with a secret header (set up by APEX itself); no APEX sign-in token is involved.

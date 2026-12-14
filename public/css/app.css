@@ -7588,3 +7588,7 @@ html[data-theme="dark"] .link-button:hover, html[data-theme="dark"] .text-action
 .reminder-empty { background: transparent; border-color: var(--line-strong); color: var(--muted); }
 html[data-theme="dark"] .reminder-empty { background: transparent; border-color: rgba(255,255,255,.18); }
 html[data-theme="dark"] .reminder-empty .empty-state p, html[data-theme="dark"] .reminder-empty p { color: var(--muted); }
+
+/* v2.3 completed reminders: the DONE pill is wider than the 18px icon column, so give it its own width */
+.task-preview.reminder-done-row { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 14px; }
+.reminder-done-row .status-pill { white-space: nowrap; }

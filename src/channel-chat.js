@@ -1,4 +1,4 @@
-// Shared by the phone channels (WhatsApp, Telegram): one short conversation memory per person, a flood limit, and the call
+// Shared by the phone channel (Telegram): one short conversation memory per person, a flood limit, and the call
 // into the same assistant that answers in the web chat. Everything here is in memory only; nothing is written to disk.
 import { chat } from './assistant.js';
 import { getState } from './store.js';

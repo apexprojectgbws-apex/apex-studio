@@ -16,7 +16,7 @@ process.env.TELEGRAM_BOT_TOKEN = '123456:TEST-token';
 process.env.TELEGRAM_ALLOWED = '111222333';
 process.env.APEX_TELEGRAM_API_BASE = 'https://tg.test';
 process.env.APEX_PUBLIC_URL = 'https://apex.example.com';
-for (const key of ['TELEGRAM_WEBHOOK_SECRET', 'WHATSAPP_TOKEN', 'GMAIL_REFRESH_TOKEN', 'PORT', 'GEMINI_API_KEY', 'CEREBRAS_API_KEY', 'OPENROUTER_API_KEY', 'FALLBACK_API_KEY']) delete process.env[key];
+for (const key of ['TELEGRAM_WEBHOOK_SECRET', 'GMAIL_REFRESH_TOKEN', 'PORT', 'GEMINI_API_KEY', 'CEREBRAS_API_KEY', 'OPENROUTER_API_KEY', 'FALLBACK_API_KEY']) delete process.env[key];
 
 const calls = [];
 let handler = () => new Response('{}', { status: 404 });

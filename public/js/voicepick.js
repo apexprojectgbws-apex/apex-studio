@@ -49,7 +49,7 @@ export function listVoices(synth, base, wantMale) {
   return allVoices(synth)
     .filter((voice) => String(voice.lang || '').replace('_', '-').toLowerCase().startsWith(base))
     .map((voice) => ({ voice, score: scoreVoice(voice, lang, wantMale) }))
-    .sort((a, b) => (base === 'en' ? Number(isDefaultEnglish(b.voice)) - Number(isDefaultEnglish(a.voice)) : 0) || b.score - a.score || String(a.voice.name).localeCompare(String(b.voice.name)))
+    .sort((a, b) => (base === 'en' && !wantMale ? Number(isDefaultEnglish(b.voice)) - Number(isDefaultEnglish(a.voice)) : 0) || b.score - a.score || String(a.voice.name).localeCompare(String(b.voice.name)))
     .map((item) => item.voice);
 }
 
@@ -62,16 +62,21 @@ export function pickBrowserVoice(synth, lang, wantMale) {
   const saved = getSavedVoiceName(wantMale ? 'male' : 'female', base);
   if (saved) {
     const own = pool.find((voice) => voice.name === saved);
-    if (own) return { voice: own, knownGender: true, chosen: true };
+    if (own) return { voice: own, knownGender: wantMale ? isMaleName(own.name) : isFemaleName(own.name), chosen: true };
   }
-  if (base === 'en') {
+  if (base === 'en' && !wantMale) {
     const google = pool.find(isDefaultEnglish);
-    if (google) return { voice: google, knownGender: !wantMale, chosen: false };
+    if (google) return { voice: google, knownGender: true, chosen: false };
   }
   const ranked = pool.map((voice) => ({ voice, score: scoreVoice(voice, lang, wantMale) })).sort((a, b) => b.score - a.score);
-  const best = ranked[0];
-  const name = String(best.voice.name || '');
-  const knownGender = wantMale ? isMaleName(name) : isFemaleName(name);
+  let best = ranked[0];
+  let name = String(best.voice.name || '');
+  let knownGender = wantMale ? isMaleName(name) : isFemaleName(name);
+  if (!knownGender && wantMale && base === 'en') {
+    // No voice says "male": keep Chrome's default English voice (Google US English) and lower its pitch.
+    const google = pool.find(isDefaultEnglish);
+    if (google) { best = { voice: google }; name = String(google.name || ''); }
+  }
   return { voice: best.voice, knownGender, chosen: false };
 }
 
@@ -79,7 +84,7 @@ export function pickBrowserVoice(synth, lang, wantMale) {
 // device, a lower pitch is the closest thing to a male voice (some phone voices ignore pitch, so Settings lets you pick one by hand).
 export function tuneUtterance(utterance, { hindi, wantMale, knownGender }) {
   utterance.rate = hindi ? 0.95 : 0.98;
-  if (wantMale) utterance.pitch = knownGender ? 0.95 : 0.7;
+  if (wantMale) { utterance.pitch = knownGender ? 0.95 : 0.55; if (!knownGender) utterance.rate = hindi ? 0.9 : 0.93; }
   else utterance.pitch = knownGender ? 1 : 1.15;
 }
 

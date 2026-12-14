@@ -10,7 +10,7 @@ const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'apex-toolkit-test-'));
 process.env.APEX_DATA_DIR = tmpDir;
 process.env.GROQ_API_KEY = 'test-key-not-real';
 process.env.APEX_DEMO_MODE = 'false';
-for (const key of ['PORT', 'RENDER_EXTERNAL_URL', 'APEX_PUBLIC_URL', 'APEX_ACCESS_PASSWORD', 'TELEGRAM_BOT_TOKEN', 'WHATSAPP_TOKEN', 'GMAIL_CLIENT_ID', 'GMAIL_REFRESH_TOKEN']) delete process.env[key];
+for (const key of ['PORT', 'RENDER_EXTERNAL_URL', 'APEX_PUBLIC_URL', 'APEX_ACCESS_PASSWORD', 'TELEGRAM_BOT_TOKEN', 'GMAIL_CLIENT_ID', 'GMAIL_REFRESH_TOKEN']) delete process.env[key];
 
 const math = await import('../src/mathtools.js');
 const { createThrottle } = await import('../src/throttle.js');
@@ -160,7 +160,7 @@ await test('system check: local run is calm and never leaks secrets', () => {
   const r = runDoctor({ headers: { host: 'localhost:4173' } });
   assert.ok(Array.isArray(r.checks) && r.checks.length >= 8);
   const ids = r.checks.map((c) => c.id);
-  for (const id of ['ai', 'password', 'storage', 'voice', 'gmail', 'telegram', 'whatsapp', 'device']) assert.ok(ids.includes(id), id);
+  for (const id of ['ai', 'password', 'storage', 'voice', 'gmail', 'telegram', 'device']) assert.ok(ids.includes(id), id);
   assert.equal(r.checks.find((c) => c.id === 'ai').status, 'ok');
   assert.equal(r.checks.find((c) => c.id === 'password').status, 'info');
   assert.equal(r.checks.find((c) => c.id === 'storage').status, 'ok');

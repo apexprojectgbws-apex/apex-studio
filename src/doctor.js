@@ -5,7 +5,6 @@ import { readState } from './store.js';
 import { ttsStatus } from './tts.js';
 import { gmailStatus } from './gmail.js';
 import { telegramStatus } from './telegram.js';
-import { whatsappStatus } from './whatsapp.js';
 import { deviceStatus } from './device.js';
 
 const check = (id, status, label, detail, fix = '') => ({ id, status, label, detail, fix });
@@ -49,11 +48,6 @@ export function runDoctor(request) {
     : !tg.allowedCount ? check('telegram', 'warn', 'Telegram', 'Bot token found, but nobody is allowed to talk to it.', 'Message your bot to get your ID, then set TELEGRAM_ALLOWED.')
       : !tg.webhookUrl ? check('telegram', 'warn', 'Telegram', 'Bot token found but not connected yet.', 'Connections → Telegram → Connect.')
         : check('telegram', 'ok', 'Telegram', `Connected${tg.botUsername ? ` as @${tg.botUsername}` : ''}; ${tg.allowedCount} person${tg.allowedCount > 1 ? 's' : ''} allowed.`));
-
-  const wa = whatsappStatus();
-  checks.push(!wa.configured ? check('whatsapp', 'info', 'WhatsApp', 'Not set up (optional).', 'See docs/WHATSAPP.md.')
-    : !wa.webhookReady || !wa.allowedCount ? check('whatsapp', 'warn', 'WhatsApp', 'Token found, but the verify word or the allowed numbers are missing.', 'Set WHATSAPP_VERIFY_TOKEN and WHATSAPP_ALLOWED.')
-      : wa.lastError ? check('whatsapp', 'warn', 'WhatsApp', wa.lastError) : check('whatsapp', 'ok', 'WhatsApp', 'Set up.'));
 
   const dv = deviceStatus(request);
   checks.push(dv.onlineCount ? check('device', 'ok', 'Voice device (ESP32)', `${dv.onlineCount} device${dv.onlineCount > 1 ? 's' : ''} connected.`)

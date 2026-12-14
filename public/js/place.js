@@ -14,6 +14,8 @@ export function initPlace(ctx) {
   const SUN = '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6"/>';
   const CLOUD = '<path d="M7 18.5h10a4 4 0 0 0 .6-7.95A5.6 5.6 0 0 0 6.7 9.9 4.3 4.3 0 0 0 7 18.5Z"/>';
   const CLOUD_HI = '<path d="M7 15.5h10a3.6 3.6 0 0 0 .5-7.15A5.2 5.2 0 0 0 7.6 7.4 4.1 4.1 0 0 0 7 15.5Z"/>';
+  const MOON = '<path d="M20 14.2A8.2 8.2 0 1 1 9.8 4a6.6 6.6 0 0 0 10.2 10.2Z"/>';
+  const PARTLY_NIGHT = '<path d="M10.2 3.4a4.3 4.3 0 1 0 5.4 5.4 3.5 3.5 0 0 1-5.4-5.4Z"/><path d="M9 20h8.3a3.4 3.4 0 0 0 .4-6.8 4.6 4.6 0 0 0-8.7 1A3 3 0 0 0 9 20Z"/>';
   const SHAPES = {
     clear: SUN,
     partly: '<circle cx="8.5" cy="8.5" r="3"/><path d="M8.5 2.5v1.4M2.5 8.5h1.4M4.3 4.3l1 1M12.7 4.3l-1 1"/><path d="M9 20h8.3a3.4 3.4 0 0 0 .4-6.8 4.6 4.6 0 0 0-8.7 1A3 3 0 0 0 9 20Z"/>',
@@ -26,7 +28,7 @@ export function initPlace(ctx) {
     none: '<circle cx="12" cy="12" r="8"/><path d="M12 8v5M12 16v.1"/>',
   };
   const kindOf = (text) => { const t = String(text || ''); if (/thunder/i.test(t)) return 'thunder'; if (/snow/i.test(t)) return 'snow'; if (/drizzle/i.test(t)) return 'drizzle'; if (/rain|shower/i.test(t)) return 'rain'; if (/fog/i.test(t)) return 'fog'; if (/overcast/i.test(t)) return 'cloud'; if (/partly|mainly/i.test(t)) return 'partly'; if (/clear|sunny/i.test(t)) return 'clear'; return 'none'; };
-  const iconFor = (text, size = 30) => `<svg class="wx-icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${SHAPES[kindOf(text)]}</svg>`;
+  const iconFor = (text, size = 30, night = false) => { const kind = kindOf(text); const shape = night && kind === 'clear' ? MOON : night && kind === 'partly' ? PARTLY_NIGHT : SHAPES[kind]; return `<svg class="wx-icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${shape}</svg>`; };
   const dayName = (iso, i) => (i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : new Date(`${iso}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short' }));
 
   function weatherBody() {
@@ -36,7 +38,7 @@ export function initPlace(ctx) {
       return `<div class="place-empty"><p>${esc(p.error || 'Share your location to see the weather where you are.')}</p><div class="button-row"><button class="button primary small" data-place="share">Use my location</button><button class="button small" data-place="refresh">Try again</button></div></div>`;
     }
     const c = w.current;
-    return `<div class="place-now"><div class="place-icon" aria-hidden="true">${iconFor(c.condition, 44)}</div><div><div class="place-temp">${esc(String(c.temperature_c))}°C</div><div class="place-cond">${esc(c.condition)}</div></div></div>
+    return `<div class="place-now"><div class="place-icon" aria-hidden="true">${iconFor(c.condition, 44, c.is_day === false)}</div><div><div class="place-temp">${esc(String(c.temperature_c))}°C</div><div class="place-cond">${esc(c.condition)}</div></div></div>
     <div class="place-facts"><span>Feels ${esc(String(c.feels_like_c))}°C</span><span>Humidity ${esc(String(c.humidity_percent))}%</span><span>Wind ${esc(String(c.wind_kmh))} km/h</span></div>
     <div class="place-days">${(w.forecast || []).map((d, i) => `<div class="place-day"><strong>${esc(dayName(d.date, i))}</strong><span aria-hidden="true">${iconFor(d.condition, 22)}</span><small>${esc(String(d.min_c ?? '?'))}–${esc(String(d.max_c ?? '?'))}°C</small>${d.rain_chance_percent !== null && d.rain_chance_percent !== undefined ? `<small>Rain ${esc(String(d.rain_chance_percent))}%</small>` : ''}</div>`).join('')}</div>`;
   }

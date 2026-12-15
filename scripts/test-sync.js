@@ -89,6 +89,7 @@ await test('burst of writes is coalesced but never lost', async () => {
   const { body } = await call(tokenB, 'GET', '/api/state'); assert.equal(body.tasks.filter((x) => x.title.startsWith('burst')).length, 12); stream.close();
 });
 await test('an idle server stays quiet (timers do not wake every open page)', async () => {
+  await new Promise((r) => setTimeout(r, 500)); // let the previous test's last notification land first
   const stream = openStream(tokenB); await stream.ready; await waitFor(() => stream.events.includes('hello'));
   await new Promise((r) => setTimeout(r, 5200)); // longer than two checks for due reminders
   assert.equal(stream.events.filter((e) => e === 'change').length, 0); stream.close();

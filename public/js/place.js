@@ -35,7 +35,7 @@ export function initPlace(ctx) {
     const w = p.weather;
     if (p.loading && !w) return '<div class="empty-inline">Checking the weather…</div>';
     if (!w) {
-      return `<div class="place-empty"><p>${esc(p.error || 'Share your location to see the weather where you are.')}</p><div class="button-row"><button class="button primary small" data-place="share">Use my location</button><button class="button small" data-place="refresh">Try again</button></div></div>`;
+      return `<div class="place-empty"><p>${esc(p.error || 'Share your location to see the weather where you are.')}</p><div class="button-row"><button class="button primary small" data-place="share">Use my location</button><button class="button small" data-place="refresh">Try again</button></div><form class="place-city" data-place-city><input type="text" name="city" placeholder="Or type your city, e.g. Gaya, Bihar" maxlength="100" autocomplete="off" /><button class="button small" type="submit">Set city</button></form></div>`;
     }
     const c = w.current;
     return `<div class="place-now"><div class="place-icon" aria-hidden="true">${iconFor(c.condition, 44, c.is_day === false)}</div><div><div class="place-temp">${esc(String(c.temperature_c))}°C</div><div class="place-cond">${esc(c.condition)}</div></div></div>
@@ -74,12 +74,17 @@ export function initPlace(ctx) {
     p.loading = false; p.loaded = true; p.at = Date.now(); paint();
   }
   function readPosition() {
-    return new Promise((resolve, reject) => {
-      if (!('geolocation' in navigator)) return reject(new Error('This browser cannot share a location.'));
-      if (!window.isSecureContext) return reject(new Error('Location only works on a secure (https) page.'));
-      navigator.geolocation.getCurrentPosition(resolve, (error) => {
-        reject(new Error(error.code === 1 ? 'Location permission was blocked. Allow it from the lock icon in the address bar, then try again.' : error.code === 3 ? 'Finding your location took too long. Try again.' : 'Your position could not be found.'));
-      }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 10 * 60 * 1000 });
+    const once = (options) => new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, options));
+    if (!('geolocation' in navigator)) return Promise.reject(new Error('This browser cannot share a location. Type your city below instead.'));
+    if (!window.isSecureContext) return Promise.reject(new Error('Location only works on a secure (https) page.'));
+    const explain = (error) => new Error(error.code === 1
+      ? 'Location permission is blocked. Click the lock icon in the address bar, clear the blocked location permission, then press the button again. Or type your city below.'
+      : error.code === 3 ? 'Finding your location took too long. Try again, or type your city below.'
+      : 'Your browser could not find your position (Firefox sometimes cannot reach its location service). Type your city below instead.');
+    // Firefox often answers "position unavailable" or "timeout" the first time; one more try with a longer wait and GPS-quality mode helps.
+    return once({ enableHighAccuracy: false, timeout: 12000, maximumAge: 10 * 60 * 1000 }).catch((first) => {
+      if (first.code === 1) throw explain(first);
+      return once({ enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }).catch((second) => { throw explain(second); });
     });
   }
   async function share({ quiet = false } = {}) {
@@ -93,7 +98,7 @@ export function initPlace(ctx) {
       setPref('on');
       if (!quiet) notifyToast(`Location saved: ${out.location.label}`);
       p.loaded = false; await loadWeather({ force: true });
-    } catch (error) { if (!quiet) notifyToast(error.message, 'error', 6500); }
+    } catch (error) { if (!quiet) { p.error = error.message; p.weather = null; notifyToast(error.message, 'error', 8000); } }
     finally { p.busy = false; paint(); }
   }
   async function stop() {

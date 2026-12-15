@@ -6,6 +6,7 @@ This is a working **first software milestone**, not a claim that the ESP32 voice
 
 ## What works in this version
 
+**New in 2.3.7:** weather card works when Firefox cannot find your position (type your city). See `CHANGELOG-2.3.7.md`.
 **New in 2.3.6:** more bug-hunt fixes (bad addresses no longer crash requests, safer chat input, steadier connections). See `CHANGELOG-2.3.6.md`.
 **New in 2.3.5:** bug-hunt fixes (Connections voice-device status, quieter server, on-time due reminders). See `CHANGELOG-2.3.5.md`.
 

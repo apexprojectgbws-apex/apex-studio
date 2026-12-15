@@ -3,7 +3,7 @@
 1.7.4: MCP server and device agent.
 - New `/mcp` endpoint (MCP over HTTP) and `scripts/mcp-stdio.js` (for Claude Desktop and other apps that start a program). They expose the assistant's tools: tasks, reminders, notes, memories, weather, places, web search, time, calculator, and devices. Guide: docs/MCP.md.
 - Safe by default: POST only, other websites are refused, and without APEX_MCP_TOKEN only programs on the same computer can use it.
-- New assistant tools `list_devices` and `send_device_command`: the assistant (and any MCP app) can see connected devices and queue a command for a XiaoZhi device that has its own token. The existing command queue and device polling are unchanged.
+- New assistant tools `list_devices` and `send_device_command`: the assistant (and any MCP app) can see connected devices and queue a command for a old-voice-server device that has its own token. The existing command queue and device polling are unchanged.
 - `npm run test:mcp` (23 checks) and `/api/health` now reports the MCP endpoint.
 
 1.7.3: play music by voice.

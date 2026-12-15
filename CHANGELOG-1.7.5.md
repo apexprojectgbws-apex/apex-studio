@@ -7,7 +7,7 @@
 - Old replies such as "I can't play music" or "exhibition assistant" are dropped from the history sent to the model so it does not repeat them.
 
 ## Conversations tab
-- Removed the "Send a command to XiaoZhi" card. (The backend route and the `send_device_command` tool are unchanged.)
+- Removed the "Send a command to old-voice-server" card. (The backend route and the `send_device_command` tool are unchanged.)
 
 ## Web search
 - Wikipedia is searched alongside the web for "who/what is ..." questions and plain names.
@@ -24,4 +24,4 @@
 - Speech-to-text loops ("hello hello hello ..." six or more times) are collapsed.
 - `play_music` is hidden from MCP clients because it only works in the web page.
 
-Tests: `npm run test:web` (46), `npm run test:mcp` (23), `npm run test:voicecmd`, `npm run test:xiaozhi`.
+Tests: `npm run test:web` (46), `npm run test:mcp` (23), `npm run test:voicecmd`, `npm run test:old-voice-server`.

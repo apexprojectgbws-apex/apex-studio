@@ -6,7 +6,12 @@ This is a working **first software milestone**, not a claim that the ESP32 voice
 
 ## What works in this version
 
-**New in 2.3.3:** the assistant can now send Telegram messages (to you at once, to teammates after your yes). See `docs/TELEGRAM.md`.
+**New in 2.3.6:** more bug-hunt fixes (bad addresses no longer crash requests, safer chat input, steadier connections). See `CHANGELOG-2.3.6.md`.
+**New in 2.3.5:** bug-hunt fixes (Connections voice-device status, quieter server, on-time due reminders). See `CHANGELOG-2.3.5.md`.
+
+**Earlier, 2.3.4:** the sidebar numbers are real live counts, and every change syncs to all your devices within a moment (live stream, shared chat, instant updates). See `CHANGELOG-2.3.4.md`.
+
+**Earlier, 2.3.3:** the assistant can now send Telegram messages (to you at once, to teammates after your yes). See `docs/TELEGRAM.md`.
 
 **New in 2.3.2:** new app icon, moon in the weather card at night, and the Male voice now sounds male.
 

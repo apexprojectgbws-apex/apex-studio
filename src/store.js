@@ -75,6 +75,18 @@ try { state = JSON.parse(fs.readFileSync(stateFile, 'utf8')); } catch (error) {
   state = initialState();
   fs.writeFileSync(stateFile, JSON.stringify(state, null, 2));
 }
+// Change feed: every write to the workspace bumps a revision number and tells everyone who is listening (the live-sync
+// stream in server.js), so open browsers update within a moment instead of waiting for their next check.
+let revision = 1;
+const listeners = new Set();
+let notifyTimer = null;
+export function getRevision() { return revision; }
+export function subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); }
+export function notifyChange() {
+  revision += 1;
+  if (notifyTimer) return;                       // several writes in the same instant become one message
+  notifyTimer = setTimeout(() => { notifyTimer = null; for (const listener of [...listeners]) { try { listener(revision); } catch { /* a closed connection must not stop the others */ } } }, 30);
+}
 let writeQueue = Promise.resolve();
 let mutationQueue = Promise.resolve();
 
@@ -102,6 +114,7 @@ if (!Array.isArray(state.hardware)) state.hardware = structuredClone(DEFAULT_HAR
 if (!state.demo || typeof state.demo !== 'object') state.demo = structuredClone(DEFAULT_DEMO);
 if (!state.spotify || typeof state.spotify !== 'object') state.spotify = null;
 if (!Array.isArray(state.contacts)) state.contacts = [];   // people the assistant can email by name
+if (!Array.isArray(state.chat)) state.chat = [];   // the Assistant conversation, kept here so every signed-in device shows the same one
 if (!Array.isArray(state.telegramContacts)) state.telegramContacts = []; // people the assistant can message on Telegram by name
 if (!state.gmail || typeof state.gmail !== 'object') state.gmail = null; // saved Gmail sign-in (never sent to the browser)
 if (!state.settings) state.settings = { model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b', reasoningEffort: 'low', memoryEnabled: false };
@@ -140,7 +153,10 @@ function persist() {
 // Full snapshot (without the Spotify data); safe to modify.
 export function getState() {
   const { spotify, dvKey, dvLog, gmail, library, ...rest } = state; // the voice-device key, its log and the Gmail sign-in have their own routes
-  return structuredClone(rest);
+  const copy = structuredClone(rest);
+  // Signed-in devices: the browser only needs to know they exist, never their token hashes or network details.
+  copy.devices = (copy.devices || []).filter((item) => !item.expiresAt || new Date(item.expiresAt).getTime() > Date.now()).map(({ tokenHash, userAgent, ipHint, installRequest, ...device }) => device);
+  return copy;
 }
 
 // Read-only live view (no copy). Callers must NOT modify what it returns.
@@ -148,12 +164,18 @@ export function readState() {
   return state;
 }
 
-export function updateState(mutator) {
+// `silent` is for bookkeeping nobody needs to be told about (such as "last seen"). A write that changes nothing is not saved
+// and not announced, so the timers that check for due reminders do not make every open page refresh for no reason.
+export function updateState(mutator, { silent = false } = {}) {
   const operation = mutationQueue.then(async () => {
     const draft = structuredClone(state);
     const result = await mutator(draft);
+    const changed = JSON.stringify(draft) !== JSON.stringify(state);
     state = draft;
-    await persist();
+    if (changed) {
+      if (!silent) notifyChange();
+      await persist();
+    }
     return { state: null, result };
   });
   mutationQueue = operation.catch(() => {});
@@ -164,6 +186,7 @@ export function logActivity(type, message) {
   const item = { id: randomUUID(), type, message: String(message).slice(0, 300), at: new Date().toISOString() };
   state.activity.unshift(item);
   state.activity = state.activity.slice(0, 100);
+  notifyChange();
   void persist();
   return item;
 }
@@ -175,6 +198,8 @@ export function createId() {
 export async function checkDueReminders() {
   const now = Date.now();
   const due = [];
+  // Look first; only write when something is really due.
+  if (!state.reminders.some((reminder) => reminder.status !== 'complete' && !reminder.notified && new Date(reminder.dueAt).getTime() <= now)) return due;
   await updateState((draft) => {
     for (const reminder of draft.reminders) {
       if (reminder.status !== 'complete' && !reminder.notified && new Date(reminder.dueAt).getTime() <= now) {

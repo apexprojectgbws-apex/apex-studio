@@ -11,7 +11,7 @@ import os from 'node:os';
 //                     binary: speaker audio (16-bit mono, 24 kHz), sent in real time with a small lead
 import crypto from 'node:crypto';
 import { config } from './config.js';
-import { readState, updateState, createId } from './store.js';
+import { readState, updateState, createId, notifyChange } from './store.js';
 import { acceptWebSocket } from './wsserver.js';
 import { chat } from './assistant.js';
 import { transcribeAudio } from './transcribe.js';
@@ -155,6 +155,7 @@ class Session {
     this.turn += 1;
     if (this.authed && sessions.get(this.id) === this) {
       sessions.delete(this.id);
+      notifyChange();
       const info = recent.get(this.id); if (info) info.lastSeenAt = new Date().toISOString();
       note({ kind: 'connection', device: this.id, text: `Disconnected: ${clip(reason, 100)}` });
     }
@@ -183,6 +184,7 @@ class Session {
     this.lang = /^(?:en|hi)$/.test(String(message.lang || '')) ? message.lang : '';
     this.state = 'idle'; totalConnections += 1;
     sessions.set(id, this);
+    notifyChange();
     recent.set(id, { id, name: this.name, fw: this.fw, ip, lastSeenAt: new Date().toISOString() });
     const volume = volumeNow();
     this.send({ type: 'hello_ok', protocol: PROTOCOL, session: createId().slice(0, 8), volume, micRate: MIC_RATE, outRate: OUT_RATE, maxListenMs: MAX_MIC_BYTES / (MIC_RATE * 2) * 1000, voiceReady: speechStatus().usable, wakeReady: speechStatus().usable && Boolean(config.apiKey), lib: getLibrary().length });
@@ -524,6 +526,7 @@ export function lanAddresses() {
   }
   return out.sort((a, b) => Number(a.virtual) - Number(b.virtual));
 }
+export function onlineDeviceCount() { return sessions.size; }
 export function deviceStatus(request) {
   const online = [...sessions.values()].map(describe);
   const offline = [...recent.values()].filter((item) => !sessions.has(item.id)).map((item) => ({ ...item, online: false }));

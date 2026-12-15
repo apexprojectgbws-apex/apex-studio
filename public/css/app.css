@@ -7592,3 +7592,26 @@ html[data-theme="dark"] .reminder-empty .empty-state p, html[data-theme="dark"] 
 /* v2.3 completed reminders: the DONE pill is wider than the 18px icon column, so give it its own width */
 .task-preview.reminder-done-row { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 14px; }
 .reminder-done-row .status-pill { white-space: nowrap; }
+
+/* v2.3.4: live sidebar counts. Every row uses the same small boxed number; a zero is shown quietly. */
+.nav-count[data-count] {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border: 1px solid #333;
+  border-radius: 5px;
+  margin-left: auto;
+  font: 400 10px/1 "Bitcount", monospace;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  transition: opacity .2s, color .2s, border-color .2s
+}
+.nav-count[data-count].is-zero { opacity: .45 }
+html[data-theme="light"] .nav-count[data-count] { border-color: #d9d9d2; color: #555 }
+html[data-theme="dark"] .nav-count[data-count] { border-color: #393939; color: #bbb }
+.nav-item.active .nav-count[data-count],
+html[data-theme="light"] .nav-item.active .nav-count[data-count] { color: #ddd; border-color: #444 }
+html[data-theme="dark"] .nav-item.active .nav-count[data-count] { color: #222; border-color: #ccc }

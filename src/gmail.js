@@ -432,7 +432,7 @@ export async function handleGmailApi(request, response, url, h) {
     }
     const contactMatch = pathname.match(/^\/api\/gmail\/contacts\/([^/]+)$/);
     if (method === 'DELETE' && contactMatch) {
-      const removed = await deleteContact(decodeURIComponent(contactMatch[1]));
+      const removed = await deleteContact((() => { try { return decodeURIComponent(contactMatch[1]); } catch { return ''; } })());
       if (!removed) return send(404, { error: 'That contact was not found (contacts from APEX_CONTACTS can only be changed in the settings).' });
       return send(200, { ok: true, contacts: listContacts() });
     }

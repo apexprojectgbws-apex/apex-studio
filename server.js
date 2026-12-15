@@ -2,7 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { config, ROOT } from './src/config.js';
-import { getState, readState, updateState, createId, logActivity, checkDueReminders } from './src/store.js';
+import { getState, readState, updateState, createId, logActivity, checkDueReminders, subscribe, getRevision } from './src/store.js';
 import crypto from 'node:crypto';
 import { createThrottle } from './src/throttle.js';
 import { runDoctor } from './src/doctor.js';
@@ -14,11 +14,11 @@ import { handleAuthed } from './src/extras.js';
 import { handleMcpRequest } from './src/mcp.js';
 import { diagnoseSearch, getWeather, savedLocation, reverseGeocode, findPlace } from './src/web.js';
 import { handleLibraryApi } from './src/library.js';
-import { notifyLibrary, handleDeviceApi, handleDeviceUpgrade, isDeviceUpgrade, startKeepAlive, ensureDeviceKey, deviceDoor, lanAddresses } from './src/device.js';
+import { notifyLibrary, handleDeviceApi, handleDeviceUpgrade, isDeviceUpgrade, startKeepAlive, ensureDeviceKey, deviceDoor, lanAddresses, onlineDeviceCount } from './src/device.js';
 import { speechStatus } from './src/speech.js';
 import { musicStatus, ensureYtdlp } from './src/music.js';
 import { handleGmailApi, handleGmailCallback } from './src/gmail.js';
-import { handleTelegramApi, handleTelegramWebhook, startTelegram, pushReminders } from './src/telegram.js';
+import { handleTelegramApi, handleTelegramWebhook, startTelegram, pushReminders, telegramStatus } from './src/telegram.js';
 
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const APP_VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version || '1.4.12'; } catch { return '1.4.12'; } })();
@@ -58,10 +58,21 @@ async function readBuffer(request, limit) {
   return Buffer.concat(chunks);
 }
 
-function cleanText(value, max = 5000) { return String(value ?? '').trim().slice(0, max); }
+// Control characters (except tab/newline) and lone surrogates are never meant to be typed; drop them so they cannot corrupt stored text.
+const STRAY_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+function cleanText(value, max = 5000) { return String(value ?? '').replace(STRAY_CHARS, '').trim().slice(0, max); }
 function ensureObject(value) { return value && typeof value === 'object' && !Array.isArray(value) ? value : {}; }
+// A broken %-escape in an address (for example /api/tasks/%E0%A4%A) is the caller's mistake: answer 400, not 500.
+function decodeId(value) { try { return decodeURIComponent(value); } catch { throw Object.assign(new Error('Malformed address.'), { status: 400 }); } }
 function notFound(response, message = 'This item was not found.') { sendJson(response, 404, { error: message }); }
 function badRequest(response, message) { sendJson(response, 400, { error: message }); }
+
+// Facts that are not stored in the workspace file but that the sidebar counts show.
+function liveFacts() {
+  let music = false; try { music = Boolean(musicStatus().ready); } catch { /* not ready */ }
+  let telegram = false; try { telegram = Boolean(telegramStatus().configured); } catch { /* not set up */ }
+  return { voiceOnline: onlineDeviceCount(), ai: Boolean(config.apiKey), gmail: Boolean(readState().gmail), telegram, music };
+}
 
 async function handleApi(request, response, url) {
   const method = request.method || 'GET';
@@ -137,7 +148,7 @@ async function handleApi(request, response, url) {
   const installRequestMatch = pathname.match(/^\/api\/devices\/([^/]+)\/install-request$/);
   if (installRequestMatch && (method === 'POST' || method === 'DELETE')) {
     if (!config.accessPassword) return sendJson(response, 409, { error: 'Turn on password protection to register devices before sending install requests.' });
-    const targetId = decodeURIComponent(installRequestMatch[1]);
+    const targetId = decodeId(installRequestMatch[1]);
     const sender = request.apexDeviceId;
     const senderName = (readState().devices || []).find((item) => item.id === sender)?.name || 'Another device';
     let outcome = 'missing';
@@ -165,7 +176,7 @@ async function handleApi(request, response, url) {
     return sendJson(response, 200, { ok: true });
   }
   if (method === 'DELETE' && pathname.startsWith('/api/devices/')) {
-    const id = decodeURIComponent(pathname.slice('/api/devices/'.length));
+    const id = decodeId(pathname.slice('/api/devices/'.length));
     let removed = false;
     await updateState((draft) => { const before = draft.devices || []; draft.devices = before.filter((item) => item.id !== id); removed = before.length !== draft.devices.length; });
     if (!removed) return notFound(response, 'Device session not found or already signed out.');
@@ -177,8 +188,35 @@ async function handleApi(request, response, url) {
     return sendJson(response, 200, { ok: true });
   }
   if (method === 'GET' && pathname === '/api/state') {
-    // The UI fetches this endpoint frequently. getState() leaves out the Spotify data.
-    return sendJson(response, 200, getState());
+    // The UI fetches this endpoint on every change. getState() leaves out secrets; `live` carries the facts the sidebar counts need.
+    return sendJson(response, 200, { ...getState(), live: liveFacts(), revision: getRevision() });
+  }
+  // Live sync: a long-lived stream. The server writes one small message whenever anything in the workspace changes, so every open
+  // browser re-reads its data at once (a few hundred milliseconds) instead of waiting for its next check.
+  if (method === 'GET' && pathname === '/api/events') {
+    response.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no', 'X-Content-Type-Options': 'nosniff' });
+    response.write(`retry: 3000\nevent: hello\ndata: ${JSON.stringify({ revision: getRevision() })}\n\n`);
+    const unsubscribe = subscribe((revision) => { try { response.write(`event: change\ndata: ${JSON.stringify({ revision })}\n\n`); } catch { /* the connection is closing */ } });
+    const beat = setInterval(() => { try { response.write(': keep-alive\n\n'); } catch { /* closing */ } }, 20000);
+    const done = () => { clearInterval(beat); unsubscribe(); };
+    request.on('close', done); response.on('close', done); response.on('error', done);
+    return;
+  }
+
+  // The Assistant conversation, stored on the server so a phone and a laptop show the same chat.
+  if (pathname === '/api/chat/messages') {
+    if (method === 'POST') {
+      const body = ensureObject(await readJson(request, 512 * 1024));
+      const incoming = (Array.isArray(body.messages) ? body.messages : []).slice(0, 60).map((item) => ensureObject(item)).filter((item) => /^[\w-]{1,64}$/.test(String(item.id || '')) && item.id !== 'greeting' && ['user', 'assistant'].includes(item.role) && typeof item.content === 'string')
+        .map((item) => ({ id: String(item.id), role: item.role, content: cleanText(item.content, 12000), at: Number.isNaN(new Date(item.at).getTime()) ? new Date().toISOString() : new Date(item.at).toISOString(), ...(typeof item.mode === 'string' ? { mode: cleanText(item.mode, 24) } : {}), ...(Array.isArray(item.toolsUsed) ? { toolsUsed: item.toolsUsed.slice(0, 12).map((tool) => cleanText(tool, 40)) } : {}), ...(item.error === true ? { error: true } : {}) }));
+      await updateState((draft) => {
+        const byId = new Map((draft.chat || []).map((item) => [item.id, item]));
+        for (const item of incoming) byId.set(item.id, item);
+        draft.chat = [...byId.values()].sort((a, b) => new Date(a.at) - new Date(b.at)).slice(-200);
+      });
+      return sendJson(response, 200, { ok: true, count: readState().chat.length });
+    }
+    if (method === 'DELETE') { await updateState((draft) => { draft.chat = []; }); return sendJson(response, 200, { ok: true }); }
   }
   if (method === 'GET' && pathname === '/api/activity') return sendJson(response, 200, { activity: readState().activity });
 
@@ -269,13 +307,13 @@ async function handleApi(request, response, url) {
       const result = await chat({ messages: body.messages, settings: getState().settings, voice: body.voice === true, language: body.language === 'hi' || body.language === 'en' ? body.language : '' });
       return sendJson(response, 200, result);
     } catch (error) {
-      return sendJson(response, 502, { error: error.message || 'The assistant request failed.' });
+      return sendJson(response, error.badInput ? 400 : 502, { error: error.message || 'The assistant request failed.' });
     }
   }
 
   const taskMatch = pathname.match(/^\/api\/tasks(?:\/([^/]+))?$/);
   if (taskMatch) {
-    const id = taskMatch[1] ? decodeURIComponent(taskMatch[1]) : null;
+    const id = taskMatch[1] ? decodeId(taskMatch[1]) : null;
     if (method === 'POST' && !id) {
       const body = ensureObject(await readJson(request));
       const title = cleanText(body.title, 160);
@@ -322,7 +360,7 @@ async function handleApi(request, response, url) {
 
   const reminderMatch = pathname.match(/^\/api\/reminders(?:\/([^/]+))?$/);
   if (reminderMatch) {
-    const id = reminderMatch[1] ? decodeURIComponent(reminderMatch[1]) : null;
+    const id = reminderMatch[1] ? decodeId(reminderMatch[1]) : null;
     if (method === 'POST' && !id) {
       const body = ensureObject(await readJson(request));
       const title = cleanText(body.title, 160);
@@ -360,7 +398,7 @@ async function handleApi(request, response, url) {
 
   const noteMatch = pathname.match(/^\/api\/notes(?:\/([^/]+))?$/);
   if (noteMatch) {
-    const id = noteMatch[1] ? decodeURIComponent(noteMatch[1]) : null;
+    const id = noteMatch[1] ? decodeId(noteMatch[1]) : null;
     if (method === 'POST' && !id) {
       const body = ensureObject(await readJson(request));
       const title = cleanText(body.title, 160); const content = cleanText(body.content, 10000);
@@ -396,7 +434,7 @@ async function handleApi(request, response, url) {
 
   const memoryMatch = pathname.match(/^\/api\/memories(?:\/([^/]+))?$/);
   if (memoryMatch) {
-    const id = memoryMatch[1] ? decodeURIComponent(memoryMatch[1]) : null;
+    const id = memoryMatch[1] ? decodeId(memoryMatch[1]) : null;
     if (method === 'POST' && !id) {
       const current = readState();
       if (!current.settings.memoryEnabled) return badRequest(response, 'Turn memory on in Settings before saving facts.');
@@ -559,7 +597,7 @@ function checkAccess(request, response) {
     if (device) {
       request.apexDeviceId = device.id;
       if (!device.lastSeenAt || Date.now() - new Date(device.lastSeenAt).getTime() > 60000) {
-        void updateState((draft) => { const match = (draft.devices || []).find((item) => item.id === device.id); if (match) match.lastSeenAt = new Date().toISOString(); });
+        void updateState((draft) => { const match = (draft.devices || []).find((item) => item.id === device.id); if (match) match.lastSeenAt = new Date().toISOString(); }, { silent: true });
       }
       return true;
     }
@@ -613,6 +651,10 @@ const server = http.createServer(async (request, response) => {
   }
 });
 
+// Hosting proxies (Render, Cloudflare...) reuse connections for far longer than Node's 5-second default, which made
+// an occasional request fail with "connection reset" or a 502. Keep idle connections open longer than the proxy does.
+server.keepAliveTimeout = 65000;
+server.headersTimeout = 66000;
 server.listen(config.port, config.host, () => {
   console.log('\n  APEX Studio is running');
   console.log(`  Listening on: http://${config.host}:${config.port}`);
@@ -657,7 +699,8 @@ if (loopbackOnly && process.env.APEX_DEVICE_LISTEN !== 'false') {
 }
 server.on('clientError', (error, socket) => { if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\n\r\n'); else socket.destroy(); });
 
-setInterval(() => { checkDueReminders().then((due) => { if (due?.length) void pushReminders(due); }).catch(() => {}); }, 15000).unref();
+// Checked every 2 seconds (cheap: it only writes when something is due), so a reminder turns "due" on every screen at its time.
+setInterval(() => { checkDueReminders().then((due) => { if (due?.length) void pushReminders(due); }).catch(() => {}); }, 2000).unref();
 
 process.on('SIGTERM', () => { server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 3000).unref(); });
 process.on('SIGINT', () => { console.log('\nAPEX Studio stopped.'); server.close(() => process.exit(0)); });

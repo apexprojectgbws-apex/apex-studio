@@ -158,6 +158,10 @@ export const api = {
   createNote: (note) => request('/api/notes', json('POST', note)),
   updateNote: (id, note) => request(`/api/notes/${encodeURIComponent(id)}`, json('PATCH', note)),
   deleteNote: (id) => request(`/api/notes/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  // Live sync stream (Server-Sent Events read with fetch, so the sign-in header can be sent).
+  events: (signal) => { const headers = { Accept: 'text/event-stream' }; const token = readToken(); if (token) headers.Authorization = `Bearer ${token}`; return fetch(`${API_BASE}/api/events`, { headers, signal, cache: 'no-store' }); },
+  pushChat: (messages) => request('/api/chat/messages', json('POST', { messages })),
+  clearChat: () => request('/api/chat/messages', { method: 'DELETE' }),
   createMemory: (content) => request('/api/memories', json('POST', { content })),
   deleteMemory: (id) => request(`/api/memories/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   deleteAllMemories: () => request('/api/memories?all=true', { method: 'DELETE' }),

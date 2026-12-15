@@ -14,7 +14,7 @@ const SAMPLE_RECORDING = {
 };
 
 export function initExtras(ctx) {
-  const { ui, MAIN, api, escapeHtml: esc, svgIcon, notifyToast, askConfirm, formatRelative, formatDate, pageHead, setPage, state, refreshWorkspace, showModal } = ctx;
+  const { ui, MAIN, api, escapeHtml: esc, svgIcon, notifyToast, askConfirm, formatRelative, formatDate, pageHead, setPage, state, refreshWorkspace, mutate, showModal } = ctx;
   const x = { search: { q: '', results: null, loading: false }, summary: null, summaryBusy: false, music: { configured: null, q: '', items: [], index: -1, loading: false, error: '', title: '' }, restoreMode: 'merge', playId: 0 };
   const send = (path, method, body) => api.request(path, { method, body: JSON.stringify(body ?? {}) });
   const sleep = (time) => new Promise((resolve) => setTimeout(resolve, time));
@@ -59,7 +59,7 @@ export function initExtras(ctx) {
 
   // ---- Hardware checklist -------------------------------------------------------------
   const hardwareItems = () => (state().hardware || []).map((item) => ({ ...item }));
-  async function saveHardware(items) { await send('/api/hardware', 'PUT', { items }); await refreshWorkspace({ quiet: true }); }
+  async function saveHardware(items) { await mutate((s) => { s.hardware = items; }, () => send('/api/hardware', 'PUT', { items }), (s, result) => { if (Array.isArray(result.items)) s.hardware = result.items; }); }
   function renderHardware() {
     const items = state().hardware || [];
     const done = items.filter((item) => item.done).length;
@@ -79,9 +79,8 @@ export function initExtras(ctx) {
   async function saveDemo(patch) {
     const current = state().demo || { script: [], recording: null };
     const next = { script: current.script || [], recording: current.recording || null, ...patch };
-    const result = await send('/api/demo', 'PUT', next);
+    const result = await mutate((s) => { s.demo = next; }, () => send('/api/demo', 'PUT', next), (s, answer) => { if (answer.demo) s.demo = answer.demo; });
     try { if (result.demo.recording) localStorage.setItem(REC_KEY, JSON.stringify(result.demo.recording)); else localStorage.removeItem(REC_KEY); } catch { /* storage optional */ }
-    await refreshWorkspace({ quiet: true });
   }
   function renderDemo() {
     const demo = state().demo || { script: [], recording: null };

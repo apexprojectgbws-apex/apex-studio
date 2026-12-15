@@ -1,5 +1,5 @@
-import { api } from './api.js?v=2302';
-import { initExtras } from './extras.js?v=2302';
+import { api } from './api.js?v=2306';
+import { initExtras } from './extras.js?v=2306';
 import { initVoicelink } from './voicelink.js?v=2302';
 import { initGmail } from './gmail.js?v=194';
 import { initTelegram } from './telegram.js?v=1110';
@@ -7,7 +7,7 @@ import { initPlace } from './place.js?v=2302';
 import { initDoctor } from './doctor.js?v=1120';
 import { initLive } from './live.js?v=186';
 import { pickBrowserVoice, tuneUtterance, warmVoices, allowBrowserVoice, listVoices, describeVoice, getSavedVoiceName, saveVoiceName } from './voicepick.js?v=2302';
-const PAGE_VERSION = '2.3.3'; // must match package.json; used to spot old/new files mixed together
+const PAGE_VERSION = '2.3.6'; // must match package.json; used to spot old/new files mixed together
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -71,6 +71,10 @@ const ui = {
   remindersSnapshot: new Set(),
   activitySnapshot: new Set(),
   pendingReminderAlertIds: new Set(),
+  chatPending: new Set(),   // chat messages not yet confirmed by the server
+  pendingMutations: 0,      // changes on their way to the server
+  mutationSeq: 0,
+  renderPending: false,
 };
 
 const pages = {
@@ -120,7 +124,6 @@ const SVG_PATHS = {
   device: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9zM9 1.5v2.5M15 1.5v2.5M9 20v2.5M15 20v2.5M1.5 9H4M1.5 15H4M20 9h2.5M20 15h2.5"/>',
   music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
   database: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
-  plus: '<path d="M12 5v14M5 12h14"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   moon: '<path d="M20.5 14A8.5 8.5 0 0 1 10 3.5 8.5 8.5 0 1 0 20.5 14Z"/>',
   shield: '<path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/><path d="m9 12 2 2 4-4"/>',
@@ -257,6 +260,37 @@ function setHealthLabels() {
   $('#sidebarModeLabel').textContent = live ? 'LIVE' : 'DEMO';
   $('#sidebarStatus').textContent = live ? 'API key configured' : 'All systems local';
   $('#topbarDate').textContent = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: '2-digit' }).format(new Date()).toUpperCase();
+}
+// Live numbers on the right of each sidebar item. Every number is counted from the real workspace data and redrawn whenever it changes.
+function navCounts() {
+  const s = state(); const live = s.live || ui.live || {};
+  const tasks = openTasks().length, reminders = activeReminders().length;
+  const notes = (s.notes || []).length, memories = (s.memories || []).length;
+  const connected = [ui.health ? ui.health.aiConfigured : live.ai, live.gmail, live.telegram, live.music, Number(live.voiceOnline) > 0].filter(Boolean).length;
+  return {
+    overview: tasks + reminders,
+    assistant: ui.chat.filter((message) => message.id !== 'greeting').length,
+    tasks, reminders,
+    notes: notes + memories,
+    search: (s.tasks || []).length + (s.reminders || []).length + notes + memories,
+    devices: (s.devices || []).length,
+    voicelink: Number(live.voiceOnline) || 0,
+    hardware: (s.hardware || []).filter((item) => !item.done).length,
+    demo: ((s.demo && s.demo.script) || []).length,
+    connections: connected,
+  };
+}
+function updateSidebarCounts() {
+  if (!ui.state) return; // nothing real to show yet
+  const counts = navCounts();
+  $$('.nav-count[data-count]').forEach((badge) => {
+    const value = Number(counts[badge.dataset.count]) || 0;
+    const text = value > 99 ? '99+' : String(value);
+    if (badge.textContent !== text) badge.textContent = text;
+    badge.classList.toggle('is-zero', value === 0);
+    const label = badge.title ? badge.title.replace(/ — .*$/, '') : '';
+    badge.setAttribute('aria-label', `${label}: ${value}`);
+  });
 }
 function syncNavState(page) {
   $$('.nav-item[data-page]').forEach((link) => {
@@ -448,11 +482,12 @@ async function renderDevices() {
 
 function renderConnections() {
   const aiReady = Boolean(ui.health?.aiConfigured);
+  const voiceOn = Number(state().live?.voiceOnline) > 0;
   const settings = state().settings;
   const model = settings.model || ui.health?.model || 'openai/gpt-oss-120b';
   const aiCard = `<article class="connection-card"><div class="connection-top"><div class="connection-icon">${svgIcon('groq', 21)}</div><span class="connection-state ${aiReady ? 'connected' : ''}">${aiReady ? 'KEY CONFIGURED' : 'NEEDS SETUP'}</span></div><h3>Groq Chat Completions API</h3><p>${aiReady ? 'A Groq API key is available to the backend. Run a connection test to verify credentials and model access.' : 'Connect live AI by adding a Groq API key to the private backend .env file. The browser never receives the secret.'}</p><div class="connection-card-footer"><span class="connection-meta">MODEL / ${escapeHtml(model)}</span><button class="button small ${aiReady ? 'primary' : ''}" data-action="${aiReady ? 'test-ai' : 'show-api-setup'}">${aiReady ? 'Test connection' : 'Setup instructions'} ${svgIcon('external', 13)}</button></div></article>`;
   return `${pageHead('connections', `<button class="button" data-page="settings">${svgIcon('settings', 15)} Open settings</button>`)}<div class="connections-grid">${aiCard}
-  <article class="connection-card"><div class="connection-top"><div class="connection-icon">${svgIcon('device', 21)}</div><span class="connection-state">NOT CONNECTED</span></div><h3>APEX ESP32-S3</h3><p>The hardware is not yet linked to this workspace. The first step is confirming PSRAM, OLED, microphones, and the amplifier independently.</p><div class="connection-card-footer"><span class="connection-meta">DEVICE / ESP32-S3</span><button class="button small" data-action="device-roadmap">Open device checklist ${svgIcon('external', 13)}</button></div></article>
+  <article class="connection-card"><div class="connection-top"><div class="connection-icon">${svgIcon('device', 21)}</div><span class="connection-state ${voiceOn ? 'connected' : ''}">${voiceOn ? 'CONNECTED' : 'NOT CONNECTED'}</span></div><h3>APEX ESP32-S3</h3><p>${voiceOn ? 'The APEX voice device is online and linked to this workspace.' : 'The hardware is not online. The first step is confirming PSRAM, OLED, microphones, and the amplifier independently.'}</p><div class="connection-card-footer"><span class="connection-meta">DEVICE / ESP32-S3</span><button class="button small" data-action="device-roadmap">Open device checklist ${svgIcon('external', 13)}</button></div></article>
   ${extras.musicCardHtml ?? extras.spotifyCardHtml ?? ''}
   ${gmail.cardHtml}
   ${telegram.cardHtml}
@@ -660,7 +695,7 @@ function renderCurrentPage() {
   }
   $('#breadcrumbCurrent').textContent = pages[ui.page]?.title || 'Overview';
   syncNavState(ui.page);
-  $('#sidebarTaskCount').textContent = String(openTasks().length);
+  updateSidebarCounts();
   if (ui.page === 'assistant') scrollChatToBottom(false);
   placeFilterIndicator();
 }
@@ -678,19 +713,97 @@ function scrollChatToBottom(smooth = true) {
   const element = $('#chatScroll');
   if (element) element.scrollTo({ top: element.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
 }
+// Everything typed into a field or a half-written chat message must never be wiped by a background redraw.
+function userIsBusy() {
+  const el = document.activeElement;
+  const editing = Boolean(el && MAIN.contains(el) && el.matches('input, textarea, select, [contenteditable="true"]'));
+  const draft = ui.page === 'assistant' && ($('#chatInput')?.value || '').length > 0;
+  return editing || draft;
+}
+function paintNow() {
+  updateSidebarCounts();
+  if (ui.page === 'assistant' && ui.chatSending) return;
+  if (liveApi?.isActive()) { liveDirty = true; return; }
+  renderCurrentPage();
+}
+// Make a change show up at once, then confirm it with the server. `optimistic` edits the local copy immediately;
+// `request` is the real call; `after` (optional) applies the server's answer. If the server refuses, the screen goes back.
+async function mutate(optimistic, request, after) {
+  ui.pendingMutations += 1; ui.mutationSeq += 1;
+  const snapshot = ui.state ? structuredClone(ui.state) : null;
+  if (optimistic && ui.state) { try { optimistic(ui.state); } catch { /* the server copy will correct it */ } paintNow(); }
+  try {
+    const result = await request();
+    if (after && ui.state) { try { after(ui.state, result); } catch { /* the refresh below will correct it */ } paintNow(); }
+    return result;
+  } catch (error) {
+    if (snapshot) { ui.state = snapshot; paintNow(); }
+    throw error;
+  } finally {
+    ui.pendingMutations -= 1; ui.mutationSeq += 1;
+    void refreshWorkspace({ quiet: true }).catch(() => {});
+  }
+}
+// Chat messages are kept on the server too, so every device shows the same conversation.
+function addChat(message) {
+  ui.chat.push(message);
+  ui.chatPending.add(message.id);
+  saveChat();
+  void pushChat();
+}
+let chatPushing = false;
+async function pushChat() {
+  if (chatPushing) return;
+  chatPushing = true;
+  try {
+    for (;;) {
+      const batch = ui.chat.filter((message) => ui.chatPending.has(message.id) && message.id !== 'greeting').slice(0, 50);
+      if (!batch.length) break;
+      await api.pushChat(batch);
+      batch.forEach((message) => ui.chatPending.delete(message.id));
+    }
+  } catch { /* offline: it is tried again on the next refresh */ }
+  finally { chatPushing = false; }
+}
+function mergeServerChat(server) {
+  if (!Array.isArray(server)) return false;
+  const KEY = 'apex.studio.chat.synced';
+  let synced = true; try { synced = localStorage.getItem(KEY) === '1'; } catch { /* storage unavailable */ }
+  if (!synced) { // first start with server-side chat: upload what this browser already has, once
+    const known = new Set(server.map((message) => message.id));
+    ui.chat.filter((message) => message.id !== 'greeting' && !known.has(message.id)).forEach((message) => ui.chatPending.add(message.id));
+    try { localStorage.setItem(KEY, '1'); } catch { /* storage unavailable */ }
+  }
+  const byId = new Map(server.map((message) => [message.id, message]));
+  for (const id of [...ui.chatPending]) if (byId.has(id)) ui.chatPending.delete(id);
+  for (const message of ui.chat) if (ui.chatPending.has(message.id) && !byId.has(message.id)) byId.set(message.id, message);
+  const merged = [...byId.values()].sort((x, y) => new Date(x.at) - new Date(y.at)).slice(-100);
+  const greeting = ui.chat.find((message) => message.id === 'greeting');
+  const next = merged.length ? (greeting ? [greeting, ...merged] : merged) : (ui.chat.every((message) => message.id === 'greeting') ? ui.chat : []);
+  const changed = next.map((message) => `${message.id}:${message.content.length}`).join('|') !== ui.chat.map((message) => `${message.id}:${message.content.length}`).join('|');
+  if (changed) { ui.chat = next; saveChat(); }
+  if (ui.chatPending.size) void pushChat();
+  return changed;
+}
 async function refreshWorkspace({ quiet = true, preserveFocus = false } = {}) {
+  const seq = ui.mutationSeq;
   const [health, workspace] = await Promise.all([api.health(), api.state()]);
   ui.health = health;
   api.noteServerVoice(health?.tts);
   checkVersion(health);
+  // A change made while this request was on its way would be overwritten by older data. Skip it; the change's own refresh brings the newest.
+  if (ui.pendingMutations > 0 || seq !== ui.mutationSeq) { setHealthLabels(); return; }
   // Background polls only redraw when the data really changed; otherwise API-backed pages
-  // (such as Devices) would flash their loading spinner every 15 seconds.
+  // (such as Devices) would flash their loading spinner every few seconds.
   const signature = JSON.stringify([health, workspace]);
   const unchanged = signature === ui.stateSignature;
   ui.stateSignature = signature;
   const previousDue = new Set((ui.state?.reminders || []).filter((item) => item.status === 'due').map((item) => item.id));
   ui.state = workspace;
+  ui.live = workspace.live || ui.live;
+  const chatChanged = mergeServerChat(workspace.chat);
   setHealthLabels();
+  updateSidebarCounts();
   const newDue = workspace.reminders.filter((item) => item.status === 'due' && !previousDue.has(item.id) && !ui.pendingReminderAlertIds.has(item.id));
   for (const reminder of newDue) {
     ui.pendingReminderAlertIds.add(reminder.id);
@@ -701,12 +814,13 @@ async function refreshWorkspace({ quiet = true, preserveFocus = false } = {}) {
   }
   if (!quiet) notifyToast('Workspace refreshed.');
   if (liveApi?.isActive()) { liveDirty = true; return; } // redraw once live voice closes, so the animation never stutters
-  const editorFocused = MAIN.contains(document.activeElement);
-  if (preserveFocus && (unchanged || ui.noteDirty)) return;
-  if (preserveFocus && document.querySelector('.ap-select.open, .ap-select-list.open')) { return; } // never close a dropdown the person is using
-  if (!preserveFocus || (!editorFocused && ui.page !== 'assistant')) {
-    if (ui.page !== 'assistant' || !ui.chatSending) renderCurrentPage();
-  }
+  if (!preserveFocus) { if (ui.page !== 'assistant' || !ui.chatSending) renderCurrentPage(); return; }
+  if (unchanged && !chatChanged) return;
+  if (ui.noteDirty || ui.chatSending) return;
+  if (document.querySelector('.ap-select.open, .ap-select-list.open')) return; // never close a dropdown the person is using
+  if (ui.page === 'assistant' && !chatChanged) return;
+  if (userIsBusy()) { ui.renderPending = true; return; } // drawn as soon as the person stops typing
+  renderCurrentPage();
 }
 
 // ---- Voice replies: APEX speaks its answer with the phone's or browser's own voice (a cloud voice first, only if one is set up) ----
@@ -1015,23 +1129,23 @@ async function sendChat(text, { viaVoice = false, live = false, language = '' } 
   try { music = await extras.musicCommand?.(content, { live }); } catch (error) { music = { reply: error.message }; }
   if (music) {
     if (!ui.chat.length) ui.chat.push({ id: 'greeting', role: 'assistant', content: 'Hey, I’m APEX. Ask me a question or tell me what you would like to organise.', at: new Date().toISOString() });
-    ui.chat.push({ id: crypto.randomUUID(), role: 'user', content, at: new Date().toISOString() });
-    ui.chat.push({ id: crypto.randomUUID(), role: 'assistant', content: music.reply, at: new Date().toISOString(), mode: 'local', toolsUsed: ['music'] });
-    saveChat(); if (live) liveDirty = true; else renderCurrentPage();
+    addChat({ id: crypto.randomUUID(), role: 'user', content, at: new Date().toISOString() });
+    addChat({ id: crypto.randomUUID(), role: 'assistant', content: music.reply, at: new Date().toISOString(), mode: 'local', toolsUsed: ['music'] });
+    updateSidebarCounts(); if (live) liveDirty = true; else renderCurrentPage();
     const input = $('#chatInput'); if (input) { input.value = ''; if (!live) input.focus(); }
     if (speakIt) void speakReply(music.reply);
     return { text: String(music.reply || ''), error: false };
   }
   if (!ui.chat.length) ui.chat.push({ id: 'greeting', role: 'assistant', content: 'Hey, I’m APEX. Ask me a question or tell me what you would like to organise.', at: new Date().toISOString() });
-  ui.chat.push({ id: crypto.randomUUID(), role: 'user', content, at: new Date().toISOString() });
+  addChat({ id: crypto.randomUUID(), role: 'user', content, at: new Date().toISOString() });
   ui.chatSending = true;
-  saveChat();
+  updateSidebarCounts();
   if (live) liveDirty = true; else renderCurrentPage();
   let outcome = { text: '', error: true };
   try {
     const response = await api.chat(ui.chat.slice(-16).map(({ role, content: message }) => ({ role, content: message })), { voice: speakIt || live, language });
-    ui.chat.push({ id: crypto.randomUUID(), role: 'assistant', content: response.text, at: new Date().toISOString(), mode: response.mode, toolsUsed: response.toolsUsed || [] });
-    saveChat();
+    addChat({ id: crypto.randomUUID(), role: 'assistant', content: response.text, at: new Date().toISOString(), mode: response.mode, toolsUsed: response.toolsUsed || [] });
+    updateSidebarCounts();
     // "Change your voice to male/female" is saved by the server; use the new voice for this very reply (also inside Live voice,
     // where the workspace is not reloaded until it closes).
     if (['male', 'female'].includes(response.voiceGender) && ui.state?.settings) ui.state.settings.voiceGender = response.voiceGender;
@@ -1045,8 +1159,8 @@ async function sendChat(text, { viaVoice = false, live = false, language = '' } 
     outcome = { text: String(response.text || ''), error: false };
     if (live) liveDirty = true; else await refreshWorkspace({ quiet: true });
   } catch (error) {
-    ui.chat.push({ id: crypto.randomUUID(), role: 'assistant', content: `I couldn't complete that request.\n\n${error.message}\n\nYour message is still here. Check the system status and try again.`, at: new Date().toISOString(), error: true });
-    saveChat();
+    addChat({ id: crypto.randomUUID(), role: 'assistant', content: `I couldn't complete that request.\n\n${error.message}\n\nYour message is still here. Check the system status and try again.`, at: new Date().toISOString(), error: true });
+    updateSidebarCounts();
     if (live) liveDirty = true; else renderCurrentPage();
     notifyToast(error.message, 'error', 5500);
     if (speakIt) void speakReply('Sorry, I could not do that. Please try again.');
@@ -1110,9 +1224,8 @@ async function handleSubmit(event) {
       const description = String(data.get('description') || '').trim();
       const priority = String(data.get('priority') || 'medium');
       if (!title) return notifyToast('Enter a task title first.', 'error');
-      await api.createTask({ title, description, priority });
       closeModal();
-      await refreshWorkspace({ quiet: true });
+      await mutate(null, () => api.createTask({ title, description, priority }), (s, result) => { if (result.item && !s.tasks.some((t) => t.id === result.item.id)) s.tasks.unshift(result.item); });
       notifyToast(`Task added: ${title}`);
     } else if (form.dataset.form === 'reminder') {
       const title = String(data.get('title') || '').trim();
@@ -1120,20 +1233,18 @@ async function handleSubmit(event) {
       const notes = String(data.get('notes') || '').trim();
       if (!title || !dueAt) return notifyToast('Add a title and valid date/time.', 'error');
       if (new Date(dueAt).getTime() <= Date.now()) return notifyToast('Choose a time in the future.', 'error');
-      await api.createReminder({ title, dueAt, notes });
       closeModal();
-      await refreshWorkspace({ quiet: true });
+      await mutate(null, () => api.createReminder({ title, dueAt, notes }), (s, result) => { if (result.item && !s.reminders.some((r) => r.id === result.item.id)) s.reminders.unshift(result.item); });
       notifyToast('Reminder saved.');
     } else if (form.dataset.form === 'note') {
       // Notes are saved through the editor's explicit Save action.
     } else if (form.dataset.form === 'model') {
-      await api.settings({ model: String(data.get('model')), reasoningEffort: String(data.get('reasoningEffort') || 'low') });
-      await refreshWorkspace({ quiet: true });
+      const model = String(data.get('model')), reasoningEffort = String(data.get('reasoningEffort') || 'low');
+      await mutate((s) => { s.settings.model = model; s.settings.reasoningEffort = reasoningEffort; }, () => api.settings({ model, reasoningEffort }));
       notifyToast('AI runtime settings saved.');
     } else if (form.dataset.form === 'memory') {
-      await api.createMemory(String(data.get('content') || '').trim());
       closeModal();
-      await refreshWorkspace({ quiet: true });
+      await mutate(null, () => api.createMemory(String(data.get('content') || '').trim()), (s, result) => { if (result.item && !s.memories.some((m) => m.id === result.item.id)) s.memories.unshift(result.item); });
       notifyToast('Memory saved.');
     }
   } catch (error) {
@@ -1148,17 +1259,15 @@ async function saveNote(id) {
   const content = $('#noteContentInput')?.value.trim() || '';
   if (!title || !content) return notifyToast('Add a title and some content before saving.', 'error');
   try {
-    let saved;
-    if (!id || id === 'new') {
-      const result = await api.createNote({ title, content, tags: ['project'] });
-      saved = result.item;
-      ui.selectedNoteId = saved.id;
-    } else {
-      const result = await api.updateNote(id, { title, content });
-      saved = result.item;
-    }
+    const creating = !id || id === 'new';
+    const result = await mutate(null, () => (creating ? api.createNote({ title, content, tags: ['project'] }) : api.updateNote(id, { title, content })), (s, answer) => {
+      const item = answer.item; if (!item) return;
+      const at = s.notes.findIndex((note) => note.id === item.id);
+      if (at >= 0) s.notes[at] = item; else s.notes.unshift(item);
+    });
+    if (creating && result.item) ui.selectedNoteId = result.item.id;
     ui.noteDirty = false;
-    await refreshWorkspace({ quiet: true });
+    renderCurrentPage();
     notifyToast('Note saved.');
   } catch (error) { notifyToast(error.message, 'error'); }
 }
@@ -1202,34 +1311,34 @@ async function handleClick(event) {
         break;
       case 'toggle-task': {
         const task = state().tasks.find((item) => item.id === id);
-        if (task) { await api.updateTask(id, { status: task.status === 'done' ? 'todo' : 'done' }); await refreshWorkspace({ quiet: true }); notifyToast(task.status === 'done' ? 'Task reopened.' : 'Task completed.'); }
+        if (task) { const reopening = task.status === 'done'; const next = reopening ? 'todo' : 'done'; await mutate((s) => { const t = s.tasks.find((item) => item.id === id); if (t) t.status = next; }, () => api.updateTask(id, { status: next })); notifyToast(reopening ? 'Task reopened.' : 'Task completed.'); }
         break;
       }
       case 'delete-task':
-        if (await askConfirm('Delete this task? This cannot be undone.')) { await api.deleteTask(id); await refreshWorkspace({ quiet: true }); notifyToast('Task deleted.'); }
+        if (await askConfirm('Delete this task? This cannot be undone.')) { await mutate((s) => { s.tasks = s.tasks.filter((item) => item.id !== id); }, () => api.deleteTask(id)); notifyToast('Task deleted.'); }
         break;
       case 'task-filter': { const g = $('.filter-group'), a = g && $('.filter-button.active', g); if (a) ui.filterPrev = { x: a.offsetLeft, w: a.offsetWidth }; } ui.taskFilter = target.dataset.filter || 'all'; renderCurrentPage(); break;
       case 'focus-task-title': $('#taskTitle')?.focus(); break;
-      case 'complete-reminder': await api.updateReminder(id, { status: 'complete' }); await refreshWorkspace({ quiet: true }); notifyToast('Reminder completed.'); break;
+      case 'complete-reminder': await mutate((s) => { const r = s.reminders.find((item) => item.id === id); if (r) r.status = 'complete'; }, () => api.updateReminder(id, { status: 'complete' })); notifyToast('Reminder completed.'); break;
       case 'delete-reminder':
-        if (await askConfirm('Delete this reminder?')) { await api.deleteReminder(id); await refreshWorkspace({ quiet: true }); notifyToast('Reminder deleted.'); }
+        if (await askConfirm('Delete this reminder?')) { await mutate((s) => { s.reminders = s.reminders.filter((item) => item.id !== id); }, () => api.deleteReminder(id)); notifyToast('Reminder deleted.'); }
         break;
       case 'select-note':
         if (ui.noteDirty && !await askConfirm('Discard unsaved note changes?')) return;
         ui.selectedNoteId = id; ui.noteDirty = false; renderCurrentPage(); break;
       case 'save-note': await saveNote(id); break;
       case 'delete-note':
-        if (await askConfirm('Delete this note?')) { await api.deleteNote(id); ui.selectedNoteId = null; ui.noteDirty = false; await refreshWorkspace({ quiet: true }); notifyToast('Note deleted.'); }
+        if (await askConfirm('Delete this note?')) { ui.selectedNoteId = null; ui.noteDirty = false; await mutate((s) => { s.notes = s.notes.filter((item) => item.id !== id); }, () => api.deleteNote(id)); notifyToast('Note deleted.'); }
         break;
       case 'add-memory': newMemoryModal(); break;
       case 'delete-memory':
-        if (await askConfirm('Delete this saved memory?')) { await api.deleteMemory(id); await refreshWorkspace({ quiet: true }); notifyToast('Memory deleted.'); }
+        if (await askConfirm('Delete this saved memory?')) { await mutate((s) => { s.memories = s.memories.filter((item) => item.id !== id); }, () => api.deleteMemory(id)); notifyToast('Memory deleted.'); }
         break;
       case 'forget-all':
-        if (state().memories.length && await askConfirm('Delete every saved memory? This cannot be undone.')) { await api.deleteAllMemories(); await refreshWorkspace({ quiet: true }); notifyToast('All saved memories deleted.'); }
+        if (state().memories.length && await askConfirm('Delete every saved memory? This cannot be undone.')) { await mutate((s) => { s.memories = []; }, () => api.deleteAllMemories()); notifyToast('All saved memories deleted.'); }
         break;
       case 'clear-chat':
-        if (await askConfirm('Start a new conversation? The saved chat history in this browser will be cleared.')) { stopSpeaking(); ui.chat = []; ui.chatSending = false; saveChat(); closeModal(); renderCurrentPage(); }
+        if (await askConfirm('Start a new conversation? The saved chat history will be cleared on all your devices.')) { stopSpeaking(); ui.chat = []; ui.chatPending.clear(); ui.chatSending = false; saveChat(); closeModal(); updateSidebarCounts(); renderCurrentPage(); try { await api.clearChat(); } catch (error) { notifyToast(`Cleared here, but other devices could not be told: ${error.message}`, 'error', 6000); } }
         break;
       case 'scroll-chat-bottom': scrollChatToBottom(); break;
       case 'test-ai': {
@@ -1343,7 +1452,7 @@ async function handleClick(event) {
 async function handleChange(event) {
   const target = event.target;
   if (target.matches('[data-action="task-status"]')) {
-    try { await api.updateTask(target.dataset.id, { status: target.value }); await refreshWorkspace({ quiet: true }); notifyToast('Task status updated.'); }
+    try { const taskId = target.dataset.id, status = target.value; await mutate((s) => { const t = s.tasks.find((item) => item.id === taskId); if (t) t.status = status; }, () => api.updateTask(taskId, { status })); notifyToast('Task status updated.'); }
     catch (error) { notifyToast(error.message, 'error'); }
   } else if (target.matches('[data-action="pick-voice"]')) {
     const gender = state().settings?.voiceGender === 'female' ? 'female' : 'male';
@@ -1354,7 +1463,7 @@ async function handleChange(event) {
     ui.installTargetId = target.value || '';
     refreshInstallCard();
   } else if (target.matches('[data-action="toggle-memory"]')) {
-    try { await api.settings({ memoryEnabled: target.checked }); await refreshWorkspace({ quiet: true }); notifyToast(target.checked ? 'Memory enabled. You control what gets saved.' : 'Memory disabled. Saved facts remain visible until deleted.'); }
+    try { const enabled = target.checked; await mutate((s) => { s.settings.memoryEnabled = enabled; }, () => api.settings({ memoryEnabled: enabled })); notifyToast(target.checked ? 'Memory enabled. You control what gets saved.' : 'Memory disabled. Saved facts remain visible until deleted.'); }
     catch (error) { target.checked = !target.checked; notifyToast(error.message, 'error'); }
   }
 }
@@ -1594,7 +1703,7 @@ function showInstallRequestBanner(request) {
 }
 window.addEventListener('apex-installed', () => { void finishInstallRequest(); });
 
-const extras = initExtras({ ui, MAIN, api, escapeHtml, svgIcon, notifyToast, askConfirm, formatDate, formatRelative, pageHead, setPage, state, refreshWorkspace, showModal, sendChat });
+const extras = initExtras({ ui, MAIN, api, escapeHtml, svgIcon, notifyToast, askConfirm, formatDate, formatRelative, pageHead, setPage, state, refreshWorkspace, mutate, showModal, sendChat });
 const place = initPlace({ ui, MAIN, api, escapeHtml, notifyToast, svgIcon });
 const voicelink = initVoicelink({ ui, MAIN, api, escapeHtml, notifyToast, askConfirm, formatRelative, pageHead });
 const gmail = initGmail({ MAIN, api, escapeHtml, notifyToast, askConfirm, formatRelative });
@@ -1625,15 +1734,53 @@ function setOfflineBanner(show) {
 }
 window.addEventListener('online', () => { failedPolls = 0; setOfflineBanner(false); });
 window.addEventListener('offline', () => setOfflineBanner(true));
+// Live sync. The server tells every open page the moment anything changes (tasks, reminders, notes, chat, devices, settings...),
+// so a change made on one device shows on the others within a moment. The 15-second check below stays as a safety net, and becomes
+// a 4-second check whenever the live stream is not connected.
+const sync = { up: false, timer: 0, stale: false };
+function scheduleRefresh() {
+  if (document.visibilityState !== 'visible') { sync.stale = true; return; }
+  if (sync.timer) return;
+  sync.timer = window.setTimeout(() => { sync.timer = 0; void refreshWorkspace({ quiet: true, preserveFocus: true }).then(() => { failedPolls = 0; setOfflineBanner(false); }).catch(() => {}); }, 100);
+}
+async function liveSyncLoop() {
+  let wait = 1000;
+  for (;;) {
+    if (!ui.state) { await api.sleep(800); continue; } // not started or not signed in yet
+    const controller = new AbortController();
+    try {
+      const response = await api.events(controller.signal);
+      if (!response.ok || !response.body) throw new Error(`stream ${response.status}`);
+      sync.up = true; wait = 1000; scheduleRefresh(); // catch up on anything missed while disconnected
+      const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = '';
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let end;
+        while ((end = buffer.indexOf('\n\n')) >= 0) { const block = buffer.slice(0, end); buffer = buffer.slice(end + 2); if (/^event: change/m.test(block)) scheduleRefresh(); }
+      }
+    } catch { /* offline, asleep or signed out: reconnect below */ }
+    sync.up = false;
+    try { controller.abort(); } catch { /* already closed */ }
+    await api.sleep(wait); wait = Math.min(wait * 2, 15000);
+  }
+}
+let pollTick = 0;
 setInterval(async () => {
   if (document.visibilityState !== 'visible') return;
+  pollTick += 1;
+  if (sync.up && pollTick % 4 !== 0) return; // the live stream is doing the work; check only now and then
   try {
     await refreshWorkspace({ quiet: true, preserveFocus: true });
     failedPolls = 0; setOfflineBanner(false);
   } catch { failedPolls += 1; if (failedPolls >= 2) setOfflineBanner(true); /* a brief hiccup should not stop the interface */ }
-  void checkInstallRequest();
-}, 15000);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { void checkInstallRequest(); void refreshWorkspace({ quiet: true, preserveFocus: true }).catch(() => {}); } });
+  if (pollTick % 4 === 0) void checkInstallRequest();
+}, 4000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { sync.stale = false; void checkInstallRequest(); void refreshWorkspace({ quiet: true, preserveFocus: true }).catch(() => {}); } });
+window.addEventListener('online', () => { void refreshWorkspace({ quiet: true, preserveFocus: true }).catch(() => {}); });
+MAIN.addEventListener('focusout', () => { window.setTimeout(() => { if (ui.renderPending && !userIsBusy() && !ui.noteDirty && !ui.chatSending && !document.querySelector('.ap-select.open, .ap-select-list.open')) { ui.renderPending = false; renderCurrentPage(); } }, 200); });
+void liveSyncLoop();
 
 
 /* ===== v11: motion preference + custom dropdowns ===== */

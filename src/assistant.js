@@ -393,11 +393,11 @@ export async function chat(args) {
 }
 async function chatInner({ messages, settings = {}, voice = false, language = '' }) {
   const limits = voice ? HISTORY_LIMITS.voice : HISTORY_LIMITS.text;
-  const cleaned = (Array.isArray(messages) ? messages : []).slice(-limits.messages).map((message) => ({
+  const cleaned = (Array.isArray(messages) ? messages : []).filter((message) => message && typeof message === 'object').slice(-limits.messages).map((message) => ({
     role: message.role === 'assistant' ? 'assistant' : 'user',
     content: String(message.content || '').slice(0, limits.chars),
   })).filter((message) => message.content.trim() && !(message.role === 'assistant' && isLiveRefusal(message.content)));
-  if (!cleaned.length || cleaned.at(-1).role !== 'user') throw new Error('Send a message to start a chat.');
+  if (!cleaned.length || cleaned.at(-1).role !== 'user') throw Object.assign(new Error('Send a message to start a chat.'), { badInput: true });
 
   const voiceChange = await handleVoiceCommand(cleaned.at(-1).content, settings);
   if (voiceChange) return voiceChange;

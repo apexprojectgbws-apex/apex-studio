@@ -233,6 +233,7 @@ async function handleApi(request, response, url) {
       next = draft.settings;
     });
     logActivity('settings', 'Workspace settings updated.');
+    if (['male', 'female'].includes(body.voiceGender)) import('./src/device.js').then((m) => m.syncDeviceVoice()).catch(() => {});
     return sendJson(response, 200, { settings: next, knownModels: models });
   }
 

@@ -116,3 +116,9 @@ FFMPEG_PATH=D:\Tools\APEX-tools\bin\ffmpeg.exe
 ```
 
 Use single backslashes. yt-dlp.exe can take about 7 seconds to start; Studio waits up to 45 seconds and remembers a working yt-dlp for 10 minutes.
+
+
+## 2.3.9 / firmware 1.2.2 (still protocol 1; older firmware ignores the additions)
+- `config` has a new field `voice`: `"male"` or `"female"`. The firmware keeps it and shows a small M or F on the standby screen. It is sent when the device connects and whenever the voice changes.
+- New server -> device message `{"type":"notify","kind":"telegram"|"info","text":"Riya: new message","ms":4000}`. The firmware shows `text` (plain ASCII, up to 63 characters; about 17 fit on the screen) in a pill for `ms` milliseconds (1.5 to 10 s). `kind: "telegram"` adds a small envelope. The message also wakes a dimmed screen.
+- Studio sends `notify` when an allowed person writes to the Telegram bot (name only, never the text) and after the assistant sends a Telegram message. `POST /api/device/command {"command":"notify","text":"..."}` sends one by hand.

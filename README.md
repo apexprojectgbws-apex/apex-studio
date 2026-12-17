@@ -6,7 +6,11 @@ This is a working **first software milestone**, not a claim that the ESP32 voice
 
 ## What works in this version
 
-**New in 2.3.7:** weather card works when Firefox cannot find your position (type your city). See `CHANGELOG-2.3.7.md`.
+**New in 2.3.9:** works with APEX Voice firmware 1.2.2. The device screen shows the spoken voice (M or F) and a small envelope message when a Telegram message arrives or is sent. See `CHANGELOG-2.3.9.md`.
+
+**New in 2.3.8:** no example data, new text boxes and switches, correct male/female voices, Telegram for several people, iPhone Safari fixes. See `CHANGELOG-2.3.8.md`.
+
+**2.3.7:** weather card works when Firefox cannot find your position (type your city). See `CHANGELOG-2.3.7.md`.
 **New in 2.3.6:** more bug-hunt fixes (bad addresses no longer crash requests, safer chat input, steadier connections). See `CHANGELOG-2.3.6.md`.
 **New in 2.3.5:** bug-hunt fixes (Connections voice-device status, quieter server, on-time due reminders). See `CHANGELOG-2.3.5.md`.
 

@@ -26,7 +26,8 @@ In the web chat (or on Telegram itself) you can say:
 
 Rules, so nothing goes wrong:
 - The bot can only write to IDs listed in `TELEGRAM_ALLOWED`, and Telegram only lets a bot write to people who pressed **Start** on it first.
-- To use names, add `TELEGRAM_CONTACTS` on Render, for example `Amit=987654321;Krish=555666777` (the same IDs must be in `TELEGRAM_ALLOWED`). You can also say "save Amit's Telegram ID 987654321".
+- **Several people (new in 2.3.8):** put every ID in `TELEGRAM_ALLOWED`, separated by commas, for example `111111111,222222222,333333333`. Each person must press **Start** on the bot once. APEX then learns their names from Telegram by itself, so you can say "message Amit on Telegram" or "tell everyone on Telegram ...". You may also write a name in front of an ID (`Amit=222222222`). The Telegram card on Connections shows who can be messaged.
+- To choose your own names, add `TELEGRAM_CONTACTS` on Render, for example `Amit=987654321;Krish=555666777` (the same IDs must be in `TELEGRAM_ALLOWED`). You can also say "save Amit's Telegram ID 987654321".
 - "Me" is the first ID in `TELEGRAM_ALLOWED`, so put your own ID first.
 
 ## If it does not answer

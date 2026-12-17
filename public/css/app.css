@@ -374,6 +374,7 @@ a {
   padding: 0 4.3%;
   border-bottom: 1px solid var(--line);
   background: rgba(247, 247, 244, .86);
+  -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
   position: sticky;
   top: 0;
@@ -2065,6 +2066,7 @@ a {
 }
 
 .memory-toggle {
+  -webkit-appearance: none;
   appearance: none;
   width: 34px;
   height: 20px;
@@ -2458,6 +2460,7 @@ a {
   position: fixed;
   inset: 0;
   background: rgba(7, 7, 7, .36);
+  -webkit-backdrop-filter: blur(5px);
   backdrop-filter: blur(5px);
   display: grid;
   place-items: center;
@@ -5613,6 +5616,7 @@ html[data-theme="dark"] .reminder-title {
   place-items: center;
   padding: 16px;
   background: rgba(10, 10, 10, .5);
+  -webkit-backdrop-filter: blur(3px);
   backdrop-filter: blur(3px);
   animation: apFade .16s ease
 }
@@ -6796,7 +6800,8 @@ a.nav-item:focus-visible, a.text-action:focus-visible, a.brand:focus-visible, .s
   .sidebar-backdrop {
     display: block; position: fixed; inset: 0; z-index: 55; background: rgba(0, 0, 0, .5);
     opacity: 0; pointer-events: none; transition: opacity .24s var(--ease);
-    -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
   }
   html.drawer-open .sidebar-backdrop { opacity: 1; pointer-events: auto; }
   html.drawer-open, html.drawer-open body { overflow: hidden; }
@@ -7615,3 +7620,99 @@ html[data-theme="dark"] .nav-count[data-count] { border-color: #393939; color: #
 .nav-item.active .nav-count[data-count],
 html[data-theme="light"] .nav-item.active .nav-count[data-count] { color: #ddd; border-color: #444 }
 html[data-theme="dark"] .nav-item.active .nav-count[data-count] { color: #222; border-color: #ccc }
+
+
+/* =====================================================================================================================
+   v2.3.8: one look for every text box, aligned toggles, and iPhone/iPad Safari fixes
+   ===================================================================================================================== */
+:root { --ctl-h: 46px; --ctl-r: 12px; --ctl-bg: #fff; --ctl-line: #cfd0c9; --ctl-line-hover: #a9aaa3; --ctl-ink: #111; --ctl-ph: #8b8c85; --ctl-seg: #ecece7; --ctl-seg-on: #fff; --ctl-seg-on-ink: #111; --ctl-seg-ink: #7d7e77; --ctl-off: #c9cac3; --ctl-on: #111; --ctl-knob: #fff; }
+html[data-theme="dark"] { --ctl-bg: #1b1b1b; --ctl-line: #3a3a37; --ctl-line-hover: #5a5a56; --ctl-ink: #f0f0eb; --ctl-ph: #7c7d76; --ctl-seg: #202020; --ctl-seg-on: #f2f2ee; --ctl-seg-on-ink: #111; --ctl-seg-ink: #aaa9a2; --ctl-off: #3b3b38; --ctl-on: #f2f2ee; --ctl-knob: #0c0c0c; }
+
+/* Text boxes that had no styling of their own (city, checklist notes, music, device pages, contacts) now match the form fields. */
+.place-city input, .x-hw-note, .x-hw-add input, #xHwNew, #dvLibList, #dvLibQ, #dvPlayText, #dvSayText, .dv-form input[type="text"], .gm-form input, .gm-contacts input:not([type="checkbox"]),
+.field input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), .field textarea {
+  -webkit-appearance: none; appearance: none;
+  display: block; width: 100%; min-width: 0; min-height: var(--ctl-h); margin: 0; padding: 0 14px;
+  border: 1px solid var(--ctl-line); border-radius: var(--ctl-r); background: var(--ctl-bg); color: var(--ctl-ink);
+  font: inherit; font-size: 15px; line-height: 1.3; letter-spacing: 0; outline: none; box-shadow: none;
+}
+.field textarea, textarea.x-script, #xScriptText { padding: 12px 14px; min-height: 96px; line-height: 1.55; }
+.place-city input::placeholder, .x-hw-note::placeholder, #xHwNew::placeholder, #dvLibList::placeholder, #dvLibQ::placeholder, #dvPlayText::placeholder, #dvSayText::placeholder, .field input::placeholder, .field textarea::placeholder { color: var(--ctl-ph); opacity: 1; }
+.place-city input:hover, .x-hw-note:hover, #xHwNew:hover, #dvLibList:hover, #dvLibQ:hover, #dvPlayText:hover, #dvSayText:hover, .field input:hover, .field textarea:hover { border-color: var(--ctl-line-hover); }
+.place-city input:focus, .x-hw-note:focus, #xHwNew:focus, #dvLibList:focus, #dvLibQ:focus, #dvPlayText:focus, #dvSayText:focus, .field input:focus, .field textarea:focus,
+.place-city input:focus-visible, .x-hw-note:focus-visible, #xHwNew:focus-visible, #dvLibList:focus-visible, #dvLibQ:focus-visible, #dvPlayText:focus-visible, #dvSayText:focus-visible, .field input:focus-visible, .field textarea:focus-visible {
+  outline: none; box-shadow: none; border-color: var(--ctl-ink);
+}
+/* Date and time boxes: Safari draws its own wide, tall control unless it is reset. */
+.field input[type="datetime-local"], .field input[type="date"], .field input[type="time"] { -webkit-appearance: none; appearance: none; min-height: var(--ctl-h); line-height: var(--ctl-h); }
+.field input[type="datetime-local"]::-webkit-date-and-time-value, .field input[type="date"]::-webkit-date-and-time-value, .field input[type="time"]::-webkit-date-and-time-value { text-align: left; min-height: 1.3em; }
+.field input[type="datetime-local"]::-webkit-calendar-picker-indicator { opacity: .7; }
+html[data-theme="dark"] .field input[type="datetime-local"]::-webkit-calendar-picker-indicator { filter: invert(1); }
+
+/* A text box with a button beside it (city + Set city, checklist add, ...): same height, vertically centred. */
+.place-city, .x-hw-add { display: flex; align-items: stretch; gap: 8px; }
+.place-city input, .x-hw-add input { flex: 1 1 auto; }
+.place-city .button, .x-hw-add .button { flex: none; min-height: var(--ctl-h); margin: 0; display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; }
+.x-hw-note { min-height: 40px; font-size: 14px; }
+
+/* The two-choice switch (Male / Female, filters): plain CSS, no script measuring, so it can never sit crooked. */
+.filter-indicator { display: none !important; }
+.filter-group { position: relative; display: inline-flex; align-items: stretch; gap: 4px; padding: 4px; border-radius: 14px; background: var(--ctl-seg); }
+.filter-group .filter-button {
+  position: relative; flex: 1 1 auto; min-width: 0; min-height: 38px; margin: 0; padding: 0 16px;
+  display: inline-flex; align-items: center; justify-content: center; text-align: center; white-space: nowrap;
+  border: 0; border-radius: 10px; background: transparent !important; box-shadow: none; color: var(--ctl-seg-ink);
+  font-size: 13px; font-weight: 700; line-height: 1; -webkit-appearance: none; appearance: none; cursor: pointer;
+  transition: background-color .2s ease, color .2s ease, box-shadow .2s ease;
+}
+html[data-theme] .filter-group .filter-button.active { background: var(--ctl-seg-on) !important; color: var(--ctl-seg-on-ink) !important; box-shadow: 0 1px 3px rgba(0, 0, 0, .14) !important; }
+html[data-theme="dark"] .filter-group .filter-button.active { box-shadow: none !important; }
+.voice-gender-group { display: flex; width: 100%; max-width: 420px; }
+.voice-gender-group .filter-button { flex: 1 1 0; }
+@media (max-width: 700px) { .filter-group { width: 100%; } .filter-group .filter-button { flex: 1 1 0; } }
+
+/* On/off switch: label on the left, switch on the right, centred on the same line. Works the same in every browser. */
+.setting-row { flex-wrap: nowrap; align-items: center; }
+.setting-row > :first-child { flex: 1 1 auto; min-width: 0; }
+.memory-toggle, .memory-toggle[type="checkbox"] {
+  -webkit-appearance: none; appearance: none; flex: none; position: relative; display: inline-block; vertical-align: middle;
+  width: 46px; height: 28px; min-width: 46px; margin: 0; padding: 0; border: 0; border-radius: 999px; background: var(--ctl-off); cursor: pointer; outline: none;
+  transition: background-color .2s ease;
+}
+.memory-toggle::before, .memory-toggle[type="checkbox"]::before {
+  content: ""; position: absolute; top: 4px; left: 4px; width: 20px; height: 20px; border-radius: 50%; background: var(--ctl-knob, #fff); box-shadow: 0 1px 2px rgba(0, 0, 0, .3);
+  transform: none; transition: transform .2s ease;
+}
+html:not([data-theme="dark"]) .memory-toggle::before { background: #fff; }
+.memory-toggle:checked, .memory-toggle[type="checkbox"]:checked { background: var(--ctl-on); border: 0; }
+.memory-toggle:checked::before, .memory-toggle[type="checkbox"]:checked::before { transform: translateX(18px); background: #fff; }
+html[data-theme="dark"] .memory-toggle:checked::before { background: #0c0c0c; }
+.memory-toggle:focus-visible { outline: 2px solid var(--ctl-line-hover); outline-offset: 2px; }
+.memory-controls { display: flex; align-items: center; gap: 10px; }
+
+/* Tick boxes in the device page: box and text on one line, box centred on the first line of text. */
+.dv-check { display: flex; align-items: flex-start; gap: 12px; }
+.dv-check input[type="checkbox"] { margin: 1px 0 0; }
+.dv-check span { display: grid; gap: 2px; min-width: 0; }
+
+/* ---- iPhone / iPad Safari ---- */
+/* Safari zooms the whole page when a box under 16px is tapped; keep every box at 16px on touch screens, whatever the width. */
+@supports (-webkit-touch-callout: none) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, select, .ap-select-btn { font-size: 16px !important; }
+  .app-shell, .main-column, body { min-height: -webkit-fill-available; }
+  .sidebar { height: -webkit-fill-available; }
+}
+@media (hover: none) and (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, select { font-size: 16px; }
+}
+/* Newer Safari: the visible screen height, not the height with the address bar hidden. */
+@supports (height: 100dvh) {
+  .sidebar { height: 100dvh; }
+  .chat-panel { max-height: calc(100dvh - 190px); }
+  .modal-panel { max-height: calc(100dvh - 40px); }
+}
+/* Search boxes: Safari adds its own rounded inner shadow and a clear button. */
+input[type="search"] { -webkit-appearance: none; appearance: none; }
+input[type="search"]::-webkit-search-decoration, input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; display: none; }
+button, .button { -webkit-appearance: none; appearance: none; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }

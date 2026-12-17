@@ -3,25 +3,16 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { config } from './config.js';
 
-export const DEFAULT_HARDWARE = [
-  { id: 'board', title: 'ESP32-S3 board (N16R8): flash and PSRAM self-test', done: true, note: 'Self-test sketch passed on COM9.' },
-  { id: 'firmware', title: 'Voice firmware flashed to the board', done: true, note: '' },
-  { id: 'wifi', title: 'Board joins Wi-Fi reliably', done: false, note: '' },
-  { id: 'oled', title: '0.91" OLED shows status text', done: false, note: '' },
-  { id: 'mic', title: 'Microphone picks up speech clearly', done: false, note: '' },
-  { id: 'speaker', title: 'Speaker amplifier plays audio at a safe volume', done: false, note: '' },
-  { id: 'rehearsal', title: 'Full demo rehearsal (3 times in a row)', done: false, note: '' },
-];
-export const DEFAULT_DEMO = {
-  script: [
-    'Hey APEX, what can you do?',
-    'What is the weather like today?',
-    'Add a task to charge the ESP32 before the exhibition.',
-    'Remind me in ten minutes to check the speaker volume.',
-    'Calculate 48 times 12.',
-  ],
-  recording: null,
-};
+// A new workspace starts completely empty: no example tasks, reminders, notes, checklist items or demo script.
+export const DEFAULT_HARDWARE = [];
+export const DEFAULT_DEMO = { script: [], recording: null };
+
+// The example items that older versions put into every new workspace. Used only by the one-time clean-up below.
+const OLD_EXAMPLE_CHECKLIST = new Set([
+  'ESP32-S3 board (N16R8): flash and PSRAM self-test', 'Voice firmware flashed to the board', 'Board joins Wi-Fi reliably', '0.91" OLED shows status text',
+  'Microphone picks up speech clearly', 'Speaker amplifier plays audio at a safe volume', 'Voice server posts events to Studio', 'Full demo rehearsal (3 times in a row)',
+]);
+const OLD_EXAMPLE_SCRIPT = ['Hey APEX, what can you do?', 'What is the weather like today?', 'Add a task to charge the ESP32 before the exhibition.', 'Remind me in ten minutes to check the speaker volume.', 'Calculate 48 times 12.'];
 
 import os from 'node:os';
 // If the chosen data folder cannot be written (a hosting disk that is not mounted yet, say), fall back to a temporary folder
@@ -42,20 +33,12 @@ function initialState() {
   return {
     version: 1,
     createdAt: now,
-    tasks: [
-      { id: randomUUID(), title: 'Verify the ESP32-S3 board details', description: 'Check the exact module and confirm PSRAM size before the audio work.', priority: 'high', status: 'todo', dueAt: null, sample: true, createdAt: now, updatedAt: now },
-      { id: randomUUID(), title: 'Build the text-chat backend', description: 'Start with a working response from the web app before adding speech.', priority: 'medium', status: 'todo', dueAt: null, sample: true, createdAt: now, updatedAt: now },
-      { id: randomUUID(), title: 'Test the OLED on its own', description: 'Try the SH1106 and SSD1306 U8g2 constructors when the display is available.', priority: 'low', status: 'todo', dueAt: null, sample: true, createdAt: now, updatedAt: now },
-    ],
-    reminders: [
-      { id: randomUUID(), title: 'Run the first APEX end-to-end test', dueAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(), notes: 'Example reminder — adjust or remove it.', status: 'upcoming', notified: false, sample: true, createdAt: now, updatedAt: now },
-    ],
-    notes: [
-      { id: randomUUID(), title: 'APEX build principle', content: 'Start small: typed chat first, then hardware bring-up, then speech. Keep API keys on the backend, never in firmware.', tags: ['project', 'safety'], sample: true, createdAt: now, updatedAt: now },
-    ],
+    tasks: [],
+    reminders: [],
+    notes: [],
     memories: [],
     devices: [],
-    activity: [{ id: randomUUID(), type: 'system', message: 'APEX Studio workspace created with example items.', at: now }],
+    activity: [{ id: randomUUID(), type: 'system', message: 'APEX Studio workspace created.', at: now }],
     settings: { model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b', reasoningEffort: process.env.GROQ_REASONING_EFFORT || 'low', memoryEnabled: false, voiceGender: 'male' },
   };
 }
@@ -110,6 +93,18 @@ let mutationQueue = Promise.resolve();
 }
 
 if (!Array.isArray(state.devices)) state.devices = [];
+for (const key of ['tasks', 'reminders', 'notes', 'memories', 'activity']) if (!Array.isArray(state[key])) state[key] = [];
+// One-time clean-up (2.3.8): older versions filled every workspace with example items. Remove them, and keep everything the user made.
+if (!state.exampleDataRemoved) {
+  state.tasks = state.tasks.filter((item) => item?.sample !== true);
+  state.reminders = state.reminders.filter((item) => item?.sample !== true);
+  state.notes = state.notes.filter((item) => item?.sample !== true);
+  if (Array.isArray(state.hardware)) state.hardware = state.hardware.filter((item) => !OLD_EXAMPLE_CHECKLIST.has(item?.title));
+  if (state.demo && Array.isArray(state.demo.script) && state.demo.script.length === OLD_EXAMPLE_SCRIPT.length && state.demo.script.every((line, i) => line === OLD_EXAMPLE_SCRIPT[i])) state.demo.script = [];
+  state.activity = state.activity.filter((item) => !/created with example items/i.test(String(item?.message || '')));
+  state.exampleDataRemoved = true;
+  fs.writeFileSync(stateFile, JSON.stringify(state));
+}
 if (!Array.isArray(state.hardware)) state.hardware = structuredClone(DEFAULT_HARDWARE);
 if (!state.demo || typeof state.demo !== 'object') state.demo = structuredClone(DEFAULT_DEMO);
 if (!state.spotify || typeof state.spotify !== 'object') state.spotify = null;

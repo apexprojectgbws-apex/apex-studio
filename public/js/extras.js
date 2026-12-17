@@ -1,18 +1,6 @@
 // APEX Studio extras: search, hardware checklist, demo script + fallback recording, daily summary,
 // backup restore and YouTube music. Wired into app.js through initExtras().
 const REC_KEY = 'apex-demo-recording';
-const SAMPLE_RECORDING = {
-  title: 'Built-in sample conversation',
-  messages: [
-    { role: 'user', text: 'Hey APEX, what can you do?' },
-    { role: 'assistant', text: 'I can answer questions, manage your tasks and reminders, do quick calculations and keep notes.' },
-    { role: 'user', text: 'Add a task to charge the ESP32 before the exhibition.' },
-    { role: 'assistant', text: 'Done. I added "Charge the ESP32 before the exhibition" to your task list.' },
-    { role: 'user', text: 'Remind me in ten minutes to check the speaker volume.' },
-    { role: 'assistant', text: 'Okay. I will remind you in ten minutes to check the speaker volume.' },
-  ],
-};
-
 export function initExtras(ctx) {
   const { ui, MAIN, api, escapeHtml: esc, svgIcon, notifyToast, askConfirm, formatRelative, formatDate, pageHead, setPage, state, refreshWorkspace, mutate, showModal } = ctx;
   const x = { search: { q: '', results: null, loading: false }, summary: null, summaryBusy: false, music: { configured: null, q: '', items: [], index: -1, loading: false, error: '', title: '' }, restoreMode: 'merge', playId: 0 };
@@ -88,7 +76,7 @@ export function initExtras(ctx) {
     const script = (demo.script || []).map((line, i) => `<div class="x-script-row"><span class="x-script-n">${String(i + 1).padStart(2, '0')}</span><span class="x-script-q">${esc(line)}</span><button class="button small" data-x="demo-ask" data-i="${i}">Ask APEX</button></div>`).join('');
     return `${pageHead('demo')}
     <div class="x-two-col"><section class="panel"><div class="panel-head"><div><h2 class="panel-title">Demo script</h2><span class="panel-meta">QUESTIONS TO ASK ON THE DAY</span></div></div><div class="panel-body">${script || '<div class="empty-inline">No script yet. Write one below.</div>'}<div class="field" style="margin-top:14px"><label for="xScriptText">Edit script <span class="muted">(one question per line, up to 20)</span></label><textarea id="xScriptText" rows="6" maxlength="4000">${esc((demo.script || []).join('\n'))}</textarea></div><button class="button primary" data-x="script-save">Save script ${svgIcon('check', 14)}</button></div></section>
-    <section class="panel"><div class="panel-head"><div><h2 class="panel-title">Fallback recording</h2><span class="panel-meta">IF WI-FI OR THE BOARD FAILS</span></div></div><div class="panel-body"><p class="x-note-text">${rec ? `Saved: <strong>${esc(rec.title)}</strong> (${rec.messages.length} messages). It plays from this browser even without the server.` : 'No recording saved. The built-in sample plays.'}</p><div class="button-row"><button class="button primary" data-x="play">${svgIcon('arrow', 14)} Play ${rec ? 'recording' : 'sample'}</button>${rec && state().demo?.recording ? '<button class="button" data-x="rec-remove">Remove recording</button>' : ''}</div></div></section></div>`;
+    <section class="panel"><div class="panel-head"><div><h2 class="panel-title">Fallback recording</h2><span class="panel-meta">IF WI-FI OR THE BOARD FAILS</span></div></div><div class="panel-body"><p class="x-note-text">${rec ? `Saved: <strong>${esc(rec.title)}</strong> (${rec.messages.length} messages). It plays from this browser even without the server.` : 'No recording saved yet. Save a conversation as a recording and it will play here.'}</p><div class="button-row">${rec ? `<button class="button primary" data-x="play">${svgIcon('arrow', 14)} Play recording</button>` : ''}${rec && state().demo?.recording ? '<button class="button" data-x="rec-remove">Remove recording</button>' : ''}</div></div></section></div>`;
   }
   async function playMessages(title, messages) {
     const id = ++x.playId;
@@ -330,7 +318,10 @@ export function initExtras(ctx) {
   }
   // The request may be one of several sentences ("You can play music. So just play any Bollywood song."): the last one that asks for music wins.
   function musicQuery(raw) {
-    const sentences = String(raw || '').trim().split(/(?<=[.!?।])\s+/).filter(Boolean);
+    // Split after . ! ? or ।  (written without a look-behind pattern, which older iPhones cannot even load)
+    const sentences = []; let current = [];
+    for (const word of String(raw || '').trim().split(/\s+/).filter(Boolean)) { current.push(word); if (/[.!?।]$/.test(word)) { sentences.push(current.join(' ')); current = []; } }
+    if (current.length) sentences.push(current.join(' '));
     for (let i = sentences.length - 1; i >= 0; i -= 1) { const query = musicQueryOne(sentences[i]); if (query) return query; }
     return null;
   }
@@ -440,7 +431,7 @@ export function initExtras(ctx) {
           if (line) { setPage('assistant'); await ctx.sendChat(line); }
           break;
         }
-        case 'play': { const rec = getRecording() || SAMPLE_RECORDING; await playMessages(rec.title, rec.messages); break; }
+        case 'play': { const rec = getRecording(); if (!rec) { notifyToast('There is no saved recording yet.', 'error'); break; } await playMessages(rec.title, rec.messages); break; }
         case 'rec-remove': if (await askConfirm('Delete the saved fallback recording?')) { await saveDemo({ recording: null }); notifyToast('Recording removed.'); } break;
         case 'restore-pick': x.restoreMode = t.dataset.mode === 'replace' ? 'replace' : 'merge'; MAIN.querySelector('#xRestoreFile')?.click(); break;
         case 'music-search': { await searchMusic(MAIN.querySelector('#xMusicInput')?.value); break; }

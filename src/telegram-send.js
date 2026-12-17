@@ -23,7 +23,22 @@ const clean = (value, max) => String(value ?? '').replace(/\r\n/g, '\n').trim().
 const idOf = (value) => String(value ?? '').replace(/\D+/g, '');
 // telegram.js is loaded only when a message is really sent: it pulls in the chat code, which itself uses the tools that import this file.
 const isConfigured = () => Boolean(String(process.env.TELEGRAM_BOT_TOKEN || '').trim());
-const allowedIds = () => [...new Set(String(process.env.TELEGRAM_ALLOWED || '').split(/[\s,;]+/).map(idOf).filter(Boolean))];
+// Same reading rules as telegram.js: IDs separated by commas, semicolons, spaces or new lines; "Name=ID" is allowed.
+const allowedEntries = () => String(process.env.TELEGRAM_ALLOWED || '').split(/[\s,;]+/).map((part) => {
+  const at = part.search(/[=:]/);
+  return { id: idOf(at > 0 ? part.slice(at + 1) : part), name: at > 0 ? oneLine(part.slice(0, at).replace(/_+/g, ' '), 60) : '' };
+}).filter((entry) => entry.id);
+const allowedIds = () => [...new Set(allowedEntries().map((entry) => entry.id))];
+
+// Names for the allowed IDs that nobody typed in: learned from Telegram itself (see telegram.js). Safe to call often.
+export async function loadTelegramNames(force = false) {
+  if (!isConfigured() || !allowedIds().length) return;
+  try { const tg = await import('./telegram.js'); await tg.refreshPeople({ force }); } catch { /* names are a convenience; "me" and IDs still work */ }
+}
+async function learnedPeople() {
+  try { return (await import('./telegram.js')).knownPeople(); } catch { return {}; }
+}
+let learnedCache = {};
 
 // ---- People --------------------------------------------------------------------------------------------------------
 function envPeople() {
@@ -38,10 +53,32 @@ function envPeople() {
   return list;
 }
 
+// Everybody the bot may write to. Saved contacts and TELEGRAM_CONTACTS come first; every other ID in TELEGRAM_ALLOWED is added under
+// the name Telegram gave us ("Amit Kumar"), or under the name written in front of it ("Amit=123..."). An ID whose person has not been
+// seen yet is listed as "Telegram user ...1234" so it can still be used.
 export function listTelegramContacts() {
   const saved = (readState().telegramContacts || []).map((item) => ({ id: item.id, name: item.name, chatId: String(item.chatId), fixed: false }));
-  const names = new Set(saved.map((item) => item.name.toLowerCase()));
-  return [...saved, ...envPeople().filter((item) => !names.has(item.name.toLowerCase()))].sort((a, b) => a.name.localeCompare(b.name));
+  const taken = new Set(saved.map((item) => item.name.toLowerCase()));
+  const out = [...saved];
+  const idsCovered = new Set(saved.map((item) => item.chatId));
+  for (const item of envPeople()) { if (!taken.has(item.name.toLowerCase())) { out.push(item); taken.add(item.name.toLowerCase()); idsCovered.add(item.chatId); } }
+  const written = Object.fromEntries(allowedEntries().filter((entry) => entry.name).map((entry) => [entry.id, entry.name]));
+  for (const id of allowedIds()) {
+    if (idsCovered.has(id)) continue;
+    const name = written[id] || learnedCache[id]?.name || `Telegram user ...${id.slice(-4)}`;
+    if (taken.has(name.toLowerCase())) continue;
+    out.push({ id: `auto-${id}`, name, chatId: id, fixed: true, auto: true });
+    taken.add(name.toLowerCase());
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// The names the assistant may use, written for its instructions (the owner is "me").
+export async function telegramRecipientSummary() {
+  await loadTelegramNames();
+  learnedCache = await learnedPeople();
+  const first = allowedIds()[0];
+  return listTelegramContacts().map((item) => `${item.name}${item.chatId === first ? ' (the owner, also "me")' : ''}`);
 }
 
 export async function saveTelegramContact({ name, telegram_id: telegramId }) {
@@ -62,6 +99,7 @@ export async function saveTelegramContact({ name, telegram_id: telegramId }) {
   return { id: item.id, name: item.name, chatId };
 }
 
+const ALL_WORDS = new Set(['everyone', 'everybody', 'all', 'all of them', 'all of us', 'sabko', 'sab', 'सबको', 'सभी']);
 const SELF_WORDS = new Set(['me', 'myself', 'my', 'self', 'mine', 'i', 'मुझे', 'मुझको', 'मैं', 'मेरे', 'mujhe', 'mujhko', 'khud']);
 
 // "me", "Amit", "Amit Kumar" or a numeric Telegram ID -> [{ name, chatId, self }]. Only IDs in TELEGRAM_ALLOWED are accepted.
@@ -74,9 +112,15 @@ export function resolveTelegramRecipients(raw) {
   const contacts = listTelegramContacts();
   const out = [];
   const add = (entry) => { if (!out.some((item) => item.chatId === entry.chatId)) out.push(entry); };
+  const available = () => contacts.map((item) => item.name).join(', ') || 'nobody yet';
   for (const part of parts) {
     const wanted = part.toLowerCase().replace(/\s+/g, ' ');
     if (SELF_WORDS.has(wanted)) { add({ name: 'you', chatId: allowed[0], self: true }); continue; }
+    if (ALL_WORDS.has(wanted)) {
+      if (allowed.length > MAX_RECIPIENTS) throw httpError(400, `At most ${MAX_RECIPIENTS} people per message.`);
+      for (const item of contacts.length ? contacts : allowed.map((id) => ({ name: id, chatId: id }))) add({ name: item.name, chatId: item.chatId, self: item.chatId === allowed[0] });
+      continue;
+    }
     if (/^\d{5,15}$/.test(wanted)) {
       if (!allowed.includes(wanted)) throw httpError(400, `The Telegram ID ${wanted} is not in TELEGRAM_ALLOWED, so the bot cannot write to it.`);
       add({ name: wanted, chatId: wanted, self: wanted === allowed[0] });
@@ -86,7 +130,7 @@ export function resolveTelegramRecipients(raw) {
     if (!match.length) match = contacts.filter((item) => item.name.toLowerCase().split(' ')[0] === wanted);
     if (!match.length) match = contacts.filter((item) => item.name.toLowerCase().includes(wanted) && wanted.length >= 3);
     if (match.length > 1) throw httpError(400, `More than one Telegram contact matches "${oneLine(part, 60)}": ${match.map((item) => item.name).join(', ')}. Ask the user which one.`);
-    if (!match.length) throw httpError(400, `There is no Telegram contact named "${oneLine(part, 60)}". Ask the user for their Telegram ID (they get it by pressing Start on the bot) and offer to save it with save_telegram_contact.`);
+    if (!match.length) throw httpError(400, `There is no Telegram contact named "${oneLine(part, 60)}". People the bot can write to: ${available()}. If the person is not in that list, ask the user for their Telegram ID (they get it by pressing Start on the bot), tell them to add it to TELEGRAM_ALLOWED on Render, and offer to save the name with save_telegram_contact.`);
     if (!allowed.includes(match[0].chatId)) throw httpError(400, `${match[0].name}'s Telegram ID is not in TELEGRAM_ALLOWED, so the bot cannot write to them yet.`);
     add({ name: match[0].name, chatId: match[0].chatId, self: match[0].chatId === allowed[0] });
   }
@@ -114,6 +158,8 @@ async function deliver(recipients, text) {
 
 export async function sendTelegram({ to, text }, ctx = {}) {
   if (!isConfigured()) throw httpError(409, NOT_CONFIGURED);
+  await loadTelegramNames();
+  learnedCache = await learnedPeople();
   const recipients = resolveTelegramRecipients(to);
   const body = clean(text, MAX_TEXT);
   if (!body) throw httpError(400, 'The Telegram message needs some text. Write it from what the user asked.');

@@ -18,7 +18,35 @@ import { answerChannelMessage, clearHistory, rateLimited, splitText } from './ch
 const env = (name) => String(process.env[name] || '').trim();
 const BASE = () => (env('APEX_TELEGRAM_API_BASE') || 'https://api.telegram.org').replace(/\/+$/, '');
 const token = () => env('TELEGRAM_BOT_TOKEN');
-export const allowedIds = () => [...new Set(env('TELEGRAM_ALLOWED').split(/[\s,;]+/).map((v) => v.replace(/\D+/g, '')).filter(Boolean))];
+// TELEGRAM_ALLOWED is a list of numeric IDs separated by commas, semicolons, spaces or new lines. A name may be put in front
+// of an ID ("Amit=987654321"); the name is only used so the assistant knows who is who.
+const allowedEntries = () => env('TELEGRAM_ALLOWED').split(/[\s,;]+/).map((part) => {
+  const at = part.search(/[=:]/);
+  const name = at > 0 ? part.slice(0, at).replace(/[_]+/g, ' ').trim() : '';
+  return { id: (at > 0 ? part.slice(at + 1) : part).replace(/\D+/g, ''), name };
+}).filter((entry) => entry.id);
+export const allowedIds = () => [...new Set(allowedEntries().map((entry) => entry.id))];
+export const allowedNames = () => Object.fromEntries(allowedEntries().filter((entry) => entry.name).map((entry) => [entry.id, entry.name.slice(0, 60)]));
+
+// Who the allowed IDs are. Telegram tells the bot a person's name when they message it, and the bot can look up anyone who has
+// pressed Start (getChat). This is how "message Amit on Telegram" works without typing every name into the server settings.
+const people = new Map();             // Telegram ID -> { name, username, at }
+let peopleCheckedAt = 0;
+const displayName = (chat) => [chat?.first_name, chat?.last_name].filter(Boolean).join(' ').trim() || (chat?.username ? `@${chat.username}` : '');
+export function learnPerson(id, chat) {
+  const name = displayName(chat);
+  if (!id || !name) return;
+  people.set(String(id), { name: name.slice(0, 60), username: String(chat?.username || '').slice(0, 40), at: Date.now() });
+}
+export const knownPeople = () => Object.fromEntries(people);
+export async function refreshPeople({ force = false } = {}) {
+  if (!isConfigured()) return;
+  if (!force && Date.now() - peopleCheckedAt < 10 * 60 * 1000 && allowedIds().every((id) => people.has(id))) return;
+  peopleCheckedAt = Date.now();
+  await Promise.all(allowedIds().filter((id) => force || !people.has(id)).map(async (id) => {
+    try { learnPerson(id, await api('getChat', { chat_id: Number(id) })); } catch { /* has not pressed Start yet, or the ID is wrong */ }
+  }));
+}
 
 export const MAX_TG_TEXT = 4000;      // Telegram's limit is 4096 characters
 const MAX_VOICE_SECONDS = 180;
@@ -49,6 +77,7 @@ export function telegramStatus() {
     webhookUrl: runtime.webhookUrl || null,
     allowedCount: ids.length,
     allowedHint: ids.map((id) => `${id.slice(0, 2)}••••${id.slice(-2)}`),
+    people: ids.map((id) => ({ hint: `${id.slice(0, 2)}••••${id.slice(-2)}`, name: allowedNames()[id] || people.get(id)?.name || '', ready: people.has(id) })),
     webhookPath: '/api/telegram/webhook',
     lastInboundAt: runtime.lastInboundAt,
     lastReplyAt: runtime.lastReplyAt,
@@ -186,6 +215,7 @@ async function handleMessage(message) {
   if (!userId || message.from?.is_bot) return;
   runtime.received += 1;
   runtime.lastInboundAt = new Date().toISOString();
+  if (allowedIds().includes(userId)) learnPerson(userId, message.from);
 
   if (!allowedIds().includes(userId)) {
     runtime.ignored += 1;
@@ -302,8 +332,8 @@ export async function handleTelegramApi(request, response, url, h) {
   if (!pathname.startsWith('/api/telegram/')) return false;
   const send = (status, data) => { h.sendJson(response, status, data); return true; };
   try {
-    if (method === 'GET' && pathname === '/api/telegram/status') return send(200, telegramStatus());
-    if (method === 'POST' && pathname === '/api/telegram/check') return send(200, { ok: true, ...(await checkTelegram()), status: telegramStatus() });
+    if (method === 'GET' && pathname === '/api/telegram/status') { await refreshPeople().catch(() => {}); return send(200, telegramStatus()); }
+    if (method === 'POST' && pathname === '/api/telegram/check') { const info = await checkTelegram(); await refreshPeople({ force: true }).catch(() => {}); return send(200, { ok: true, ...info, status: telegramStatus() }); }
     if (method === 'POST' && pathname === '/api/telegram/connect') {
       const webhook = await registerTelegramWebhook(publicBase(request));
       return send(200, { ok: true, webhook, ...(await checkTelegram().catch(() => ({}))), status: telegramStatus() });

@@ -35,7 +35,7 @@ export function initPlace(ctx) {
     const w = p.weather;
     if (p.loading && !w) return '<div class="empty-inline">Checking the weather…</div>';
     if (!w) {
-      return `<div class="place-empty"><p>${esc(p.error || 'Share your location to see the weather where you are.')}</p><div class="button-row"><button class="button primary small" data-place="share">Use my location</button><button class="button small" data-place="refresh">Try again</button></div><form class="place-city" data-place-city><input type="text" name="city" placeholder="Or type your city, e.g. Gaya, Bihar" maxlength="100" autocomplete="off" /><button class="button small" type="submit">Set city</button></form></div>`;
+      return `<div class="place-empty"><p>${esc(p.error || 'Share your location to see the weather where you are.')}</p><div class="button-row"><button class="button primary small" data-place="share">Use my location</button><button class="button small" data-place="refresh">Try again</button></div><form class="place-city" data-place-city><input type="text" name="city" placeholder="Or type your city" maxlength="100" autocomplete="off" /><button class="button small" type="submit">Set city</button></form></div>`;
     }
     const c = w.current;
     return `<div class="place-now"><div class="place-icon" aria-hidden="true">${iconFor(c.condition, 44, c.is_day === false)}</div><div><div class="place-temp">${esc(String(c.temperature_c))}°C</div><div class="place-cond">${esc(c.condition)}</div></div></div>
@@ -53,7 +53,7 @@ export function initPlace(ctx) {
     const on = sharing();
     return `<section class="settings-card" id="placeSettingsSlot"><span class="eyebrow">LOCATION</span><h3>Your location</h3><p>Lets APEX show the weather where you are and answer "near me" questions. Your browser asks for permission first. Only the last shared place is saved, in this workspace, and you can remove it at any time.</p>
     <div class="side-stat-row"><span>Status</span><strong>${on ? 'SHARED' : 'NOT SHARED'}</strong></div>${on ? `<div class="side-stat-row"><span>Place</span><strong>${esc(loc.label || '—')}</strong></div><div class="side-stat-row"><span>Updated</span><strong>${esc(loc.savedAt ? new Date(loc.savedAt).toLocaleString() : '—')}</strong></div>` : ''}
-    <form class="place-city" data-place-city><input type="text" name="city" placeholder="Or type your city, e.g. Gaya, Bihar" maxlength="100" autocomplete="off" /><button class="button small" type="submit">Set city</button></form>
+    <form class="place-city" data-place-city><input type="text" name="city" placeholder="Or type your city" maxlength="100" autocomplete="off" /><button class="button small" type="submit">Set city</button></form>
     <div class="button-row" style="margin-top:12px"><button class="button primary small" data-place="share">${on ? 'Update my location' : 'Use my location'}</button>${on ? '<button class="button small" data-place="stop">Stop sharing</button>' : ''}</div></section>`;
   }
 

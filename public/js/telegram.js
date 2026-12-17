@@ -17,10 +17,11 @@ export function initTelegram(ctx) {
     if (!s.allowedCount) warns.push('Message your bot once: it replies with your Telegram ID. Put that number in <code>TELEGRAM_ALLOWED</code>. Until then APEX answers nobody.');
     if (!s.webhookUrl) warns.push('Press <b>Connect</b> so Telegram knows where to send your messages.');
     const warn = warns.length ? `<p class="gm-warn">${warns.join('<br>')}</p>` : '';
+    const who = (s.people || []).length ? `<p>Can message: ${s.people.map((person) => esc(person.name || `ID ${person.hint}`) + (person.ready ? '' : ' (waiting for Start)')).join(', ')}</p>` : '';
     const last = s.lastError ? `<p class="gm-warn"><b>Last problem:</b> ${esc(s.lastError)}</p>` : '';
     const state = s.webhookUrl && s.allowedCount ? 'CONNECTED' : 'ALMOST READY';
     const bot = s.botUsername ? `Open <b>@${esc(s.botUsername)}</b> in Telegram` : 'Open your bot in Telegram';
-    return `${head(state)}<p>${bot}, press Start, then type or send a voice note. Reminders that are due are sent to you here. Emails are sent only after you say yes.</p>${warn}${last}<div class="connection-card-footer"><span class="connection-meta">${s.received} RECEIVED / ${s.replied} SENT / ${s.voiceNotes} VOICE${s.lastInboundAt ? ` · LAST ${esc(formatRelative(s.lastInboundAt)).toUpperCase()}` : ''}</span><span class="gm-actions"><button class="button small primary" data-tg="connect" ${tg.busy ? 'disabled' : ''}>${s.webhookUrl ? 'Reconnect' : 'Connect'}</button><button class="button small" data-tg="check" ${tg.busy ? 'disabled' : ''}>Check</button><button class="button small" data-tg="test" ${tg.busy ? 'disabled' : ''}>Send test</button></span></div>`;
+    return `${head(state)}<p>${bot}, press Start, then type or send a voice note. Reminders that are due are sent to you here. Emails are sent only after you say yes.</p>${who}${warn}${last}<div class="connection-card-footer"><span class="connection-meta">${s.received} RECEIVED / ${s.replied} SENT / ${s.voiceNotes} VOICE${s.lastInboundAt ? ` · LAST ${esc(formatRelative(s.lastInboundAt)).toUpperCase()}` : ''}</span><span class="gm-actions"><button class="button small primary" data-tg="connect" ${tg.busy ? 'disabled' : ''}>${s.webhookUrl ? 'Reconnect' : 'Connect'}</button><button class="button small" data-tg="check" ${tg.busy ? 'disabled' : ''}>Check</button><button class="button small" data-tg="test" ${tg.busy ? 'disabled' : ''}>Send test</button></span></div>`;
   }
 
   function paint() { const card = MAIN.querySelector('#telegramCard'); if (card) card.innerHTML = cardHtml(); }

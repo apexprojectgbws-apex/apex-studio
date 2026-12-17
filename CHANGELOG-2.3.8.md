@@ -1,0 +1,7 @@
+# APEX Studio 2.3.8
+
+- **No default data.** A new workspace is empty: no example tasks, reminders, notes, hardware checklist items or demo script. The built-in sample conversation is gone too. Example items left over from older versions are removed once on start-up; anything you made yourself is kept.
+- **Text boxes and switches.** Every text box (city, checklist notes, music, device pages, forms) now shares one clean style with the same height as its button. The Male/Female switch and the other filter switches are plain CSS and always aligned; the on/off switch sits on the right of its row.
+- **Voice.** Settings only lists voices that fit the chosen gender (Female no longer lists David; Male no longer lists Zira). Voices are recognised on Android, iPhone and Edge as well as Chrome. If a device has no clearly male or female voice, male and female now use different voices where possible, plus pitch.
+- **Telegram.** All IDs in `TELEGRAM_ALLOWED` can be messaged. APEX learns each person's name from Telegram (they must press Start once), so "message Amit on Telegram" and "tell everyone on Telegram ..." work without extra settings. `Name=ID` also works in `TELEGRAM_ALLOWED`. The Telegram card lists who can be messaged.
+- **iPhone / iPad Safari.** Fixed a pattern that stopped the page from loading on older iPhones, added fallbacks for missing browser functions, unlocked sound and speech on the first tap, stopped Safari zooming into text boxes, added Safari prefixes (blur backgrounds, switches, search boxes, date boxes) and phone-height fixes.

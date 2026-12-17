@@ -3,7 +3,7 @@ import { getState, updateState, createId, logActivity } from './store.js';
 import { webSearch, getWeather, findPlace, getMyLocation } from './web.js';
 import { listDevices } from './devices.js';
 import { draftEmail, saveContact, listContacts, cancelEmail } from './gmail.js';
-import { sendTelegram, saveTelegramContact, listTelegramContacts, cancelTelegramDraft } from './telegram-send.js';
+import { sendTelegram, saveTelegramContact, listTelegramContacts, cancelTelegramDraft, telegramRecipientSummary } from './telegram-send.js';
 
 export const TOOL_DEFINITIONS = [
   {
@@ -103,15 +103,15 @@ export const TOOL_DEFINITIONS = [
     parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
   },
   {
-    type: 'function', noMcp: true, name: 'send_telegram', description: 'Send a Telegram message from the APEX bot. Use whenever the user asks to message, text, tell, remind or send something to themselves or to a person ON TELEGRAM. "to" is "me" for the user themselves (sent at once), or a saved Telegram contact name (then it is only DRAFTED and APEX sends it when the user says yes). Never say you cannot send Telegram messages.',
-    parameters: { type: 'object', properties: { to: { type: 'string', description: '"me" for the user, or a saved Telegram contact name such as "Amit". Several: separate with commas.' }, text: { type: 'string', description: 'The full message, short and clear, in the language the user uses' } }, required: ['to', 'text'], additionalProperties: false },
+    type: 'function', noMcp: true, name: 'send_telegram', description: 'Send a Telegram message from the APEX bot. Use whenever the user asks to message, text, tell, remind or send something to themselves or to a person ON TELEGRAM. "to" is "me" for the user themselves (sent at once), or the name of anyone on the bot’s list (then it is only DRAFTED and APEX sends it when the user says yes), or "everyone". Never say you cannot send Telegram messages.',
+    parameters: { type: 'object', properties: { to: { type: 'string', description: '"me" for the user, a person\'s name from the list in your instructions (such as "Amit"), or "everyone". Several: separate with commas.' }, text: { type: 'string', description: 'The full message, short and clear, in the language the user uses' } }, required: ['to', 'text'], additionalProperties: false },
   },
   {
     type: 'function', noMcp: true, name: 'save_telegram_contact', description: 'Save a person’s name and Telegram ID so the user can say "message Amit on Telegram" later. Use only when the user asks to save or remember a Telegram contact. The ID is a number the person gets by pressing Start on the bot, and it must already be in TELEGRAM_ALLOWED.',
     parameters: { type: 'object', properties: { name: { type: 'string' }, telegram_id: { type: 'string' } }, required: ['name', 'telegram_id'], additionalProperties: false },
   },
   {
-    type: 'function', noMcp: true, name: 'list_telegram_contacts', description: 'List the saved Telegram contacts (name only).',
+    type: 'function', noMcp: true, name: 'list_telegram_contacts', description: 'List the people the bot can write to on Telegram (names only).',
     parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
   },
   {
@@ -132,7 +132,7 @@ export async function executeTool(name, args = {}, ctx = {}) {
     case 'draft_email': cancelTelegramDraft(); return draftEmail(args, ctx);
     case 'send_telegram': cancelEmail(); return sendTelegram(args, ctx);
     case 'save_telegram_contact': return { success: true, contact: await saveTelegramContact(args) };
-    case 'list_telegram_contacts': return { contacts: listTelegramContacts().map(({ name }) => ({ name })) };
+    case 'list_telegram_contacts': { const names = await telegramRecipientSummary(); return { contacts: names.map((name) => ({ name })) }; }
     case 'save_contact': return { success: true, contact: await saveContact({ name: args.name, email: args.email }) };
     case 'list_contacts': return { contacts: listContacts().map(({ name, email }) => ({ name, email })) };
     case 'get_current_time': {

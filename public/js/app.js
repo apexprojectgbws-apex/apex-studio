@@ -1,13 +1,16 @@
 import { api } from './api.js?v=2307';
-import { initExtras } from './extras.js?v=2307';
+import { initExtras } from './extras.js?v=2308';
 import { initVoicelink } from './voicelink.js?v=2302';
 import { initGmail } from './gmail.js?v=194';
-import { initTelegram } from './telegram.js?v=1110';
-import { initPlace } from './place.js?v=2307';
+import { initTelegram } from './telegram.js?v=2308';
+import { initPlace } from './place.js?v=2308';
 import { initDoctor } from './doctor.js?v=1120';
-import { initLive } from './live.js?v=186';
-import { pickBrowserVoice, tuneUtterance, warmVoices, allowBrowserVoice, listVoices, describeVoice, getSavedVoiceName, saveVoiceName } from './voicepick.js?v=2302';
-const PAGE_VERSION = '2.3.7'; // must match package.json; used to spot old/new files mixed together
+import { initLive } from './live.js?v=2308';
+import { pickBrowserVoice, tuneUtterance, warmVoices, allowBrowserVoice, listVoices, describeVoice, getSavedVoiceName, saveVoiceName, voiceKey, voiceGenderOf } from './voicepick.js?v=2308';
+// Older iPhones and iPads (before iOS 15.4) have neither structuredClone nor crypto.randomUUID; these two work everywhere.
+const cloneData = (value) => (typeof structuredClone === 'function' ? structuredClone(value) : JSON.parse(JSON.stringify(value)));
+const newId = () => (window.crypto && typeof window.crypto.randomUUID === 'function' ? window.crypto.randomUUID() : `id_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`);
+const PAGE_VERSION = '2.3.8'; // must match package.json; used to spot old/new files mixed together
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -627,7 +630,13 @@ function voiceCardHtml() {
     // In Chrome, "Google US English (en-US)" is the default English voice until the user picks another one.
     const defaultName = !saved && base === 'en' && info.voice && /^google us english$/i.test(info.voice.name) ? info.voice.name : '';
     const options = [`<option value="" ${saved || defaultName ? '' : 'selected'}>Automatic (best ${gender} match)</option>`]
-      .concat(voices.map((voice) => `<option value="${escapeHtml(voice.name)}" ${saved === voice.name || defaultName === voice.name ? 'selected' : ''}>${escapeHtml(voice.name)} (${escapeHtml(String(voice.lang || '').replace('_', '-'))})</option>`)).join('');
+      .concat(voices.map((voice, index) => {
+        const same = voices.filter((other) => other.name === voice.name && other.lang === voice.lang);
+        const tag = voiceGenderOf(voice) ? `, ${voiceGenderOf(voice)}` : '';
+        const label = `${voice.name} (${String(voice.lang || '').replace('_', '-')}${tag})${same.length > 1 ? ` #${same.indexOf(voice) + 1}` : ''}`;
+        const picked = saved && (saved === voiceKey(voice) || saved === voice.name);
+        return `<option value="${escapeHtml(voiceKey(voice))}" ${picked || defaultName === voice.name ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+      })).join('');
     const lowered = `${wantMale ? 'lowers' : 'raises'} its pitch to sound ${gender}`;
     const status = info.chosen ? (info.knownGender ? `Using your pick: ${info.voice.name}, a ${gender} voice.` : `Using your pick: ${info.voice.name}. Its name does not say ${gender}, so APEX ${lowered}.`)
       : defaultName && info.knownGender ? `Default in Chrome: ${info.voice.name}. Pick another voice here any time.`
@@ -730,7 +739,7 @@ function paintNow() {
 // `request` is the real call; `after` (optional) applies the server's answer. If the server refuses, the screen goes back.
 async function mutate(optimistic, request, after) {
   ui.pendingMutations += 1; ui.mutationSeq += 1;
-  const snapshot = ui.state ? structuredClone(ui.state) : null;
+  const snapshot = ui.state ? cloneData(ui.state) : null;
   if (optimistic && ui.state) { try { optimistic(ui.state); } catch { /* the server copy will correct it */ } paintNow(); }
   try {
     const result = await request();
@@ -876,6 +885,11 @@ function unlockAudio() {
     const played = speech.audio.play();
     if (played && played.catch) played.catch(() => { /* silent clip; nothing to report */ });
   } catch { /* audio unavailable */ }
+  // iPhone and iPad Safari also keep the spoken voice locked until a tap: a silent word during the tap opens it for later replies.
+  try {
+    const synth = window.speechSynthesis;
+    if (synth && typeof SpeechSynthesisUtterance !== 'undefined') { const hush = new SpeechSynthesisUtterance(' '); hush.volume = 0; synth.speak(hush); }
+  } catch { /* speech unavailable */ }
 }
 function endSpeaking(epoch) {
   if (epoch !== speech.epoch) return;
@@ -1129,22 +1143,22 @@ async function sendChat(text, { viaVoice = false, live = false, language = '' } 
   try { music = await extras.musicCommand?.(content, { live }); } catch (error) { music = { reply: error.message }; }
   if (music) {
     if (!ui.chat.length) ui.chat.push({ id: 'greeting', role: 'assistant', content: 'Hey, I’m APEX. Ask me a question or tell me what you would like to organise.', at: new Date().toISOString() });
-    addChat({ id: crypto.randomUUID(), role: 'user', content, at: new Date().toISOString() });
-    addChat({ id: crypto.randomUUID(), role: 'assistant', content: music.reply, at: new Date().toISOString(), mode: 'local', toolsUsed: ['music'] });
+    addChat({ id: newId(), role: 'user', content, at: new Date().toISOString() });
+    addChat({ id: newId(), role: 'assistant', content: music.reply, at: new Date().toISOString(), mode: 'local', toolsUsed: ['music'] });
     updateSidebarCounts(); if (live) liveDirty = true; else renderCurrentPage();
     const input = $('#chatInput'); if (input) { input.value = ''; if (!live) input.focus(); }
     if (speakIt) void speakReply(music.reply);
     return { text: String(music.reply || ''), error: false };
   }
   if (!ui.chat.length) ui.chat.push({ id: 'greeting', role: 'assistant', content: 'Hey, I’m APEX. Ask me a question or tell me what you would like to organise.', at: new Date().toISOString() });
-  addChat({ id: crypto.randomUUID(), role: 'user', content, at: new Date().toISOString() });
+  addChat({ id: newId(), role: 'user', content, at: new Date().toISOString() });
   ui.chatSending = true;
   updateSidebarCounts();
   if (live) liveDirty = true; else renderCurrentPage();
   let outcome = { text: '', error: true };
   try {
     const response = await api.chat(ui.chat.slice(-16).map(({ role, content: message }) => ({ role, content: message })), { voice: speakIt || live, language });
-    addChat({ id: crypto.randomUUID(), role: 'assistant', content: response.text, at: new Date().toISOString(), mode: response.mode, toolsUsed: response.toolsUsed || [] });
+    addChat({ id: newId(), role: 'assistant', content: response.text, at: new Date().toISOString(), mode: response.mode, toolsUsed: response.toolsUsed || [] });
     updateSidebarCounts();
     // "Change your voice to male/female" is saved by the server; use the new voice for this very reply (also inside Live voice,
     // where the workspace is not reloaded until it closes).
@@ -1159,7 +1173,7 @@ async function sendChat(text, { viaVoice = false, live = false, language = '' } 
     outcome = { text: String(response.text || ''), error: false };
     if (live) liveDirty = true; else await refreshWorkspace({ quiet: true });
   } catch (error) {
-    addChat({ id: crypto.randomUUID(), role: 'assistant', content: `I couldn't complete that request.\n\n${error.message}\n\nYour message is still here. Check the system status and try again.`, at: new Date().toISOString(), error: true });
+    addChat({ id: newId(), role: 'assistant', content: `I couldn't complete that request.\n\n${error.message}\n\nYour message is still here. Check the system status and try again.`, at: new Date().toISOString(), error: true });
     updateSidebarCounts();
     if (live) liveDirty = true; else renderCurrentPage();
     notifyToast(error.message, 'error', 5500);
@@ -1710,6 +1724,11 @@ const gmail = initGmail({ MAIN, api, escapeHtml, notifyToast, askConfirm, format
 const telegram = initTelegram({ MAIN, api, escapeHtml, notifyToast, formatRelative });
 const doctor = initDoctor({ MAIN, api, escapeHtml });
 
+// The first tap anywhere unlocks sound and speech (Safari on iPhone/iPad refuses both until the person has touched the page).
+{
+  const firstTap = () => { ['touchend', 'click', 'keydown'].forEach((type) => document.removeEventListener(type, firstTap, true)); unlockAudio(); };
+  ['touchend', 'click', 'keydown'].forEach((type) => document.addEventListener(type, firstTap, true));
+}
 warmVoices(() => { if (ui.page === 'settings' && !document.querySelector('.ap-select.open')) renderCurrentPage(); });
 boot();
 // Version banner: warns when the page files and the server files come from different releases.

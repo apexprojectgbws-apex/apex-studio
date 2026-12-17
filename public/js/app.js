@@ -1,16 +1,16 @@
 import { api } from './api.js?v=2307';
-import { initExtras } from './extras.js?v=2308';
+import { initExtras } from './extras.js?v=2309';
 import { initVoicelink } from './voicelink.js?v=2302';
 import { initGmail } from './gmail.js?v=194';
-import { initTelegram } from './telegram.js?v=2308';
-import { initPlace } from './place.js?v=2308';
+import { initTelegram } from './telegram.js?v=2309';
+import { initPlace } from './place.js?v=2309';
 import { initDoctor } from './doctor.js?v=1120';
-import { initLive } from './live.js?v=2308';
-import { pickBrowserVoice, tuneUtterance, warmVoices, allowBrowserVoice, listVoices, describeVoice, getSavedVoiceName, saveVoiceName, voiceKey, voiceGenderOf } from './voicepick.js?v=2308';
+import { initLive } from './live.js?v=2309';
+import { pickBrowserVoice, tuneUtterance, warmVoices, allowBrowserVoice, listVoices, describeVoice, getSavedVoiceName, saveVoiceName, voiceKey, voiceGenderOf } from './voicepick.js?v=2309';
 // Older iPhones and iPads (before iOS 15.4) have neither structuredClone nor crypto.randomUUID; these two work everywhere.
 const cloneData = (value) => (typeof structuredClone === 'function' ? structuredClone(value) : JSON.parse(JSON.stringify(value)));
 const newId = () => (window.crypto && typeof window.crypto.randomUUID === 'function' ? window.crypto.randomUUID() : `id_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`);
-const PAGE_VERSION = '2.3.8'; // must match package.json; used to spot old/new files mixed together
+const PAGE_VERSION = '2.3.9'; // must match package.json; used to spot old/new files mixed together
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];

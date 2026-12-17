@@ -186,6 +186,17 @@ try {
   check(true, 'the standby emoji changed from Studio reaches the device');
   const cfg = (await api('/api/device/config')).data.config;
   check(cfg.standbyEmoji === 'cool' && cfg.clock24 === true && cfg.autoEmoji === true, 'the settings are saved on the server', JSON.stringify(cfg));
+  // firmware 1.2.2: the spoken voice is shown on the device, and short messages (Telegram) appear on its screen
+  check(Number((await sim.stat()).voice) === 1, 'the device is told the spoken voice when it connects (male by default)');
+  await api('/api/settings', { method: 'PATCH', body: JSON.stringify({ voiceGender: 'female' }) });
+  await until(async () => Number((await sim.stat()).voice) === 2, 5000, 'voice gender change reaches the device');
+  check(true, 'changing the voice in Studio updates the device screen');
+  await api('/api/settings', { method: 'PATCH', body: JSON.stringify({ voiceGender: 'male' }) });
+  await until(async () => Number((await sim.stat()).voice) === 1, 5000, 'voice back to male');
+  const note1 = await api('/api/device/command', { method: 'POST', body: JSON.stringify({ command: 'notify', kind: 'telegram', text: 'Riya: new message' }) });
+  await until(async () => { const t = await sim.stat(); return t.nk === '1' && t.notice === 'Riya: new message'; }, 5000, 'Telegram notice on the device');
+  check(note1.status === 200, 'a Telegram notification appears on the device screen');
+  check((await api('/api/device/command', { method: 'POST', body: JSON.stringify({ command: 'notify', text: '   ' }) })).status === 400, 'an empty screen message is refused');
   const refuse = await api('/api/device/config', { method: 'PATCH', body: JSON.stringify({ standbyEmoji: 'angry', timezone: 'Nowhere/Land' }) });
   check(refuse.data.config.standbyEmoji === 'cool' && refuse.data.config.timezone === 'Asia/Kolkata', 'invalid emoji and time zone values are ignored');
 

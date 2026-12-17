@@ -215,7 +215,11 @@ async function handleMessage(message) {
   if (!userId || message.from?.is_bot) return;
   runtime.received += 1;
   runtime.lastInboundAt = new Date().toISOString();
-  if (allowedIds().includes(userId)) learnPerson(userId, message.from);
+  if (allowedIds().includes(userId)) {
+    learnPerson(userId, message.from);
+    const who = String(message.from.first_name || message.from.username || '').trim().slice(0, 20);
+    import('./device.js').then((m) => m.notifyDevices('telegram', `${who ? who + ': ' : ''}${message.voice || message.audio ? 'voice note' : 'new message'}`)).catch(() => {});   // device screen
+  }
 
   if (!allowedIds().includes(userId)) {
     runtime.ignored += 1;

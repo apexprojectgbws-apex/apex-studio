@@ -153,6 +153,7 @@ async function deliver(recipients, text) {
   }
   if (failed.length === recipients.length) throw httpError(502, `Telegram did not accept the message (${failed.join('; ')}). The person must press Start on the bot first.`);
   logActivity('system', `Telegram message sent to ${recipients.map((item) => item.name).join(', ')}.`.slice(0, 280));
+  if (failed.length < recipients.length) import('./device.js').then((m) => m.notifyDevices('telegram', `Sent to ${recipients.filter((item) => !failed.some((line) => line.startsWith(`${item.name}:`))).map((item) => item.name).join(', ')}`)).catch(() => {});   // device screen
   return { delivered: recipients.filter((item) => !failed.some((line) => line.startsWith(`${item.name}:`))).map((item) => item.name), failed };
 }
 

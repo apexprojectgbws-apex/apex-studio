@@ -61,9 +61,11 @@ export function tzOffsetMinutes(timezone, at = Date.now()) {
 export const clockInfo = (timezone, at = Date.now()) => ({ epoch: Math.floor(at / 1000), tzMin: tzOffsetMinutes(timezone, at) });
 
 // What goes to the device (only the fields the firmware reads).
-export function deviceConfigMessage(cfg) {
+export function deviceConfigMessage(cfg, voiceGender) {
   const c = cleanDeviceConfig(cfg);
-  return { type: 'config', autoEmoji: c.autoEmoji, standby: c.standbyEmoji, wake: c.wakeEnabled, clock: c.showClock, clock24: c.clock24, dim: c.dimSeconds };
+  const message = { type: 'config', autoEmoji: c.autoEmoji, standby: c.standbyEmoji, wake: c.wakeEnabled, clock: c.showClock, clock24: c.clock24, dim: c.dimSeconds };
+  if (voiceGender === 'male' || voiceGender === 'female') message.voice = voiceGender;   // shown on the device screen (firmware 1.2.2 and newer; older firmware ignores it)
+  return message;
 }
 
 // ---- Choosing a face for what was said --------------------------------------------------------------------------------------

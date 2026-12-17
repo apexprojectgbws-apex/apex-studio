@@ -293,6 +293,7 @@ async function handleVoiceCommand(content, settings) {
 
   await updateState((draft) => { draft.settings.voiceGender = gender; });
   logActivity('settings', `Spoken voice changed to ${gender}.`);
+  import('./device.js').then((m) => m.syncDeviceVoice()).catch(() => {});
   return { ...base, voiceGender: gender, text: voiceCommandReply('changed', { hindi: command.hindi, gender, missing: [] }) };
 }
 

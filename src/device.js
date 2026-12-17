@@ -7,7 +7,7 @@ import os from 'node:os';
 // The protocol is documented in docs/DEVICE.md. In short:
 //   device -> server  text JSON: hello, listen (start/stop, wake), stop, status, ping, next, prev   binary: microphone audio (16-bit mono, 16 kHz)
 //   server -> device  text JSON: hello_ok, state, text, audio (start/end/stop), volume, notice, error, pong,
-//                     emotion (which face to show), config (emoji / standby / wake settings), time (the clock), wake (heard "Apex"?), library
+//                     emotion (which face to show), config (emoji / standby / wake settings, voice), notify (a short message for the screen), time (the clock), wake (heard "Apex"?), library
 //                     binary: speaker audio (16-bit mono, 24 kHz), sent in real time with a small lead
 import crypto from 'node:crypto';
 import { config } from './config.js';
@@ -188,7 +188,7 @@ class Session {
     recent.set(id, { id, name: this.name, fw: this.fw, ip, lastSeenAt: new Date().toISOString() });
     const volume = volumeNow();
     this.send({ type: 'hello_ok', protocol: PROTOCOL, session: createId().slice(0, 8), volume, micRate: MIC_RATE, outRate: OUT_RATE, maxListenMs: MAX_MIC_BYTES / (MIC_RATE * 2) * 1000, voiceReady: speechStatus().usable, wakeReady: speechStatus().usable && Boolean(config.apiKey), lib: getLibrary().length });
-    this.send(deviceConfigMessage(deviceConfig()));
+    this.send(deviceConfigMessage(deviceConfig(), currentVoice()));
     this.sendTime();
     note({ kind: 'connection', device: id, text: `Connected: ${this.name}${this.fw ? ` (firmware ${this.fw})` : ''}` });
   }
@@ -464,8 +464,19 @@ export const deviceConfig = () => cleanDeviceConfig(readState().settings?.device
 export async function setDeviceConfig(patch) {
   const next = cleanDeviceConfig(patch, deviceConfig());
   await updateState((draft) => { draft.settings.device = next; });
-  for (const session of sessions.values()) { session.send(deviceConfigMessage(next)); session.sendTime(); }
+  for (const session of sessions.values()) { session.send(deviceConfigMessage(next, currentVoice())); session.sendTime(); }
   return next;
+}
+const currentVoice = () => (readState().settings?.voiceGender === 'female' ? 'female' : 'male');
+// Called when the spoken voice changes (Studio settings or "change your voice"): the device screen shows it.
+export function syncDeviceVoice() { const message = deviceConfigMessage(deviceConfig(), currentVoice()); for (const session of sessions.values()) session.send(message); }
+// A short message for the device screen, for example "Telegram: Mom wrote to you". The device shows it for a few seconds.
+export function notifyDevices(kind, text, ms = 4000) {
+  const line = String(text || '').replace(/[^\x20-\x7E]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60)   // the screen font is plain ASCII;
+  if (!line) return 0;
+  let sent = 0;
+  for (const session of sessions.values()) { session.send({ type: 'notify', kind: String(kind || 'info').slice(0, 12), text: line, ms: Math.max(1500, Math.min(10000, Number(ms) || 4000)) }); sent += 1; }
+  return sent;
 }
 // The clock: every connected device is told the time when it connects and again every few minutes (it counts seconds itself).
 setInterval(() => { for (const session of sessions.values()) session.sendTime(); }, 5 * 60 * 1000).unref?.();
@@ -614,6 +625,7 @@ export async function handleDeviceApi(request, response, url, h) {
       session.send({ type: 'emotion', name, ms: Math.max(1000, Math.min(30000, Number(body.ms) || 6000)), force: true });
       return send(200, { success: true });
     }
+    if (cmd === 'notify') { const text = clip(body.text, 60); if (!text) return send(400, { error: 'Type a short message for the screen.' }); notifyDevices(body.kind === 'telegram' ? 'telegram' : 'info', text, Number(body.ms) || 4000); return send(200, { success: true }); }
     if (cmd === 'volume') { const value = Math.max(0, Math.min(100, Math.round(Number(body.value)))); if (!Number.isFinite(value)) return send(400, { error: 'Volume must be a number from 0 to 100.' }); await setVolume(value); return send(200, { success: true, volume: value }); }
     return send(400, { error: 'Unknown command.' });
   }

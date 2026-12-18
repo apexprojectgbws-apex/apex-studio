@@ -1,7 +1,7 @@
 // Voice device page: connect the APEX Voice hardware (ESP32 with microphone, speaker and screen) to this server,
 // see its status, send it commands, test its voice and music, and find the wiring and setup steps.
 import { faceIcon } from './faceicons.js?v=2302';
-import { FIRMWARE, PINS, ARDUINO_SETTINGS, WIFI_SETUP, BUTTON_HELP, serverAddress } from './firmware.js?v=2311';
+import { FIRMWARE, PINS, ARDUINO_SETTINGS, WIFI_SETUP, BUTTON_HELP, serverAddress } from './firmware.js?v=2312';
 
 export function initVoicelink(ctx) {
   const { ui, MAIN, api, escapeHtml: esc, notifyToast, askConfirm, formatRelative, pageHead } = ctx;

@@ -10,6 +10,7 @@
 // there but works on your own computer, run APEX Studio on your computer or add cookies (docs/DEVICE.md, "Music").
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { config } from './config.js';
 import { youtubeSearch } from './extras.js';
@@ -22,6 +23,8 @@ let preferLocal = false;   // true once yt-dlp is missing from the system and th
 const ytdlpExe = () => env('YTDLP_PATH') || (preferLocal && fs.existsSync(localYtdlp()) ? localYtdlp() : 'yt-dlp');
 const fail = (message, status = 502) => Object.assign(new Error(message), { status });
 const URL_TTL_MS = 25 * 60 * 1000;
+// What YouTube says when it refuses a server (a data-centre address such as Render's): worth trying another way
+const YT_REFUSED = /sign in|not a bot|confirm you|HTTP Error 40[0-9]|HTTP Error 429|forbidden|po token|player response|n challenge|nsig|requested format|unable to extract|Precondition/i;
 
 let statusCache = null;
 export function ytdlpStatus(force = false) {
@@ -70,6 +73,21 @@ export function ensureYtdlp({ refresh = false } = {}) {
 }
 
 const lastRun = { ok: null, error: '', at: 0, title: '' };
+
+// YouTube changes often and an old yt-dlp stops working. The Docker image is built once and Render may reuse that old copy, so on
+// Linux (the online host) yt-dlp is updated by pip in the background when the server starts. It never delays or breaks the start.
+// Turn it off with APEX_AUTO_UPDATE_YTDLP=false.
+export function updateYtdlpInBackground() {
+  if (process.platform !== 'linux' || env('YTDLP_PATH') || env('APEX_AUTO_UPDATE_YTDLP').toLowerCase() === 'false' || process.env.NODE_ENV !== 'production') return;
+  try {
+    const home = process.env.HOME || '/home/node';
+    const userBin = `${home}/.local/bin`;
+    if (!(process.env.PATH || '').split(':').includes(userBin)) process.env.PATH = `${userBin}:${process.env.PATH || ''}`;
+    const child = spawn('pip', ['install', '--user', '--break-system-packages', '--no-cache-dir', '-q', '-U', 'yt-dlp'], { stdio: 'ignore', timeout: 120000 });
+    child.on('error', () => { /* pip is not installed here: nothing to update */ });
+    child.on('close', (code) => { if (code === 0) { statusCache = null; const status = ytdlpStatus(true); if (status.available) console.log(`[music] yt-dlp ${status.version} ready`); } });
+  } catch { /* ignore */ }
+}
 export function musicStatus() {
   const yt = ytdlpStatus();
   const piped = pipedServers().length;
@@ -77,7 +95,7 @@ export function musicStatus() {
     ready: ffmpegStatus().available && (yt.available || piped > 0),
     ffmpeg: ffmpegStatus().available, ytdlp: yt.available, ytdlpVersion: yt.version, pipedServers: piped,
     youtubeKey: Boolean(config.youtubeApiKeys?.length), cookies: Boolean(env('YTDLP_COOKIES')),
-    lastOk: lastRun.ok, lastError: lastRun.error, installError: lastRun.installError || '', lastTitle: lastRun.title, lastAt: lastRun.at ? new Date(lastRun.at).toISOString() : null,
+    lastOk: lastRun.ok, lastError: lastRun.error, fallback: lastRun.fallback || '', installError: lastRun.installError || '', lastTitle: lastRun.title, lastAt: lastRun.at ? new Date(lastRun.at).toISOString() : null,
   };
 }
 
@@ -96,11 +114,23 @@ function run(exe, args, timeoutMs) {
   });
 }
 
+// yt-dlp writes the cookie file back when it finishes, but Render's "Secret Files" folder is read-only, so a copy in the temp folder is used.
+let cookieCopy = '';
+function cookiesFile() {
+  const source = env('YTDLP_COOKIES');
+  try { fs.accessSync(source, fs.constants.W_OK); return source; } catch { /* read-only or missing: copy it */ }
+  try {
+    const target = path.join(os.tmpdir(), 'apex-cookies.txt');
+    if (!cookieCopy || !fs.existsSync(target)) { fs.copyFileSync(source, target); cookieCopy = target; }
+    return target;
+  } catch { return source; }
+}
+
 function ytdlpArgs(extra) {
   const args = ['--no-warnings', '--no-playlist', '--ignore-config', '--socket-timeout', '15'];
   // Newer yt-dlp needs a JavaScript runtime to read YouTube; Node is always there because APEX itself runs on it.
   if (env('YTDLP_JS_RUNTIME').toLowerCase() !== 'none' && /^\d{4}\.\d{2}\.\d{2}/.test(ytdlpStatus().version) && ytdlpStatus().version >= '2025.11.12') args.push('--js-runtimes', 'node');
-  if (env('YTDLP_COOKIES')) args.push('--cookies', env('YTDLP_COOKIES'));
+  if (env('YTDLP_COOKIES')) args.push('--cookies', cookiesFile());
   if (env('YTDLP_ARGS')) args.push(...env('YTDLP_ARGS').split(/\s+/).filter(Boolean));
   return [...args, ...extra];
 }
@@ -134,10 +164,19 @@ async function audioUrl(id) {
   const errors = [];
   let url = '';
   if (ytdlpStatus().available) {
-    try {
-      const text = await run(ytdlpExe(), ytdlpArgs(['-f', 'bestaudio[ext=m4a]/bestaudio/best', '-g', `https://www.youtube.com/watch?v=${id}`]), 30000);
-      url = text.trim().split('\n')[0];
-    } catch (error) { errors.push(`yt-dlp: ${error.message}`); }
+    // YouTube treats the app clients differently. When it asks a server to "sign in" or refuses, the next client often works,
+    // so the usual one is tried first and the others only after a refusal. (Errors like "video unavailable" stop the chain.)
+    const tries = [[], ['--extractor-args', 'youtube:player_client=android_vr'], ['--extractor-args', 'youtube:player_client=tv'], ['--extractor-args', 'youtube:player_client=ios,web_safari']];
+    for (const [index, extra] of tries.entries()) {
+      try {
+        const text = await run(ytdlpExe(), ytdlpArgs([...extra, '-f', 'bestaudio[ext=m4a]/bestaudio/best', '-g', `https://www.youtube.com/watch?v=${id}`]), index ? 20000 : 30000);
+        url = text.trim().split('\n')[0];
+        if (/^https?:\/\//.test(url)) break;
+      } catch (error) {
+        errors.push(`yt-dlp: ${error.message}`);
+        if (!YT_REFUSED.test(error.message) && error.message !== 'timeout') break;
+      }
+    }
   }
   if (!/^https?:\/\//.test(url)) {
     for (const base of pipedServers()) {
@@ -152,11 +191,27 @@ async function audioUrl(id) {
   }
   if (!/^https?:\/\//.test(url)) {
     if (!ytdlpStatus().available && !pipedServers().length) throw fail('Music needs yt-dlp. Put yt-dlp.exe in a folder and set YTDLP_PATH in the .env file (or Windows: winget install yt-dlp.yt-dlp), then restart APEX Studio.', 503);
-    throw fail(`I could not get the audio from YouTube (${errors.join('; ').slice(0, 220) || 'no stream'}). If APEX runs on a free host, YouTube may block it; see docs/DEVICE.md.`, 502);
+    const blocked = errors.some((item) => YT_REFUSED.test(item));
+    throw Object.assign(fail(`${blocked ? 'YouTube is refusing this server (it asks it to sign in). ' : 'I could not get the audio from YouTube. '}(${errors.join('; ').slice(0, 200) || 'no stream'}) See docs/DEVICE.md, Music.`, 502), { youtube: true });
   }
   urlCache.set(id, { url, at: Date.now() });
   if (urlCache.size > 40) urlCache.delete(urlCache.keys().next().value);
   return url;
+}
+
+// ---- 2b. backup source ------------------------------------------------------------------------------------------------------
+// When YouTube refuses the server, SoundCloud (searched through yt-dlp too) usually still answers. The song may be another
+// upload or version of the title, so it is only used as a backup. Switch it off with APEX_MUSIC_FALLBACK=false.
+async function soundcloudTrack(query) {
+  if (env('APEX_MUSIC_FALLBACK').toLowerCase() === 'false' || !ytdlpStatus().available) return null;
+  try {
+    const text = await run(ytdlpExe(), ytdlpArgs(['-f', 'bestaudio/best', '--print', '%(title)s\t%(uploader)s', '--print', 'urls', `scsearch1:${query}`]), 30000);
+    const lines = text.trim().split('\n').map((line) => line.trim()).filter(Boolean);
+    const url = lines.find((line) => /^https?:\/\//.test(line));
+    if (!url) return null;
+    const [title, channel] = (lines[0] || '').split('\t');
+    return { id: 'soundcloud', title: String(title || query).slice(0, 140), channel: String(channel || 'SoundCloud').slice(0, 80), source: url };
+  } catch { return null; }
 }
 
 // Test hook: lets the automatic tests play a local file instead of YouTube.
@@ -181,8 +236,16 @@ export async function openTrack(query, { chunkBytes = 4800 } = {}) {
       track = { id: found.id || known?.id || 'test', title: found.title || text, channel: found.channel || known?.channel || '' };
       source = found.source;
     } else {
-      track = known || await searchTrack(text);
-      source = await audioUrl(track.id);
+      try {
+        track = known || await searchTrack(text);
+        source = await audioUrl(track.id);
+      } catch (error) {
+        // Only a refusal or a failed search from YouTube leads to the backup; "tell me which song" and similar do not.
+        const backup = error.status === 400 ? null : await soundcloudTrack(text);
+        if (!backup) throw error;
+        track = { id: backup.id, title: backup.title, channel: backup.channel }; source = backup.source;
+        lastRun.fallback = 'SoundCloud'; console.warn(`[music] YouTube failed (${String(error.message).slice(0, 120)}); playing from SoundCloud: ${backup.title}`);
+      }
     }
   } catch (error) {
     lastRun.ok = false; lastRun.error = String(error.message).slice(0, 240); lastRun.at = Date.now();

@@ -1,10 +1,11 @@
 // Voice device page: connect the APEX Voice hardware (ESP32 with microphone, speaker and screen) to this server,
 // see its status, send it commands, test its voice and music, and find the wiring and setup steps.
 import { faceIcon } from './faceicons.js?v=2302';
-import { FIRMWARE, PINS, ARDUINO_SETTINGS, WIFI_SETUP, BUTTON_HELP, serverAddress } from './firmware.js?v=2302';
+import { FIRMWARE, PINS, ARDUINO_SETTINGS, WIFI_SETUP, BUTTON_HELP, serverAddress } from './firmware.js?v=2311';
 
 export function initVoicelink(ctx) {
   const { ui, MAIN, api, escapeHtml: esc, notifyToast, askConfirm, formatRelative, pageHead } = ctx;
+  const refreshIcon = typeof ctx.svgIcon === 'function' ? `<span class="button-icon">${ctx.svgIcon('refresh', 15)}</span> ` : '';
   const dv = { status: null, events: [], error: '', timer: null, key: '', showKey: false, lib: { items: [], max: 200, configured: true, results: [], q: '', busy: '', note: '', noteBad: false, loaded: false } };
   const ZONES = ['Asia/Kolkata', 'UTC', 'Asia/Dubai', 'Asia/Dhaka', 'Asia/Kathmandu', 'Asia/Singapore', 'Asia/Tokyo', 'Europe/London', 'Europe/Paris', 'America/New_York', 'America/Chicago', 'America/Los_Angeles', 'Australia/Sydney'];
   const call = (path, method = 'GET', body) => api.request(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -106,7 +107,7 @@ export function initVoicelink(ctx) {
       <dl class="dv-facts">${[['Board', f.chip], ['Display', f.display], ['Microphone', f.mic], ['Speaker amplifier', f.amp]].map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>${music}${wiring}${flash}${setup}</section>`;
   }
 
-  function page() { return `${pageHead('voicelink', '<button class="button" data-dv="refresh" type="button">Refresh</button>')}<div id="dvLive">${liveHtml()}</div>${firmwareHtml()}`; }
+  function page() { return `${pageHead('voicelink', `<button class="button" data-dv="refresh" type="button">${refreshIcon}Refresh</button>`)}<div id="dvLive">${liveHtml()}</div>${firmwareHtml()}`; }
 
   async function load() {
     try {

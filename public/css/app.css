@@ -7716,3 +7716,20 @@ input[type="search"] { -webkit-appearance: none; appearance: none; }
 input[type="search"]::-webkit-search-decoration, input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; display: none; }
 button, .button { -webkit-appearance: none; appearance: none; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
+
+/* ===== v2.3.10: "Voice while typing" switch under the chat box, and the Refresh icon on the Voice device page ===== */
+.typed-voice {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 28px; padding: 4px 10px; margin: 0;
+  border: 1px solid rgba(128, 128, 120, .35); border-radius: 999px;
+  background: transparent; color: inherit; cursor: pointer;
+  font: 400 9px "Bitcount", monospace; letter-spacing: .03em; text-transform: uppercase;
+  opacity: .75; -webkit-tap-highlight-color: transparent;
+}
+.typed-voice svg { flex: none }
+.typed-voice:hover { opacity: 1 }
+.typed-voice.on { opacity: 1; border-color: currentColor }
+.composer-foot { gap: 8px; flex-wrap: wrap }
+@media (max-width: 560px) { .composer-foot > span { flex: 1 1 100%; } .typed-voice { margin-left: auto } }
+.page-head .button .button-icon { display: inline-flex; vertical-align: -3px; margin-right: 2px }

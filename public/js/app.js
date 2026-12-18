@@ -1,16 +1,16 @@
 import { api } from './api.js?v=2307';
-import { initExtras } from './extras.js?v=2309';
-import { initVoicelink } from './voicelink.js?v=2302';
+import { initExtras } from './extras.js?v=2311';
+import { initVoicelink } from './voicelink.js?v=2311';
 import { initGmail } from './gmail.js?v=194';
-import { initTelegram } from './telegram.js?v=2309';
-import { initPlace } from './place.js?v=2309';
+import { initTelegram } from './telegram.js?v=2311';
+import { initPlace } from './place.js?v=2311';
 import { initDoctor } from './doctor.js?v=1120';
-import { initLive } from './live.js?v=2309';
-import { pickBrowserVoice, tuneUtterance, warmVoices, allowBrowserVoice, listVoices, describeVoice, getSavedVoiceName, saveVoiceName, voiceKey, voiceGenderOf } from './voicepick.js?v=2309';
+import { initLive } from './live.js?v=2311';
+import { pickBrowserVoice, tuneUtterance, warmVoices, allowBrowserVoice, listVoices, describeVoice, getSavedVoiceName, saveVoiceName, voiceKey, voiceGenderOf } from './voicepick.js?v=2311';
 // Older iPhones and iPads (before iOS 15.4) have neither structuredClone nor crypto.randomUUID; these two work everywhere.
 const cloneData = (value) => (typeof structuredClone === 'function' ? structuredClone(value) : JSON.parse(JSON.stringify(value)));
 const newId = () => (window.crypto && typeof window.crypto.randomUUID === 'function' ? window.crypto.randomUUID() : `id_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`);
-const PAGE_VERSION = '2.3.9'; // must match package.json; used to spot old/new files mixed together
+const PAGE_VERSION = '2.3.11'; // must match package.json; used to spot old/new files mixed together
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -411,7 +411,7 @@ function renderAssistant() {
   return `${pageHead('assistant', `<button class="button" data-action="clear-chat"><span class="button-icon">${svgIcon('refresh', 15)}</span> New conversation</button>`)}
   <div class="assistant-layout"><section class="chat-panel"><div class="chat-panel-head"><div class="assistant-profile"><div class="assistant-avatar"><img src="/assets/apex-logo-white.png" alt="APEX" /></div><div><div class="assistant-name">APEX ASSISTANT</div><div class="assistant-status ${ui.health?.aiConfigured ? 'is-live' : ''}"><span class="live-indicator"></span>${ui.health?.aiConfigured ? 'AI key configured · tool access enabled' : 'Demo mode · local actions only'}</div></div></div><div class="chat-head-actions"><button class="icon-button tiny" data-action="scroll-chat-bottom" aria-label="Scroll to latest message">${svgIcon('arrowdown', 16)}</button><button class="icon-button tiny" data-action="clear-chat" aria-label="New conversation">${svgIcon('plus', 16)}</button></div></div>
   <div class="chat-scroll" id="chatScroll"><div class="chat-date-line">SESSION / ${escapeHtml(new Intl.DateTimeFormat('en-US', { month: 'short', day: '2-digit', year: 'numeric' }).format(new Date()).toUpperCase())}</div>${ui.chat.map(renderChatMessage).join('')}${ui.chatSending ? '<div class="typing-row" id="typingRow"><span class="message-avatar"><img src="/assets/apex-logo-white.png" alt="" /></span><span>APEX is working</span><span class="typing-dots"><i></i><i></i><i></i></span></div>' : ''}</div>
-  ${chatSuggestions()}<div class="chat-composer-wrap"><form id="chatForm"><div class="chat-composer"><textarea id="chatInput" rows="1" aria-label="Message APEX" placeholder="${micPlaceholder()}" ${ui.chatSending ? 'disabled' : ''}></textarea>${speakerButtonHtml()}${micButtonHtml()}${liveButtonHtml()}<button class="send-button" id="sendButton" type="submit" aria-label="Send message" ${ui.chatSending ? 'disabled' : ''}>${svgIcon('arrowup', 18)}</button></div><div class="composer-foot"><span><strong>${ui.health?.aiConfigured ? 'LIVE AI' : 'DEMO MODE'}</strong> · YOUR DATA STAYS LOCAL${voiceRepliesOn() ? ' · VOICE ON' : ''}</span></div></form></div></section>
+  ${chatSuggestions()}<div class="chat-composer-wrap"><form id="chatForm"><div class="chat-composer"><textarea id="chatInput" rows="1" aria-label="Message APEX" placeholder="${micPlaceholder()}" ${ui.chatSending ? 'disabled' : ''}></textarea>${speakerButtonHtml()}${micButtonHtml()}${liveButtonHtml()}<button class="send-button" id="sendButton" type="submit" aria-label="Send message" ${ui.chatSending ? 'disabled' : ''}>${svgIcon('arrowup', 18)}</button></div><div class="composer-foot"><span><strong>${ui.health?.aiConfigured ? 'LIVE AI' : 'DEMO MODE'}</strong> · YOUR DATA STAYS LOCAL${voiceRepliesOn() ? ' · VOICE ON' : ''}</span>${typedVoiceHtml()}</div></form></div></section>
   <aside class="chat-side"><section class="side-card"><div class="side-card-head"><h3 class="side-card-title">What APEX can do</h3><span class="panel-meta">TOOLS / 08</span></div><div class="side-card-body"><div class="tool-list"><div class="tool-row"><span class="tool-icon">${svgIcon('tasks', 18)}</span><div><strong>Organise tasks</strong><small>Create, list, and update work items.</small></div></div><div class="tool-row"><span class="tool-icon">${svgIcon('reminders', 18)}</span><div><strong>Manage reminders</strong><small>Schedule a future nudge and mark it done.</small></div></div><div class="tool-row"><span class="tool-icon">${svgIcon('calc', 18)}</span><div><strong>Calculate</strong><small>Run safe arithmetic without executing code.</small></div></div><div class="tool-row"><span class="tool-icon">${svgIcon('notes', 18)}</span><div><strong>Save project notes</strong><small>Keep details in your local workspace.</small></div></div><div class="tool-row"><span class="tool-icon">${svgIcon('search', 18)}</span><div><strong>Search the internet</strong><small>News, weather, places and quick facts.</small></div></div><div class="tool-row"><span class="tool-icon">${svgIcon('shield', 18)}</span><div><strong>Opt-in memory</strong><small>Only saves a fact when you ask.</small></div></div></div></div></section>
   <section class="side-card"><div class="side-card-head"><h3 class="side-card-title">Workspace context</h3><span class="panel-meta">NOW</span></div><div class="side-card-body"><div class="side-stat-row"><span>Open tasks</span><strong>${openTasks().length}</strong></div><div class="side-stat-row"><span>Upcoming reminders</span><strong>${activeReminders().length}</strong></div><div class="side-stat-row"><span>Notes</span><strong>${state().notes.length}</strong></div><div class="side-stat-row"><span>Memory</span><strong>${settings.memoryEnabled ? 'ON' : 'OFF'}</strong></div><div class="side-stat-row"><span>Model</span><strong>${escapeHtml(settings.model || ui.health?.model || 'not set')}</strong></div></div></section>
   <div class="side-callout"><span class="eyebrow">NEXT MILESTONE</span><p>Get text chat and local tools reliable before moving into microphones, wake word, and audio.</p><button class="button" data-page="tasks">View build tasks ${svgIcon('arrow', 15)}</button></div></aside></div>`;
@@ -840,6 +840,23 @@ const SPEECH_MAX_CHARS = 450;
 const SILENT_WAV = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
 const speech = { audio: null, url: '', state: 'idle', epoch: 0, unlocked: false };
 function voiceRepliesOn() { try { return localStorage.getItem(VOICE_REPLY_KEY) !== '0'; } catch { return true; } }
+// "Speak typed replies": APEX also reads its answer aloud when the question was typed, not only when it was spoken.
+const TYPED_VOICE_KEY = 'apex-voice-typed';
+function typedVoiceOn() { try { return localStorage.getItem(TYPED_VOICE_KEY) === '1'; } catch { return false; } }
+function setTypedVoice(on) { try { localStorage.setItem(TYPED_VOICE_KEY, on ? '1' : '0'); } catch { /* storage unavailable */ } }
+function typedVoiceHtml() {
+  const on = typedVoiceOn() && voiceRepliesOn();
+  return `<button type="button" class="typed-voice${on ? ' on' : ''}" id="typedVoiceToggle" aria-pressed="${on ? 'true' : 'false'}" title="Read APEX's answers aloud when you type too">${svgIcon('volume', 13)}<span>Voice while typing: ${on ? 'ON' : 'OFF'}</span></button>`;
+}
+function onTypedVoiceClick() {
+  const next = !(typedVoiceOn() && voiceRepliesOn());
+  setTypedVoice(next);
+  if (next) { setVoiceReplies(true); unlockAudio(); }
+  syncSpeakerUi();
+  const button = $('#typedVoiceToggle');
+  if (button) button.outerHTML = typedVoiceHtml();
+  notifyToast(next ? 'Voice while typing is on. APEX will read its answers aloud when you type too.' : 'Voice while typing is off. APEX speaks only when you use the mic.', 'success', 3500);
+}
 function setVoiceReplies(on) { try { localStorage.setItem(VOICE_REPLY_KEY, on ? '1' : '0'); } catch { /* storage unavailable */ } }
 // Make the text easy to listen to: no markdown, links, tables or emoji, and never a long speech.
 function speechText(value) {
@@ -872,6 +889,8 @@ function speakerButtonHtml() {
 function syncSpeakerUi() {
   const button = $('#speakerButton');
   if (button) button.outerHTML = speakerButtonHtml();
+  const typed = $('#typedVoiceToggle');
+  if (typed) typed.outerHTML = typedVoiceHtml();
   const input = $('#chatInput');
   if (input && mic.state === 'idle') input.placeholder = micPlaceholder();
 }
@@ -1138,7 +1157,8 @@ async function sendChat(text, { viaVoice = false, live = false, language = '' } 
   if (!content || ui.chatSending) return { text: '', error: true };
   if (!live) cancelRecording();
   if (!live) stopSpeaking();
-  const speakIt = viaVoice && voiceRepliesOn() && !live;
+  const speakIt = (viaVoice || typedVoiceOn()) && voiceRepliesOn() && !live;
+  if (speakIt) unlockAudio();
   let music = null;
   try { music = await extras.musicCommand?.(content, { live }); } catch (error) { music = { reply: error.message }; }
   if (music) {
@@ -1551,7 +1571,7 @@ function onLiveClick() {
   stopSpeaking();
   void liveApi.open();
 }
-MAIN.addEventListener('click', (event) => { if (event.target.closest('#micButton')) toggleListening(); else if (event.target.closest('#speakerButton')) onSpeakerClick(); else if (event.target.closest('#liveButton')) onLiveClick(); });
+MAIN.addEventListener('click', (event) => { if (event.target.closest('#micButton')) toggleListening(); else if (event.target.closest('#speakerButton')) onSpeakerClick(); else if (event.target.closest('#typedVoiceToggle')) onTypedVoiceClick(); else if (event.target.closest('#liveButton')) onLiveClick(); });
 MAIN.addEventListener('submit', handleSubmit);
 MAIN.addEventListener('click', handleClick);
 MAIN.addEventListener('change', handleChange);
@@ -1719,7 +1739,7 @@ window.addEventListener('apex-installed', () => { void finishInstallRequest(); }
 
 const extras = initExtras({ ui, MAIN, api, escapeHtml, svgIcon, notifyToast, askConfirm, formatDate, formatRelative, pageHead, setPage, state, refreshWorkspace, mutate, showModal, sendChat });
 const place = initPlace({ ui, MAIN, api, escapeHtml, notifyToast, svgIcon });
-const voicelink = initVoicelink({ ui, MAIN, api, escapeHtml, notifyToast, askConfirm, formatRelative, pageHead });
+const voicelink = initVoicelink({ ui, MAIN, api, escapeHtml, notifyToast, askConfirm, formatRelative, pageHead, svgIcon });
 const gmail = initGmail({ MAIN, api, escapeHtml, notifyToast, askConfirm, formatRelative });
 const telegram = initTelegram({ MAIN, api, escapeHtml, notifyToast, formatRelative });
 const doctor = initDoctor({ MAIN, api, escapeHtml });

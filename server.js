@@ -16,7 +16,7 @@ import { diagnoseSearch, getWeather, savedLocation, reverseGeocode, findPlace } 
 import { handleLibraryApi } from './src/library.js';
 import { notifyLibrary, handleDeviceApi, handleDeviceUpgrade, isDeviceUpgrade, startKeepAlive, ensureDeviceKey, deviceDoor, lanAddresses, onlineDeviceCount } from './src/device.js';
 import { speechStatus } from './src/speech.js';
-import { musicStatus, ensureYtdlp } from './src/music.js';
+import { musicStatus, ensureYtdlp, updateYtdlpInBackground } from './src/music.js';
 import { handleGmailApi, handleGmailCallback } from './src/gmail.js';
 import { handleTelegramApi, handleTelegramWebhook, startTelegram, pushReminders, telegramStatus } from './src/telegram.js';
 
@@ -667,6 +667,7 @@ server.listen(config.port, config.host, () => {
   console.log(`  MCP tools: http://${config.host === '0.0.0.0' ? 'localhost' : config.host}:${config.port}/mcp (${config.mcpToken ? 'token required' : 'this computer only'})`);
   void ensureDeviceKey();
   void ensureYtdlp();
+  updateYtdlpInBackground();
   const awake = startKeepAlive();
   const tg = startTelegram();
   console.log(`  Telegram: ${tg.configured ? (tg.autoconnect ? 'bot token found, connecting' : 'bot token found; press Connect on the Connections page') : 'not set up (optional, see docs/TELEGRAM.md)'}`);

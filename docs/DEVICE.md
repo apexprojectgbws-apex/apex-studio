@@ -35,6 +35,13 @@ gets the audio address and ffmpeg streams it to the speaker. **YouTube often blo
 works on your computer, run Studio on your computer. Other options: `YTDLP_COOKIES=path-to-cookies.txt`, or `APEX_PIPED_API=https://…` (a Piped server) as a backup.
 A song stops after `APEX_MUSIC_MAX_MIN` minutes (default 60).
 
+**Music fails online ("Sorry, I couldn't play that song") – what Studio 2.3.12 does and what you can do**
+1. Studio updates yt-dlp by itself in the background every time the server starts (Docker/Render), and tries several YouTube clients (`android_vr`, `tv`, `ios`) when YouTube says "sign in to confirm you're not a bot".
+2. If YouTube still refuses, Studio plays the song from **SoundCloud** instead (it may be another upload of the same title). Switch this off with `APEX_MUSIC_FALLBACK=false`.
+3. The **Voice device** page, *Music check*, shows the last music error in plain words. The device screen also shows it for a few seconds.
+4. To make YouTube itself work from Render: log in to YouTube in Chrome (a spare Google account is best), export the cookies as `cookies.txt` with the extension *Get cookies.txt LOCALLY*, add the file in Render under **Environment → Secret Files** with the name `cookies.txt`, and set the environment variable `YTDLP_COOKIES=/etc/secrets/cookies.txt`. Cookies expire after a while; export them again if it stops.
+5. The surest way at the exhibition: run Studio on your own laptop (section above). Your home or school internet address is not blocked by YouTube.
+
 ## 2. The device key
 The device signs in with a secret **Device key** (shown on the Voice device page, format `ABCD-EFGH-JKMN-PQRS`). Online, set it once as the environment variable
 `APEX_DEVICE_KEY`, otherwise a restart on a free host would make a new one. Wrong keys are refused (8 tries per 10 minutes per address).

@@ -24,7 +24,7 @@ const tuned = (picked, opts) => { const u = {}; tuneUtterance(u, { hindi: false,
   const synth = synthOf([v('English United States', 'en-US'), v('English United Kingdom', 'en-GB'), v('English India', 'en-IN')]);
   const p = pickBrowserVoice(synth, 'en-IN', true);
   check('male without a male-named voice is not "known"', p.knownGender === false);
-  check('male pitch is clearly lowered', tuned(p).pitch <= 0.6, String(tuned(p).pitch));
+  check('male pitch is lowered, but gently (no alien sound)', tuned(p).pitch <= 0.85 && tuned(p).pitch >= 0.78, String(tuned(p).pitch));
 }
 // 3. The bug: a voice picked by hand used to count as "known male" and kept a female sound.
 {
@@ -33,7 +33,7 @@ const tuned = (picked, opts) => { const u = {}; tuneUtterance(u, { hindi: false,
   const p = pickBrowserVoice(synth, 'en-IN', true);
   check('hand-picked unnamed voice is used', p.voice.name === 'English United Kingdom' && p.chosen === true);
   check('hand-picked unnamed voice is not treated as known male', p.knownGender === false);
-  check('hand-picked unnamed voice gets the low male pitch', tuned(p).pitch <= 0.6, String(tuned(p).pitch));
+  check('hand-picked unnamed voice gets the gentle male pitch', tuned(p).pitch <= 0.85 && tuned(p).pitch >= 0.78, String(tuned(p).pitch));
   localStorage.setItem('apex-voice-male-en', 'Microsoft David');
   const named = pickBrowserVoice(synthOf([v('Microsoft David', 'en-US')]), 'en-IN', true);
   check('hand-picked voice named male is known male', named.knownGender === true && tuned(named).pitch >= 0.9);

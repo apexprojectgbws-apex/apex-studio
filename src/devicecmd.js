@@ -62,9 +62,50 @@ function libraryCommand(text) {
   return null;
 }
 
-// Returns { kind: 'stop' } | { kind: 'volume', op, value? } | { kind: 'play', query } | { kind: 'next' | 'previous' | 'shuffle' | 'library' } | null
-export function parseDeviceCommand(rawText) {
-  const text = clean(rawText);
+// ---- Noise-tolerant commands ----------------------------------------------------------------------------------------------------
+// In a loud room speech-to-text often adds a stray word in front ("uh apex play stay"), hears the verb wrongly ("plays", "stap"),
+// or adds a polite tail ("stop the music thank you"). The text is repaired in small, safe steps and the SAME strict command rules
+// are applied to the repaired text, so a normal sentence is never turned into a command.
+const APEX_WORDS = new Set(['apex', 'apeks', 'apecs', 'apx', 'epex', 'epics', 'apix', 'apax', 'apeex', 'abex', 'ipex', 'aipex', 'eipex', 'apecks', 'apez', 'epecs']);
+const LEADING_NOISE = new Set(['um', 'umm', 'uh', 'uhh', 'ah', 'oh', 'hmm', 'hm', 'mm', 'so', 'and', 'the', 'well', 'then', 'ok', 'okay', 'hey', 'hi', 'hello', 'yo', 'a', 'please', 'ए', 'अरे', 'हे']);
+const VERB_FIXES = {
+  play: ['plays', 'plei', 'pley', 'plae', 'blay', 'plea', 'playy', 'plai', 'pla'],
+  stop: ['stops', 'stopp', 'stap', 'stup', 'stoop', 'stawp', 'sto'],
+  pause: ['paws', 'pauze', 'pawse', 'paus'],
+  next: ['nex', 'nekst', 'nest', 'neckst', 'nexxt'],
+  skip: ['skipp', 'skib'],
+  previous: ['previus', 'previos', 'prvious', 'previus'],
+  shuffle: ['shufle', 'shufful', 'shuffel'],
+  volume: ['volum', 'vollume', 'volyum', 'wolume', 'walume', 'volumn', 'volyoom', 'volue', 'volumme'],
+  louder: ['lauder', 'lowder', 'louter'],
+  quieter: ['quiter', 'quieter', 'quietter', 'kwaiter'],
+  mute: ['moot', 'mut', 'mutt'],
+};
+const FIX_LOOKUP = new Map(Object.entries(VERB_FIXES).flatMap(([good, bad]) => bad.map((word) => [word, good])));
+// Tails that are never part of the command itself.
+const POLITE_TAIL = /(?:\s+(?:thank you|thanks|thankyou|please|now|right now|apex|sir|madam|ok|okay|yeah|yes|you))+$/;
+const LIGHT_TAIL = /(?:\s+(?:please|now|right now|apex|sir|madam))+$/;
+
+export function repairCommandText(rawText) {
+  let tokens = clean(rawText).split(' ').filter(Boolean);
+  if (!tokens.length || tokens.length > 14) return { light: '', full: '' };
+  // 1. "<noise> apex <command>": everything up to and including a wake word in the first four words goes.
+  const at = tokens.slice(0, 4).findIndex((word) => APEX_WORDS.has(word));
+  if (at >= 0 && at < tokens.length - 1) tokens = tokens.slice(at + 1);
+  // 2. leading stray words ("uh", "so", "the", "hey")
+  let dropped = 0;
+  while (dropped < 3 && tokens.length > 1 && LEADING_NOISE.has(tokens[0])) { tokens.shift(); dropped += 1; }
+  // 3. the verb itself, mis-heard by one of the known ways
+  if (FIX_LOOKUP.has(tokens[0])) tokens[0] = FIX_LOOKUP.get(tokens[0]);
+  else if (tokens.length > 1 && FIX_LOOKUP.has(tokens[1]) && ['please', 'can', 'could'].includes(tokens[0])) tokens[1] = FIX_LOOKUP.get(tokens[1]);
+  const text = tokens.join(' ');
+  // 4. a polite tail: removed for stop / volume / library commands; only please/now/apex for "play" (so a song called "Thank You" survives)
+  const full = text.replace(POLITE_TAIL, '').trim();
+  const light = text.replace(LIGHT_TAIL, '').trim();
+  return { light, full };
+}
+
+function parseStrict(text) {
   if (!text || text.length > 140) return null;
   if (STOP.test(text) || STOP_SONG.test(text)) return { kind: 'stop' };
   const library = libraryCommand(text);
@@ -72,6 +113,18 @@ export function parseDeviceCommand(rawText) {
   const volume = volumeCommand(text);
   if (volume && text.split(' ').length <= 8) return volume;
   return playCommand(text);
+}
+
+// Returns { kind: 'stop' } | { kind: 'volume', op, value? } | { kind: 'play', query } | { kind: 'next' | 'previous' | 'shuffle' | 'library' } | null
+export function parseDeviceCommand(rawText) {
+  const exact = parseStrict(clean(rawText));
+  if (exact) return exact;
+  const { light, full } = repairCommandText(rawText);
+  // Spoken-style tail words ("thank you") are dropped only for non-play commands, so a song called "Thank You" stays whole.
+  const first = parseStrict(light);
+  if (first) return first;
+  if (full && full !== light) { const command = parseStrict(full); if (command && command.kind !== 'play') return command; }
+  return null;
 }
 
 export const VOLUME_STEP = 15;

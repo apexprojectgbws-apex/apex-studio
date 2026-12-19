@@ -224,7 +224,7 @@ class Session {
     this.wakeTimes.push(now); wakeDay.count += 1;
     const started = Date.now();
     let heard;
-    try { heard = await transcribeAudio({ audio: wrapWav(info.pcm, MIC_RATE), contentType: 'audio/wav', language: 'en' }); }
+    try { heard = await transcribeAudio({ audio: wrapWav(info.pcm, MIC_RATE), contentType: 'audio/wav', language: 'en', hint: false }); }
     catch { return answerNo('stt'); }
     const found = matchWake(heard.text, cfg.wakeWord);
     if (!found.matched || !this.conn.isOpen) return answerNo('heard');
@@ -277,7 +277,15 @@ class Session {
     const sttMs = Date.now() - started;
     if (this.stale(turn)) return;
     const said = clip(heard.text, 400);
-    if (!said || !/[\p{L}\p{N}]/u.test(said)) { this.send({ type: 'notice', level: 'info', code: 'nospeech', text: "I didn't catch that." }); await this.speakSafely(heard.language === 'hindi' ? 'माफ़ कीजिए, मैं समझ नहीं पाया।' : "Sorry, I didn't catch that.", turn); return; }
+    if (!said || !/[\p{L}\p{N}]/u.test(said)) {
+      const hindi = heard.language === 'hindi';
+      // In a loud room, say so: it tells the person to come closer instead of just repeating "I didn't catch that".
+      const reply = info.noisy
+        ? (hindi ? 'यहाँ बहुत शोर है। कृपया मेरे पास आकर दोबारा बोलिए।' : "It's quite noisy here. Please say that again, a little closer to me.")
+        : (hindi ? 'माफ़ कीजिए, मैं समझ नहीं पाया।' : "Sorry, I didn't catch that.");
+      this.send({ type: 'notice', level: 'info', code: 'nospeech', text: info.noisy ? "Too noisy, say it again." : "I didn't catch that." });
+      await this.speakSafely(reply, turn); return;
+    }
     await this.handleSaid(said, turn, { sttMs, language: heard.language });
   }
 

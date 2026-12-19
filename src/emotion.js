@@ -95,7 +95,7 @@ export const emotionMs = (reply) => Math.max(3500, Math.min(20000, Math.round(St
 
 // ---- The wake word -----------------------------------------------------------------------------------------------------------
 const WAKE_ALIASES = {
-  apex: ['apex', 'apeks', 'apecs', 'apx', 'epex', 'epics', 'apix', 'apax', 'apeex', 'abex', 'ipex', 'aipex', 'eipex', 'एपेक्स', 'अपेक्स', 'ऐपेक्स', 'एपैक्स', 'अपैक्स', 'एपीक्स', 'एपेक्ष', 'एपक्स'],
+  apex: ['apex', 'apeks', 'apecs', 'apx', 'epex', 'epics', 'apix', 'apax', 'apeex', 'abex', 'ipex', 'aipex', 'eipex', 'apecks', 'apez', 'epecs', 'apeks.', 'apexs', 'एपेक्स', 'अपेक्स', 'ऐपेक्स', 'एपैक्स', 'अपैक्स', 'एपीक्स', 'एपेक्ष', 'एपक्स'],
 };
 function editDistance(a, b) {
   const m = a.length; const n = b.length;
@@ -112,7 +112,7 @@ function editDistance(a, b) {
   return row[n];
 }
 const tokensOf = (text) => String(text || '').toLowerCase().replace(/[“”"'`’]/g, '').replace(/[.,!?;:।\-–—()]+/g, ' ').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
-const FILLERS = new Set(['hey', 'hi', 'ok', 'okay', 'hello', 'oh', 'ए', 'हे', 'अरे', 'ओके', 'हेलो', 'हाय']);
+const FILLERS = new Set(['hey', 'hi', 'ok', 'okay', 'hello', 'oh', 'um', 'uh', 'umm', 'hmm', 'yo', 'hay', 'so', 'ए', 'हे', 'अरे', 'ओके', 'हेलो', 'हाय']);
 function sounds(token, word) {
   const aliases = WAKE_ALIASES[word] || [word];
   if (aliases.includes(token)) return true;
@@ -126,7 +126,7 @@ export function matchWake(text, word = 'apex') {
   const tokens = tokensOf(text);
   if (!tokens.length) return { matched: false, rest: '' };
   let at = 0;
-  while (at < 2 && at < tokens.length - 1 && FILLERS.has(tokens[at])) at += 1;
+  while (at < 3 && at < tokens.length - 1 && FILLERS.has(tokens[at])) at += 1;
   const one = tokens[at];
   const two = tokens[at + 1] !== undefined ? `${tokens[at]}${tokens[at + 1]}` : '';
   let used = 0;

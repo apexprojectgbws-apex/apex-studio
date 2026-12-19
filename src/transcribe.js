@@ -16,9 +16,18 @@ const EXTENSIONS = {
   'audio/ogg': 'ogg', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/wave': 'wav',
   'audio/mpeg': 'mp3', 'audio/mpga': 'mp3', 'audio/flac': 'flac',
 };
-const EN_PROMPT = 'APEX voice assistant. Tasks, reminders, notes, weather, news.';
+// The hint steers Whisper towards the words APEX is really asked. In a noisy room this matters a lot: when a word is unclear,
+// Whisper picks the in-vocabulary one ("play", "volume", "Apex") instead of a random look-alike.
+const EN_PROMPT = 'Apex voice assistant. Words: Apex, play, stop, pause, volume, louder, next, previous, shuffle, weather, news, reminder, task, notes, email, Telegram.';
 const HI_PROMPT = 'यह हिंदी में बातचीत है।';
 const HALLUCINATION = /^(?:thanks?(?: you)?(?: so much)?(?: for watching)?|thank you for watching|please subscribe|bye(?:-bye)?|you|okay|ok|\.+|धन्यवाद|शुक्रिया|सबटाइटल.*|subtitles? by.*|amara\.org.*)[\s.!?।]*$/i;
+// Whisper writes what it thinks the noise is: "[Music]", "(crowd noise)", "*applause*", "♪ ... ♪". None of it was said.
+export function stripNoiseTags(text) {
+  return String(text || '')
+    .replace(/\[[^\]]{0,40}\]|\([^)]{0,40}\)|\*[^*]{0,40}\*|[♪♫♬]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 const hasDevanagari = (text) => /[ऀ-ॿ]/.test(text);
 const fail = (message, status) => Object.assign(new Error(message), { status });
 const cooldowns = new Map(); // model -> time (ms) until its allowance is back
@@ -79,12 +88,12 @@ export function collapseRepeats(text) {
   const words = String(text || '').split(/\s+/).filter(Boolean);
   const norm = (word) => word.toLowerCase().replace(/[^\p{L}\p{N}\u0900-\u097F]+/gu, '');
   for (let size = 1; size <= 4; size += 1) {
-    for (let start = 0; start + size * 6 <= words.length; start += 1) {
+    for (let start = 0; start + size * (size === 1 ? 5 : 3) <= words.length; start += 1) {
       const unit = words.slice(start, start + size).map(norm);
       if (unit.some((word) => !word)) continue;
       let count = 1;
       while (start + (count + 1) * size <= words.length && words.slice(start + count * size, start + (count + 1) * size).every((word, i) => norm(word) === unit[i])) count += 1;
-      if (count >= 6) return collapseRepeats([...words.slice(0, start + size), ...words.slice(start + count * size)].join(' '));
+      if (count >= (size === 1 ? 5 : 3)) return collapseRepeats([...words.slice(0, start + size), ...words.slice(start + count * size)].join(' '));
     }
   }
   return words.join(' ');
@@ -103,24 +112,35 @@ export function cleanResult(data, prompt = '') {
       const compression = Number(segment.compression_ratio ?? 0);
       if (noSpeech > 0.6 && logprob < -1) return false;
       if (compression > 2.4) return false;
-      const text = String(segment.text || '').trim();
+      const text = stripNoiseTags(segment.text);
       if (HALLUCINATION.test(text) && (logprob < -0.7 || noSpeech > 0.3)) return false;
       return Boolean(text);
-    });
+    }).map((segment) => ({ ...segment, text: stripNoiseTags(segment.text) }));
   } else {
-    const text = String(data.text || '').trim();
+    const text = stripNoiseTags(data.text);
     kept = text && !HALLUCINATION.test(text) ? [{ text, avg_logprob: -0.5 }] : [];
   }
   let text = collapseRepeats(kept.map((segment) => String(segment.text || '').trim()).join(' ').replace(/\s+/g, ' ').trim());
   // The prompt only steers the script/vocabulary; if Whisper just repeats it, nothing was said.
-  if (prompt && text && prompt.replace(/\s+/g, ' ').trim().toLowerCase().includes(text.toLowerCase()) && text.length > 8) text = '';
+  if (prompt && text) {
+    const norm = (value) => value.toLowerCase().replace(/[^\p{L}\p{N}\u0900-\u097F\s]+/gu, ' ').split(/\s+/).filter(Boolean).map((word) => (word.length > 3 ? word.replace(/s$/, '') : word));
+    const promptWords = new Set(norm(prompt));
+    const words = norm(text);
+    const p = prompt.replace(/\s+/g, ' ').trim().toLowerCase();
+    const t = text.replace(/\s+/g, ' ').trim().toLowerCase();
+    // Whisper sometimes says the hint itself when it hears only noise ("voice assistant tasks reminders notes and notes").
+    // A long copy, or a text of 5+ words made almost only of hint words, is that echo. A short real phrase that uses hint words
+    // ("what is the weather") is kept.
+    if (p.includes(t) && t.length > 8 && t.length >= p.length * 0.5) text = '';
+    else if (words.length >= 5 && words.filter((word) => promptWords.has(word)).length / words.length >= 0.8) text = '';
+  }
   const score = kept.length ? kept.reduce((sum, segment) => sum + Number(segment.avg_logprob ?? -0.5), 0) / kept.length : -3;
   return { text, language, score };
 }
 
 async function transcribeWithModel(model, input) {
   const hint = input.language;
-  if (hint) return runWhisper(model, { ...input, prompt: hint === 'hi' ? HI_PROMPT : hint === 'en' ? EN_PROMPT : '' });
+  if (hint) return runWhisper(model, { ...input, prompt: !input.hint ? '' : hint === 'hi' ? HI_PROMPT : hint === 'en' ? EN_PROMPT : '' });
 
   // Auto mode: let Whisper listen first. English is accepted straight away (one call, fastest).
   const first = await runWhisper(model, input);
@@ -142,13 +162,13 @@ async function transcribeWithModel(model, input) {
   return english || hindi || first;
 }
 
-export async function transcribeAudio({ audio, contentType = '', language = '' }) {
+export async function transcribeAudio({ audio, contentType = '', language = '', hint = true }) {
   if (!config.apiKey) throw fail('Voice input needs the Groq API key. Add GROQ_API_KEY to .env (or your hosting settings), then restart APEX Studio.', 503);
   if (!audio || !audio.length) throw fail('No audio was received.', 400);
   const type = String(contentType).split(';')[0].trim().toLowerCase();
   const extension = EXTENSIONS[type];
   if (!extension) throw fail('Unsupported audio format.', 415);
-  const input = { audio, type, extension, language: /^[a-z]{2,3}$/.test(language) ? language : '' };
+  const input = { audio, type, extension, language: /^[a-z]{2,3}$/.test(language) ? language : '', hint: hint !== false };
 
   const now = Date.now();
   const models = STT_MODELS.filter((model) => (cooldowns.get(model) || 0) <= now);

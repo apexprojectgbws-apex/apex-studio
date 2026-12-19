@@ -27,16 +27,32 @@ const URL_TTL_MS = 25 * 60 * 1000;
 const YT_REFUSED = /sign in|not a bot|confirm you|HTTP Error 40[0-9]|HTTP Error 429|forbidden|po token|player response|n challenge|nsig|requested format|unable to extract|Precondition/i;
 
 let statusCache = null;
-export function ytdlpStatus(force = false) {
-  // A working yt-dlp is remembered for 10 minutes: the Windows .exe needs several seconds just to start, and this check blocks the server while it runs.
-  if (statusCache && !force && Date.now() - statusCache.at < (statusCache.value.available ? 600000 : 60000)) return statusCache.value;
-  let value = { available: false, version: '' };
+let refreshing = false;
+function probeYtdlp() {
   try {
     const run = spawnSync(ytdlpExe(), ['--version'], { timeout: 45000, windowsHide: true, encoding: 'utf8' });
-    if (run.status === 0) value = { available: true, version: String(run.stdout || '').trim().slice(0, 30) };
+    if (run.status === 0) return { available: true, version: String(run.stdout || '').trim().slice(0, 30) };
   } catch { /* not installed */ }
-  statusCache = { at: Date.now(), value };
-  return value;
+  return { available: false, version: '' };
+}
+export function ytdlpStatus(force = false) {
+  // A working yt-dlp is remembered for 10 minutes. The Windows .exe needs several seconds just to start, and a check that blocks the
+  // server freezes every conversation while it runs, so after the first check an old answer is returned at once and renewed in the background.
+  const ttl = statusCache?.value.available ? 600000 : 60000;
+  if (statusCache && !force) {
+    if (Date.now() - statusCache.at >= ttl && !refreshing) {
+      refreshing = true;
+      const child = spawn(ytdlpExe(), ['--version'], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+      let out = ''; const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* gone */ } }, 45000);
+      child.stdout.on('data', (chunk) => { out += chunk; });
+      const done = (ok) => { clearTimeout(timer); refreshing = false; statusCache = { at: Date.now(), value: ok ? { available: true, version: out.trim().slice(0, 30) } : { available: false, version: '' } }; };
+      child.on('error', () => done(false));
+      child.on('close', (code) => done(code === 0));
+    }
+    return statusCache.value;
+  }
+  statusCache = { at: Date.now(), value: probeYtdlp() };
+  return statusCache.value;
 }
 
 // Linux hosts without yt-dlp (Render's normal Node service, for example): download yt-dlp's stand-alone program once.
@@ -100,19 +116,25 @@ export function musicStatus() {
 }
 
 // Runs a program and returns what it printed. Rejects on a non-zero exit or when it takes too long.
-function run(exe, args, timeoutMs) {
-  return new Promise((resolve, reject) => {
-    let child;
+// `cancelable(...)` also gives back cancel(), so a slower attempt can be stopped as soon as a faster one has won.
+function cancelable(exe, args, timeoutMs) {
+  let child = null; let cancelled = false; let finish = () => {};
+  const promise = new Promise((resolve, reject) => {
     try { child = spawn(exe, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }); }
     catch (error) { reject(error); return; }
     let out = ''; let err = ''; let done = false;
-    const timer = setTimeout(() => { if (done) return; done = true; child.kill('SIGKILL'); reject(new Error('timeout')); }, timeoutMs);
+    finish = (fn, value) => { if (done) return; done = true; clearTimeout(timer); fn(value); };
+    const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* gone */ } finish(reject, new Error('timeout')); }, timeoutMs);
     child.stdout.on('data', (chunk) => { out += chunk; if (out.length > 200000) out = out.slice(-200000); });
     child.stderr.on('data', (chunk) => { err += chunk; if (err.length > 20000) err = err.slice(-20000); });
-    child.on('error', (error) => { if (done) return; done = true; clearTimeout(timer); reject(error); });
-    child.on('close', (code) => { if (done) return; done = true; clearTimeout(timer); code === 0 ? resolve(out) : reject(new Error(err.trim().split('\n').pop() || `exit ${code}`)); });
+    child.on('error', (error) => finish(reject, error));
+    child.on('close', (code) => { if (cancelled) finish(reject, new Error('cancelled')); else if (code === 0) finish(resolve, out); else finish(reject, new Error(err.trim().split('\n').pop() || `exit ${code}`)); });
   });
+  const cancel = () => { cancelled = true; try { child?.kill('SIGKILL'); } catch { /* gone */ } finish(() => {}, undefined); };
+  promise.catch(() => {});
+  return { promise, cancel };
 }
+const run = (exe, args, timeoutMs) => cancelable(exe, args, timeoutMs).promise;
 
 // yt-dlp writes the cookie file back when it finishes, but Render's "Secret Files" folder is read-only, so a copy in the temp folder is used.
 let cookieCopy = '';
@@ -157,31 +179,64 @@ async function searchTrack(query) {
 }
 
 // ---- 2. audio address -------------------------------------------------------------------------------------------------------
+// Speed matters here: a person waits for the music to start. The YouTube clients are tried one after the other with a short head
+// start each (not one after another with long waits), the first one that answers wins and the rest are stopped.
+//   android_vr  first: it needs no JavaScript challenge, so it is the quickest and works on most servers
+//   default     after 5 s    tv  after 9 s    ios/web_safari  after 13 s
 const urlCache = new Map();
+const CLIENTS = [
+  { args: ['--extractor-args', 'youtube:player_client=android_vr'], delay: 0 },
+  { args: [], delay: 5000 },
+  { args: ['--extractor-args', 'youtube:player_client=tv'], delay: 9000 },
+  { args: ['--extractor-args', 'youtube:player_client=ios,web_safari'], delay: 13000 },
+];
+const YT_TOTAL_MS = Number(env('APEX_YT_TIMEOUT_MS')) > 0 ? Number(env('APEX_YT_TIMEOUT_MS')) : 40000;
+
+function youtubeAudioUrl(id) {
+  const cancels = new Set();
+  const promise = new Promise((resolve, reject) => {
+    const errors = []; const launched = new Set(); let pending = CLIENTS.length; let finished = false;
+    const end = (fn, value) => { if (finished) return; finished = true; clearTimeout(overall); for (const cancel of cancels) cancel(); fn(value); };
+    const overall = setTimeout(() => end(reject, Object.assign(new Error(`timeout; ${errors.join('; ')}`.slice(0, 220)), { errors: errors.concat('timeout') })), YT_TOTAL_MS);
+    const launch = (index) => {
+      if (finished || launched.has(index)) return;
+      launched.add(index);
+      const job = cancelable(ytdlpExe(), ytdlpArgs([...CLIENTS[index].args, '-f', 'bestaudio[ext=m4a]/bestaudio/best', '-g', `https://www.youtube.com/watch?v=${id}`]), YT_TOTAL_MS);
+      cancels.add(job.cancel);
+      job.promise.then((text) => {
+        const url = text.trim().split('\n')[0];
+        if (!/^https?:\/\//.test(url)) throw new Error('no address');
+        end(resolve, url);
+      }).catch((error) => {
+        if (finished || error.message === 'cancelled') return;
+        errors.push(`yt-dlp: ${error.message}`);
+        // "Video unavailable", "private", "age restricted" and the like will not change with another client: stop at once.
+        if (!YT_REFUSED.test(error.message) && error.message !== 'timeout' && error.message !== 'no address') { end(reject, Object.assign(new Error(errors.join('; ')), { errors, hard: true })); return; }
+        pending -= 1;
+        if (pending <= 0) { end(reject, Object.assign(new Error(errors.join('; ')), { errors })); return; }
+        const next = CLIENTS.findIndex((_, i) => !launched.has(i));
+        if (next >= 0) launch(next);   // a refused client does not make the next one wait for its head start
+      });
+    };
+    CLIENTS.forEach((client, index) => { if (index === 0) launch(0); else setTimeout(() => launch(index), client.delay); });
+  });
+  promise.catch(() => {});
+  return { promise, cancel: () => { for (const cancel of cancels) cancel(); } };
+}
+
 async function audioUrl(id) {
   const hit = urlCache.get(id);
   if (hit && Date.now() - hit.at < URL_TTL_MS) return hit.url;
   const errors = [];
   let url = '';
   if (ytdlpStatus().available) {
-    // YouTube treats the app clients differently. When it asks a server to "sign in" or refuses, the next client often works,
-    // so the usual one is tried first and the others only after a refusal. (Errors like "video unavailable" stop the chain.)
-    const tries = [[], ['--extractor-args', 'youtube:player_client=android_vr'], ['--extractor-args', 'youtube:player_client=tv'], ['--extractor-args', 'youtube:player_client=ios,web_safari']];
-    for (const [index, extra] of tries.entries()) {
-      try {
-        const text = await run(ytdlpExe(), ytdlpArgs([...extra, '-f', 'bestaudio[ext=m4a]/bestaudio/best', '-g', `https://www.youtube.com/watch?v=${id}`]), index ? 20000 : 30000);
-        url = text.trim().split('\n')[0];
-        if (/^https?:\/\//.test(url)) break;
-      } catch (error) {
-        errors.push(`yt-dlp: ${error.message}`);
-        if (!YT_REFUSED.test(error.message) && error.message !== 'timeout') break;
-      }
-    }
+    try { url = await youtubeAudioUrl(id).promise; }
+    catch (error) { errors.push(...(error.errors?.length ? error.errors : [`yt-dlp: ${error.message}`])); }
   }
   if (!/^https?:\/\//.test(url)) {
     for (const base of pipedServers()) {
       try {
-        const response = await fetch(`${base}/streams/${id}`, { signal: AbortSignal.timeout(12000) });
+        const response = await fetch(`${base}/streams/${id}`, { signal: AbortSignal.timeout(8000) });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json();
         const best = (data.audioStreams || []).filter((item) => item?.url).sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0))[0];
@@ -192,7 +247,8 @@ async function audioUrl(id) {
   if (!/^https?:\/\//.test(url)) {
     if (!ytdlpStatus().available && !pipedServers().length) throw fail('Music needs yt-dlp. Put yt-dlp.exe in a folder and set YTDLP_PATH in the .env file (or Windows: winget install yt-dlp.yt-dlp), then restart APEX Studio.', 503);
     const blocked = errors.some((item) => YT_REFUSED.test(item));
-    throw Object.assign(fail(`${blocked ? 'YouTube is refusing this server (it asks it to sign in). ' : 'I could not get the audio from YouTube. '}(${errors.join('; ').slice(0, 200) || 'no stream'}) See docs/DEVICE.md, Music.`, 502), { youtube: true });
+    const slow = !blocked && errors.every((item) => /timeout/.test(item));
+    throw Object.assign(fail(`${blocked ? 'YouTube is refusing this server (it asks it to sign in). ' : slow ? 'YouTube did not answer in time. ' : 'I could not get the audio from YouTube. '}(${[...new Set(errors)].join('; ').slice(0, 200) || 'no stream'}) See docs/DEVICE.md, Music.`, 502), { youtubeFailed: true });
   }
   urlCache.set(id, { url, at: Date.now() });
   if (urlCache.size > 40) urlCache.delete(urlCache.keys().next().value);
@@ -202,16 +258,73 @@ async function audioUrl(id) {
 // ---- 2b. backup source ------------------------------------------------------------------------------------------------------
 // When YouTube refuses the server, SoundCloud (searched through yt-dlp too) usually still answers. The song may be another
 // upload or version of the title, so it is only used as a backup. Switch it off with APEX_MUSIC_FALLBACK=false.
-async function soundcloudTrack(query) {
+function soundcloudJob(query) {
   if (env('APEX_MUSIC_FALLBACK').toLowerCase() === 'false' || !ytdlpStatus().available) return null;
-  try {
-    const text = await run(ytdlpExe(), ytdlpArgs(['-f', 'bestaudio/best', '--print', '%(title)s\t%(uploader)s', '--print', 'urls', `scsearch1:${query}`]), 30000);
+  const job = cancelable(ytdlpExe(), ytdlpArgs(['-f', 'bestaudio/best', '--print', '%(title)s\t%(uploader)s', '--print', 'urls', `scsearch1:${query}`]), 40000);
+  const promise = job.promise.then((text) => {
     const lines = text.trim().split('\n').map((line) => line.trim()).filter(Boolean);
     const url = lines.find((line) => /^https?:\/\//.test(line));
-    if (!url) return null;
+    if (!url) throw new Error('no SoundCloud result');
     const [title, channel] = (lines[0] || '').split('\t');
     return { id: 'soundcloud', title: String(title || query).slice(0, 140), channel: String(channel || 'SoundCloud').slice(0, 80), source: url };
-  } catch { return null; }
+  });
+  promise.catch(() => {});
+  return { promise, cancel: job.cancel };
+}
+
+// ---- 2c. the quickest way to a playing song --------------------------------------------------------------------------------------
+// YouTube (search, then the audio address) and SoundCloud are asked at the same time once YouTube is slow or has recently failed,
+// and the first one with a stream wins. A song that was found a short while ago is played at once from memory.
+const SC_HEAD_START_MS = 9000;       // SoundCloud joins in when YouTube has not answered after this long
+const YT_COOLDOWN_MS = 5 * 60000;    // after a failed YouTube try, go to SoundCloud first for this long
+let youtubeBadUntil = 0;
+const songCache = new Map();         // query -> { track, source, at }
+const SONG_TTL_MS = 20 * 60 * 1000;
+
+async function findStream(text, known) {
+  const key = String(text).toLowerCase();
+  const hit = songCache.get(key);
+  if (hit && Date.now() - hit.at < SONG_TTL_MS) return { ...hit, cached: true };
+  let startSc = () => {};
+  let scJob = null;
+  const scStarted = new Promise((resolve) => { startSc = resolve; });
+  const scOutcome = scStarted.then(async () => {
+    scJob = soundcloudJob(text);
+    if (!scJob) return null;
+    const found = await scJob.promise;
+    return { track: { id: found.id, title: found.title, channel: found.channel }, source: found.source, via: 'SoundCloud' };
+  }).catch(() => null);
+  const youtube = (async () => {
+    const track = known || await searchTrack(text);
+    const source = await audioUrl(track.id);
+    return { track, source, via: 'YouTube' };
+  })();
+  youtube.catch(() => {});
+  if (Date.now() < youtubeBadUntil && !env('YTDLP_COOKIES')) startSc();   // YouTube failed a moment ago: do not wait for it again
+  const timer = setTimeout(startSc, SC_HEAD_START_MS);                     // YouTube is slow: SoundCloud joins in
+  try {
+    const outcome = await new Promise((resolve, reject) => {
+      let youtubeError = null; let scDone = false; let youtubeSettled = false;
+      youtube.then((value) => { youtubeSettled = true; resolve(value); }, (error) => {
+        youtubeSettled = true;
+        youtubeError = error;
+        if (error.status === 400) { reject(error); return; }               // "tell me which song": SoundCloud cannot help
+        youtubeBadUntil = Date.now() + YT_COOLDOWN_MS;
+        startSc();
+        if (scDone) reject(error);
+      });
+      scOutcome.then((found) => {
+        scDone = true;
+        if (found && !youtubeSettled) youtubeBadUntil = Date.now() + YT_COOLDOWN_MS;   // YouTube was too slow: skip its wait next time
+        if (found) resolve({ ...found, youtubeError });
+        else if (youtubeError) reject(youtubeError);
+      });
+    });
+    if (outcome.via === 'YouTube') youtubeBadUntil = 0;
+    songCache.set(key, { track: outcome.track, source: outcome.source, via: outcome.via, at: Date.now() });
+    if (songCache.size > 30) songCache.delete(songCache.keys().next().value);
+    return outcome;
+  } finally { clearTimeout(timer); try { scJob?.cancel(); } catch { /* already finished */ } }
 }
 
 // Test hook: lets the automatic tests play a local file instead of YouTube.
@@ -236,16 +349,12 @@ export async function openTrack(query, { chunkBytes = 4800 } = {}) {
       track = { id: found.id || known?.id || 'test', title: found.title || text, channel: found.channel || known?.channel || '' };
       source = found.source;
     } else {
-      try {
-        track = known || await searchTrack(text);
-        source = await audioUrl(track.id);
-      } catch (error) {
-        // Only a refusal or a failed search from YouTube leads to the backup; "tell me which song" and similar do not.
-        const backup = error.status === 400 ? null : await soundcloudTrack(text);
-        if (!backup) throw error;
-        track = { id: backup.id, title: backup.title, channel: backup.channel }; source = backup.source;
-        lastRun.fallback = 'SoundCloud'; console.warn(`[music] YouTube failed (${String(error.message).slice(0, 120)}); playing from SoundCloud: ${backup.title}`);
-      }
+      const found = await findStream(text, known);
+      track = found.track; source = found.source;
+      if (found.via === 'SoundCloud') {
+        lastRun.fallback = 'SoundCloud';
+        console.warn(`[music] YouTube was not usable (${String(found.youtubeError?.message || 'slow').slice(0, 120)}); playing from SoundCloud: ${track.title}`);
+      } else lastRun.fallback = '';
     }
   } catch (error) {
     lastRun.ok = false; lastRun.error = String(error.message).slice(0, 240); lastRun.at = Date.now();

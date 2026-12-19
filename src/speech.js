@@ -50,6 +50,8 @@ export function splitForSpeech(rawText) {
       rest = rest.slice(cut + 1).trim();
     }
     if (!rest) continue;
+    // The first sentence goes out on its own, so the speaker starts sooner while the rest is being made.
+    if (!pieces.length && !current && rest.length >= 12) { push(rest); continue; }
     if (current && (current.length + rest.length + 1 > MAX_PIECE || pieceLang(current) !== pieceLang(rest))) { push(current); current = rest; }
     else current = current ? `${current} ${rest}` : rest;
   }
@@ -240,12 +242,14 @@ export async function synthesizePiece(piece, gender = 'female') {
 export async function* speechStream(text, { gender = 'female' } = {}) {
   const pieces = splitForSpeech(text);
   if (!pieces.length) return;
-  let next = synthesizePiece(pieces[0], gender);
+  // Two pieces ahead are made while the current one plays, so there is no gap between sentences.
+  const jobs = [];
+  const start = (i) => { if (i < pieces.length && !jobs[i]) { jobs[i] = synthesizePiece(pieces[i], gender); jobs[i].catch(() => {}); } };
+  start(0); start(1);
   for (let i = 0; i < pieces.length; i += 1) {
-    const current = next;
-    next = i + 1 < pieces.length ? synthesizePiece(pieces[i + 1], gender) : null;
-    next?.catch(() => {});
-    yield await current;
+    start(i + 1); start(i + 2);
+    yield await jobs[i];
+    jobs[i] = null;
   }
 }
 

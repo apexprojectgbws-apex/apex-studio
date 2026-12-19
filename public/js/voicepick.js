@@ -18,8 +18,13 @@ const isDefaultEnglish = (voice) => DEFAULT_ENGLISH.test(String(voice.name || ''
 
 // What the voice says about itself: 'female', 'male' or '' (the name does not tell).
 const voiceText = (voice) => `${voice?.name || ''} ${voice?.voiceURI || ''}`;
+// Android's own voices say their gender only in a short code inside the address: en-us-x-iol-local is male, en-us-x-iob-local is female.
+const ANDROID_MALE = /-x-(?:iol|iom|tpd|end|ahp|rjs|gbb|gbd|aub|aud|hid|hic)\b/i;
+const ANDROID_FEMALE = /-x-(?:iob|iog|sfg|tpc|tpf|ene|gba|gbc|fis|aua|auc|hia|hie)\b/i;
 export function voiceGenderOf(voice) {
   const text = typeof voice === 'string' ? voice : voiceText(voice);
+  if (ANDROID_MALE.test(text)) return 'male';
+  if (ANDROID_FEMALE.test(text)) return 'female';
   if (FEMALE_NAME.test(text)) return 'female';
   if (MALE_NAME.test(text)) return 'male';
   return '';
@@ -106,8 +111,10 @@ export function pickBrowserVoice(synth, lang, wantMale) {
 // device, a lower pitch is the closest thing to a male voice (some phone voices ignore pitch, so Settings lets you pick one by hand).
 export function tuneUtterance(utterance, { hindi, wantMale, knownGender }) {
   utterance.rate = hindi ? 0.95 : 0.98;
-  if (wantMale) { utterance.pitch = knownGender ? 0.95 : 0.55; if (!knownGender) utterance.rate = hindi ? 0.9 : 0.93; }
-  else utterance.pitch = knownGender ? 1 : 1.15;
+  // A real male voice is left alone. When none exists the pitch is lowered only a little: a strong drop (below about 0.8) makes the
+  // browser voice sound like a robot or an alien.
+  if (wantMale) { utterance.pitch = knownGender ? 1 : 0.82; if (!knownGender) utterance.rate = hindi ? 0.93 : 0.95; }
+  else utterance.pitch = knownGender ? 1 : 1.12;
 }
 
 // What Settings shows for one language: the voice that will speak and whether it is a real male/female voice.

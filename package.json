@@ -1,6 +1,6 @@
 {
   "name": "apex-studio",
-  "version": "2.3.12",
+  "version": "2.4.0",
   "private": true,
   "description": "APEX Studio: the assistant workspace and the voice-device server (own WebSocket protocol, speech, music and web search).",
   "type": "module",
@@ -25,8 +25,10 @@
     "test:sync": "node scripts/test-sync.js",
     "test:tgpeople": "node scripts/test-telegram-people.js",
     "test:language": "node scripts/test-language.js",
+    "test:noise": "node scripts/test-noise.js",
+    "test:musicspeed": "node scripts/test-music-speed.js",
     "test:musicfallback": "node scripts/test-music-fallback.js",
-    "test:all": "npm run check && npm run test:web && npm run test:voicecmd && npm run test:features && npm run test:cloudtts && npm run test:mcp && npm run test:device && npm run test:e2e && npm run test:llm && npm run test:gmail && npm run test:telegram && npm run test:toolkit && npm run test:security && npm run test:firmware && npm run test:voicesun && npm run test:tgsend && npm run test:sync && npm run test:tgpeople && npm run test:language",
+    "test:all": "npm run check && npm run test:web && npm run test:voicecmd && npm run test:features && npm run test:cloudtts && npm run test:mcp && npm run test:device && npm run test:e2e && npm run test:llm && npm run test:gmail && npm run test:telegram && npm run test:toolkit && npm run test:security && npm run test:firmware && npm run test:voicesun && npm run test:tgsend && npm run test:sync && npm run test:tgpeople && npm run test:language && npm run test:noise && npm run test:musicspeed",
     "search:doctor": "node scripts/search-doctor.js",
     "test:device": "node scripts/test-device.js",
     "test:e2e": "node scripts/e2e-device.js"

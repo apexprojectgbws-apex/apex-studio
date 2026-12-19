@@ -35,6 +35,8 @@ gets the audio address and ffmpeg streams it to the speaker. **YouTube often blo
 works on your computer, run Studio on your computer. Other options: `YTDLP_COOKIES=path-to-cookies.txt`, or `APEX_PIPED_API=https://…` (a Piped server) as a backup.
 A song stops after `APEX_MUSIC_MAX_MIN` minutes (default 60).
 
+**Music is slow online (2.4.0):** Render's free computer is slow and YouTube blocks it, so APEX asks YouTube and SoundCloud together and plays whichever answers first (usually a few seconds). A repeated song starts at once. For the original YouTube song, run Studio on the laptop.
+
 **Music fails online ("Sorry, I couldn't play that song") – what Studio 2.3.12 does and what you can do**
 1. Studio updates yt-dlp by itself in the background every time the server starts (Docker/Render), and tries several YouTube clients (`android_vr`, `tv`, `ios`) when YouTube says "sign in to confirm you're not a bot".
 2. If YouTube still refuses, Studio plays the song from **SoundCloud** instead (it may be another upload of the same title). Switch this off with `APEX_MUSIC_FALLBACK=false`.

@@ -6,6 +6,10 @@ This is a working **first software milestone**, not a claim that the ESP32 voice
 
 ## What works in this version
 
+**New in 2.4.0:** final exhibition version: much faster music start (YouTube and SoundCloud race), faster speech start, Whisper echo/loop filter, calmer male voice in Chrome. Works with firmware 1.3.0 (see CHANGELOG-2.4.0.md).
+
+**New in 2.3.13:** works in a noisy room. Device audio is filtered and trimmed before speech-to-text, commands and the wake word tolerate mishearings, and the assistant knows voice input may be noisy (see CHANGELOG-2.3.13.md). No firmware change.
+
 **New in 2.3.9:** works with APEX Voice firmware 1.2.2. The device screen shows the spoken voice (M or F) and a small envelope message when a Telegram message arrives or is sent. See `CHANGELOG-2.3.9.md`.
 
 **New in 2.3.8:** no example data, new text boxes and switches, correct male/female voices, Telegram for several people, iPhone Safari fixes. See `CHANGELOG-2.3.8.md`.
